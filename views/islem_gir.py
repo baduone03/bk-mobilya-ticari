@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from core import schema
-from services import alis, ayarlar, cari, gider, satis, stok, tahsilat, taksit
+from services import alis, ayarlar, cari, gider, iade, kasa, satis, stok, tahsilat, taksit
 from services import odeme as odeme_srv
 from services.ortak import IsKuraliHatasi, satirlari_coz
 from utils.para import tl
@@ -93,8 +93,8 @@ def ara_toplam(satirlar: list[dict]):
         return None
 
 
-tab_satis, tab_alis, tab_tahsilat, tab_odeme, tab_gider = st.tabs(
-    ["🛒 Satış", "📥 Alış", "💵 Tahsilat", "📤 Ödeme", "🧾 Gider"]
+tab_satis, tab_alis, tab_tahsilat, tab_odeme, tab_gider, tab_iade = st.tabs(
+    ["🛒 Satış", "📥 Alış", "💵 Tahsilat", "📤 Ödeme", "🧾 Gider", "↩️ Müşteriye iade"]
 )
 
 # ---------------------------------------------------------------------------
@@ -360,3 +360,45 @@ with tab_gider:
             "Tutar": tl(i["toplam"]), "Hesap": HESAP_AD.get(i["odeme_hesabi"], ""),
             "Açıklama": i["aciklama"],
         } for i in reversed(son)]), hide_index=True)
+
+# ---------------------------------------------------------------------------
+# MÜŞTERİYE İADE
+# ---------------------------------------------------------------------------
+with tab_iade:
+    st.caption("Alacaklı müşteriye (fazla ödeme, iptal edilen satışın avansı vb.) para iadesi. "
+               "Kasadan çıkar, müşterinin alacağı azalır. Hesap virmanı için Kasa ekranını kullanın.")
+    alacaklar = {c.cari_id: iade.iade_edilebilir(R, c.cari_id) for c in musteriler}
+    imap = {c.cari_id: c for c in musteriler if alacaklar[c.cari_id] > 0}
+    if not imap:
+        st.info("Alacağı olan (bakiyesi eksi) müşteri yok.")
+    else:
+        icid = st.selectbox("Müşteri *", list(imap), index=None, key="iade_musteri",
+                            placeholder="Müşteri seçin…",
+                            format_func=lambda i: f"{imap[i].etiket} — alacak {tl(alacaklar[i])}")
+        if icid:
+            alacak = alacaklar[icid]
+            ino = st.session_state.get("iade_no", 0)  # kayıttan sonra girişleri sıfırlamak için
+            metrik(st, "Müşterinin alacağı", tl(alacak), "En fazla bu kadar iade edilebilir.")
+            c1, c2 = st.columns(2)
+            with c1:
+                i_tutar = tutar_girisi("İade tutarı *", key=f"iade_tutar_{icid}_{ino}", deger=alacak)
+            i_hesap = c2.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
+                               horizontal=True, key=f"iade_hesap_{icid}")
+            i_aciklama = st.text_input("Açıklama", key=f"iade_aciklama_{icid}_{ino}")
+            asim = iade.asim_uyarisi(R, icid, i_tutar) if i_tutar > 0 else None
+            if asim:
+                st.warning(asim)
+            elif i_tutar > 0 and (b_uyari := kasa.bakiye_uyarisi(R, i_hesap, i_tutar)):
+                st.warning(b_uyari)
+            if st.button("İadeyi kaydet", type="primary", key=f"iade_kaydet_{icid}",
+                         disabled=bool(asim) or i_tutar <= 0):
+                def _iade():
+                    sonuc = iade.iade(R, K, cari_id=icid, tutar=i_tutar, odeme_hesabi=i_hesap,
+                                      aciklama=i_aciklama)
+                    st.session_state["iade_no"] = ino + 1
+                    st.session_state.pop("iade_musteri", None)
+                    return sonuc
+
+                kaydet("iade", _iade,
+                       basari=f"İade kaydedildi: {imap[icid].ad} {tl(i_tutar)} ({HESAP_AD[i_hesap]})",
+                       imza=(icid, str(i_tutar), i_hesap))

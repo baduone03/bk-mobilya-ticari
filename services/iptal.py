@@ -28,9 +28,8 @@ from services.ortak import (
 from utils.para import tl, yuvarla
 from utils.tarih import iso_zaman
 
-IPTAL_EDILEBILIR = ("SATIS", "ALIS", "TAHSILAT", "ODEME", "GIDER", "STOK_DUZELTME")
-TIP_AD = {"SATIS": "Satış", "ALIS": "Alış", "TAHSILAT": "Tahsilat", "ODEME": "Ödeme",
-          "GIDER": "Gider", "STOK_DUZELTME": "Stok düzeltme"}
+IPTAL_EDILEBILIR = schema.ISLEM_TIPLERI
+TIP_AD = schema.ISLEM_TIP_ADLARI
 STOK_IPTAL_TIPI = "IPTAL"
 IPTAL_ONEKI = "İptal"
 
@@ -102,12 +101,15 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
                 f"Bu satışın taksitlerine {tl(odenen)} ödeme alınmış"
                 + (f" (tahsilat: {', '.join(tahsilatlar)})" if tahsilatlar else "")
                 + ". Satış iptal edilince bu tutar müşterinin hesabında avans olarak kalır; "
-                  "para iade edildiyse ilgili tahsilatları da iptal edin.")
+                  "para geri verilirse İşlem Gir > Müşteriye iade ile kaydedin.")
         if any(metin(t["durum"]) == "TESLIM_EDILDI" for t in teslimatlar):
             o.uyarilar.append("Ürün teslim edilmiş görünüyor; iptalde stok geri eklenecek.")
     if tip == "ALIS":
         o.uyarilar.append("Varyantların alış fiyatı bu alıştan önceki değere otomatik dönmez; "
                           "gerekirse Stok ekranından düzeltin.")
+    if tip == "ACILIS":
+        o.uyarilar.append("Hesabın açılış bakiyesi kaldırılır; doğrusunu Kasa > Açılış bakiyesi "
+                          "sekmesinden yeniden girebilirsiniz.")
     if tip == "TAHSILAT":
         n = len({str(d["taksit_id"]) for d in _bagli(repo, schema.TAHSILAT_DAGITIMLARI, iid)})
         if n:
