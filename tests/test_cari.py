@@ -1,0 +1,95 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from core import schema
+from services import cari
+from services.ortak import IsKuraliHatasi
+
+K = "test@example.com"
+
+
+def test_cari_ekle_telefon_normalize_ve_log_gizliligi(repo):
+    cid = cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ayşe Yılmaz",
+                         telefon="+90 532 123 45 67", adres="Atakum")
+    c = repo.find(schema.CARILER, cid)
+    assert c["telefon"] == "05321234567" and c["adres"] == "Atakum"
+    log = repo.read(schema.LOG)[-1]
+    assert log["eylem"] == "CARI_EKLE"
+    assert "532" not in log["detay"] and "Atakum" not in log["detay"]
+
+
+def test_hatali_girisler(repo):
+    with pytest.raises(IsKuraliHatasi, match="Telefon"):
+        cari.cari_ekle(repo, K, tip="MUSTERI", ad="A", telefon="123")
+    with pytest.raises(IsKuraliHatasi, match="tipi"):
+        cari.cari_ekle(repo, K, tip="BAYI", ad="A")
+    with pytest.raises(IsKuraliHatasi, match="Ad"):
+        cari.cari_ekle(repo, K, tip="MUSTERI", ad="")
+    cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ali")
+    with pytest.raises(IsKuraliHatasi, match="zaten"):
+        cari.cari_ekle(repo, K, tip="MUSTERI", ad="ali")
+    # aynı ad farklı tipte olabilir
+    cari.cari_ekle(repo, K, tip="TEDARIKCI", ad="Ali")
+
+
+def test_guncelle(repo):
+    cid = cari.cari_ekle(repo, K, tip="TEDARIKCI", ad="Kaya Mobilya")
+    cari.cari_guncelle(repo, K, cid, ad="Kaya Mobilya A.Ş.", telefon="0362 111 22 33")
+    c = repo.find(schema.CARILER, cid)
+    assert c["ad"] == "Kaya Mobilya A.Ş." and c["telefon"] == "03621112233"
+    assert c["tip"] == "TEDARIKCI"
+    with pytest.raises(IsKuraliHatasi, match="sabit"):
+        cari.cari_guncelle(repo, K, schema.PERAKENDE_CARI_ID, ad="X")
+    with pytest.raises(IsKuraliHatasi, match="bulunamadı"):
+        cari.cari_guncelle(repo, K, "YOK", ad="X")
+
+
+def test_liste_perakende_ilk_ve_tip_filtresi(repo):
+    cari.cari_ekle(repo, K, tip="MUSTERI", ad="Zeynep")
+    cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ahmet")
+    cari.cari_ekle(repo, K, tip="TEDARIKCI", ad="Bora")
+    assert [c.ad for c in cari.cari_listesi(repo, "MUSTERI")] == [
+        schema.PERAKENDE_CARI_AD, "Ahmet", "Zeynep"]
+    assert [c.ad for c in cari.cari_listesi(repo, "TEDARIKCI")] == ["Bora"]
+
+
+def _hareket(repo, cid, tarih, borc=0, alacak=0, hid=None):
+    repo.append_rows(schema.CARI_HAREKETLERI, [{
+        "hareket_id": hid or f"CRH-{tarih}-{borc}-{alacak}", "tarih": tarih,
+        "cari_id": cid, "borc": Decimal(str(borc)), "alacak": Decimal(str(alacak)),
+        "aciklama": "test",
+    }])
+
+
+def test_bakiye_borc_eksi_alacak(repo):
+    m = cari.cari_ekle(repo, K, tip="MUSTERI", ad="M")
+    t = cari.cari_ekle(repo, K, tip="TEDARIKCI", ad="T")
+    _hareket(repo, m, "2026-12-01 10:00:00", borc=1000.10)
+    _hareket(repo, m, "2026-12-02 10:00:00", alacak=300.05)
+    _hareket(repo, t, "2026-12-02 10:00:00", alacak=500)
+    assert cari.bakiye(repo, m) == Decimal("700.05")
+    assert cari.bakiye(repo, t) == Decimal("-500.00")
+    assert cari.bakiye(repo, schema.PERAKENDE_CARI_ID) == Decimal("0.00")
+    liste = {c.cari_id: c.bakiye for c in cari.cari_listesi(repo)}
+    assert liste[m] == Decimal("700.05")
+
+
+def test_ekstre_tarih_araligi_ve_devir(repo):
+    m = cari.cari_ekle(repo, K, tip="MUSTERI", ad="M")
+    _hareket(repo, m, "2026-11-10 09:00:00", borc=1000)
+    _hareket(repo, m, "2026-11-20 09:00:00", alacak=200)
+    _hareket(repo, m, "2026-12-01 09:00:00", alacak=100)
+    _hareket(repo, m, "2026-12-05 18:00:00", borc=50)
+    _hareket(repo, m, "2026-12-20 09:00:00", alacak=10)
+    e = cari.ekstre(repo, m, date(2026, 12, 1), date(2026, 12, 5))
+    assert e.devir == Decimal("800.00")
+    assert [s.bakiye for s in e.satirlar] == [Decimal("700.00"), Decimal("750.00")]
+    assert (e.toplam_borc, e.toplam_alacak, e.son_bakiye) == (50, 100, Decimal("750.00"))
+    tum = cari.ekstre(repo, m)
+    assert tum.devir == 0 and tum.son_bakiye == cari.bakiye(repo, m) == Decimal("740.00")
+    bos = cari.ekstre(repo, m, date(2027, 1, 1))
+    assert bos.satirlar == [] and bos.son_bakiye == Decimal("740.00")
+    with pytest.raises(IsKuraliHatasi):
+        cari.ekstre(repo, m, date(2026, 12, 5), date(2026, 12, 1))
