@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- BK Mobilya: zorunlu hariç tutmalar (CLAUDE.md §7) ---
+.streamlit/secrets.toml
+*.json
+__pycache__/
+.venv/
+*.xlsx

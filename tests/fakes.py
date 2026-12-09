@@ -1,0 +1,77 @@
+"""gspread yerine geçen sahte Spreadsheet/Worksheet (ağ erişimi yok)."""
+import re
+
+
+class KotaHatasi(Exception):
+    def __init__(self):
+        super().__init__("429")
+        self.response = type("R", (), {"status_code": 429})()
+
+
+def _a1(hucre):
+    m = re.fullmatch(r"([A-Z]+)(\d+)", hucre)
+    kol = 0
+    for ch in m.group(1):
+        kol = kol * 26 + ord(ch) - 64
+    return int(m.group(2)), kol
+
+
+class FakeWorksheet:
+    def __init__(self, title, satirlar=None):
+        self.title = title
+        self.satirlar = [list(s) for s in (satirlar or [])]
+        self.cagri = {"get_values": 0, "append_rows": 0}
+        self.kota_hatasi = 0  # sonraki N çağrıda 429 fırlat
+
+    def _kota(self):
+        if self.kota_hatasi:
+            self.kota_hatasi -= 1
+            raise KotaHatasi()
+
+    def get_values(self, aralik=None, value_render_option=None):
+        self._kota()
+        self.cagri["get_values"] += 1
+        if aralik == "A2:A2":
+            return [[self.satirlar[1][0]]] if len(self.satirlar) > 1 else []
+        return [list(s) for s in self.satirlar]
+
+    def row_values(self, n):
+        return list(self.satirlar[n - 1]) if len(self.satirlar) >= n else []
+
+    def col_values(self, n, value_render_option=None):
+        return [s[n - 1] if len(s) >= n else "" for s in self.satirlar]
+
+    def append_rows(self, satirlar, value_input_option=None, table_range=None):
+        self._kota()
+        assert value_input_option == "RAW"
+        self.cagri["append_rows"] += 1
+        self.satirlar.extend(list(s) for s in satirlar)
+
+    def update(self, degerler, aralik, value_input_option=None):
+        assert aralik == "A1"
+        if self.satirlar:
+            self.satirlar[0] = list(degerler[0])
+        else:
+            self.satirlar.append(list(degerler[0]))
+
+    def batch_update(self, guncellemeler, value_input_option=None):
+        for g in guncellemeler:
+            r, c = _a1(g["range"])
+            satir = self.satirlar[r - 1]
+            satir.extend([""] * (c - len(satir)))
+            satir[c - 1] = g["values"][0][0]
+
+
+class FakeSpreadsheet:
+    id = "sahte-tablo"
+
+    def __init__(self, sayfalar=None):
+        self.sayfalar = {ws.title: ws for ws in (sayfalar or [])}
+
+    def worksheets(self):
+        return list(self.sayfalar.values())
+
+    def add_worksheet(self, title, rows, cols):
+        ws = FakeWorksheet(title)
+        self.sayfalar[title] = ws
+        return ws

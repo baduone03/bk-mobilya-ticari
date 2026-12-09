@@ -1,0 +1,172 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from core import schema
+from core.repo import MemoryRepo, RepoHatasi, SheetsRepo, semayi_hazirla
+from tests.fakes import FakeSpreadsheet, FakeWorksheet
+
+
+def sheets_repo(**kw):
+    return SheetsRepo(FakeSpreadsheet(), bekle=lambda s: None, **kw)
+
+
+@pytest.fixture(params=["memory", "sheets"])
+def repo(request):
+    r = MemoryRepo() if request.param == "memory" else sheets_repo()
+    semayi_hazirla(r)
+    return r
+
+
+def test_append_ve_read(repo):
+    repo.append_rows(schema.VARYANTLAR, [
+        {"varyant_id": "VAR-1", "urun_id": "URN-1", "renk": "Ceviz", "ebat": "160x200",
+         "alis_fiyat": Decimal("1000.005"), "satis_fiyat": Decimal("1500"),
+         "kritik_seviye": 2, "aktif": True},
+    ])
+    [v] = repo.read(schema.VARYANTLAR)
+    assert v["alis_fiyat"] == 1000.01  # ROUND_HALF_UP, sayı olarak
+    assert v["satis_fiyat"] == 1500
+    assert v["aktif"] == 1
+    assert list(v) == schema.kolonlar(schema.VARYANTLAR)
+
+
+def test_eksik_kolon_bos_yazilir_ve_tarih_iso(repo):
+    repo.append_rows(schema.TAKSITLER, [{"taksit_id": "TKS-1", "vade": date(2027, 1, 31)}])
+    [t] = repo.read(schema.TAKSITLER)
+    assert t["vade"] == "2027-01-31"
+    assert t["odenen"] == ""
+
+
+def test_telefon_metin_olarak_kalir(repo):
+    repo.append_rows(schema.CARILER, [{"cari_id": "CAR-1", "tip": "MUSTERI",
+                                      "ad": "Ali", "telefon": "05321234567"}])
+    assert repo.find(schema.CARILER, "CAR-1")["telefon"] == "05321234567"
+
+
+def test_bilinmeyen_kolon_hicbir_sey_yazmaz(repo):
+    with pytest.raises(RepoHatasi):
+        repo.append_rows(schema.URUNLER, [
+            {"urun_id": "URN-1", "ad": "Dolap"},
+            {"urun_id": "URN-2", "tc_kimlik": "1"},
+        ])
+    assert repo.read(schema.URUNLER) == []
+
+
+def test_update(repo):
+    repo.append_rows(schema.TAKSITLER, [
+        {"taksit_id": "TKS-1", "tutar": Decimal("100"), "odenen": 0, "durum": "BEKLIYOR"},
+        {"taksit_id": "TKS-2", "tutar": Decimal("100"), "odenen": 0, "durum": "BEKLIYOR"},
+    ])
+    repo.update(schema.TAKSITLER, "TKS-2", {"odenen": Decimal("40"), "durum": "KISMI"})
+    t1, t2 = repo.read(schema.TAKSITLER)
+    assert (t1["odenen"], t1["durum"]) == (0, "BEKLIYOR")
+    assert (t2["odenen"], t2["durum"]) == (40, "KISMI")
+
+
+def test_update_hatalari(repo):
+    with pytest.raises(RepoHatasi):
+        repo.update(schema.TAKSITLER, "YOK", {"durum": "ODENDI"})
+    with pytest.raises(RepoHatasi):
+        repo.update(schema.LOG, "x", {"detay": "a"})
+    repo.append_rows(schema.URUNLER, [{"urun_id": "URN-1"}])
+    with pytest.raises(RepoHatasi):
+        repo.update(schema.URUNLER, "URN-1", {"urun_id": "URN-2"})
+
+
+def test_read_kopya_dondurur(repo):
+    repo.append_rows(schema.URUNLER, [{"urun_id": "URN-1", "ad": "Dolap"}])
+    repo.read(schema.URUNLER)[0]["ad"] = "değişti"
+    assert repo.read(schema.URUNLER)[0]["ad"] == "Dolap"
+
+
+def test_silme_yontemi_yok():
+    for sinif in (MemoryRepo, SheetsRepo):
+        assert not any(a.startswith(("delete", "sil", "remove")) for a in dir(sinif))
+
+
+def test_semayi_hazirla_idempotent(repo):
+    repo.append_rows(schema.URUNLER, [{"urun_id": "URN-1", "ad": "Dolap"}])
+    rapor = semayi_hazirla(repo)
+    assert all(rapor[s] == "mevcut" for s in schema.SEKMELER)
+    assert rapor["perakende_cari"] == "mevcut"
+    cariler = repo.read(schema.CARILER)
+    assert [c["cari_id"] for c in cariler].count(schema.PERAKENDE_CARI_ID) == 1
+    assert len(repo.read(schema.URUNLER)) == 1
+
+
+def test_ilk_kurulum_raporu():
+    r = sheets_repo()
+    rapor = semayi_hazirla(r)
+    assert all(rapor[s] == "olusturuldu" for s in schema.SEKMELER)
+    assert rapor["perakende_cari"] == "eklendi"
+    ws = r._ss.sayfalar[schema.CARILER]
+    assert ws.satirlar[0] == schema.kolonlar(schema.CARILER)
+
+
+def test_bos_sekmeye_baslik_yazilir():
+    ss = FakeSpreadsheet([FakeWorksheet(schema.URUNLER)])
+    r = SheetsRepo(ss)
+    assert r.sekme_hazirla(schema.URUNLER) == "baslik_yazildi"
+    assert ss.sayfalar[schema.URUNLER].satirlar == [schema.kolonlar(schema.URUNLER)]
+
+
+def test_farkli_baslik_dokunulmaz():
+    ws = FakeWorksheet(schema.URUNLER, [["x", "y"], ["1", "2"]])
+    r = SheetsRepo(FakeSpreadsheet([ws]))
+    with pytest.raises(RepoHatasi):
+        r.sekme_hazirla(schema.URUNLER)
+    with pytest.raises(RepoHatasi):
+        r.read(schema.URUNLER)
+    assert ws.satirlar == [["x", "y"], ["1", "2"]]
+
+
+def test_eksik_sekme_hatasi():
+    with pytest.raises(RepoHatasi, match="init_sheets"):
+        SheetsRepo(FakeSpreadsheet()).read(schema.URUNLER)
+    with pytest.raises(RepoHatasi, match="init_sheets"):
+        MemoryRepo(tum_sekmeler=False).read(schema.URUNLER)
+
+
+def test_sheets_tek_append_cagrisi_ve_bos_satir_atlama():
+    r = sheets_repo()
+    semayi_hazirla(r)
+    ws = r._ss.sayfalar[schema.STOK_HAREKETLERI]
+    r.append_rows(schema.STOK_HAREKETLERI, [{"hareket_id": f"STH-{i}", "miktar": -1} for i in range(5)])
+    assert ws.cagri["append_rows"] == 1
+    ws.satirlar.insert(2, ["", "", ""])  # elle bırakılmış boş satır
+    ws.satirlar[3] = ws.satirlar[3][:2]  # sondaki boş hücreleri kırpılmış satır
+    kayitlar = r.read(schema.STOK_HAREKETLERI)
+    assert len(kayitlar) == 5
+    assert kayitlar[1]["miktar"] == ""
+
+
+def test_kota_429_ucustel_bekleme_ve_basari():
+    beklemeler = []
+    r = SheetsRepo(FakeSpreadsheet(), bekle=beklemeler.append)
+    semayi_hazirla(r)
+    r._ss.sayfalar[schema.LOG].kota_hatasi = 2
+    r.append_rows(schema.LOG, [{"zaman": "2026-12-09 10:00:00", "eylem": "TEST"}])
+    assert beklemeler == [1, 2]
+    assert len(r.read(schema.LOG)) == 1
+
+
+def test_kota_3_denemeden_sonra_anlasilir_hata():
+    beklemeler = []
+    r = SheetsRepo(FakeSpreadsheet(), bekle=beklemeler.append)
+    semayi_hazirla(r)
+    r._ss.sayfalar[schema.LOG].kota_hatasi = 5
+    with pytest.raises(RepoHatasi, match="kota"):
+        r.read(schema.LOG)
+    assert len(beklemeler) == 2  # 3 deneme, aralarında 2 bekleme
+
+
+def test_kota_disi_hata_tekrar_denenmez():
+    class Patla:
+        title = schema.LOG
+        def get_values(self, **kw):
+            raise ValueError("başka hata")
+    r = SheetsRepo(FakeSpreadsheet([Patla()]), bekle=lambda s: pytest.fail("beklememeli"))
+    with pytest.raises(ValueError):
+        r.read(schema.LOG)

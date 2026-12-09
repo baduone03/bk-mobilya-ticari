@@ -1,0 +1,82 @@
+"""Sekme adları ve kolon listeleri — TEK KAYNAK.
+
+Başka hiçbir dosyada kolon adı listesi tekrar yazılmaz; buradan okunur.
+Her sekmenin ilk kolonu (log hariç) kaydın kimliğidir.
+"""
+from __future__ import annotations
+
+URUNLER = "urunler"
+VARYANTLAR = "varyantlar"
+CARILER = "cariler"
+ISLEMLER = "islemler"
+ISLEM_SATIRLARI = "islem_satirlari"
+STOK_HAREKETLERI = "stok_hareketleri"
+KASA_HAREKETLERI = "kasa_hareketleri"
+CARI_HAREKETLERI = "cari_hareketleri"
+TAKSITLER = "taksitler"
+TESLIMATLAR = "teslimatlar"
+LOG = "log"
+
+SEKMELER: dict[str, list[str]] = {
+    URUNLER: ["urun_id", "ad", "kategori", "aciklama", "aktif", "olusturma"],
+    VARYANTLAR: [
+        "varyant_id", "urun_id", "renk", "ebat",
+        "alis_fiyat", "satis_fiyat", "kritik_seviye", "aktif",
+    ],
+    CARILER: ["cari_id", "tip", "ad", "telefon", "adres", "notlar", "olusturma"],
+    ISLEMLER: [
+        "islem_id", "tarih", "tip", "cari_id", "ara_toplam", "indirim", "toplam",
+        "pesinat", "odeme_hesabi", "gider_kategori", "aciklama", "kullanici",
+        "iptal", "iptal_ref",
+    ],
+    ISLEM_SATIRLARI: [
+        "satir_id", "islem_id", "varyant_id", "adet", "birim_fiyat", "birim_maliyet",
+    ],
+    STOK_HAREKETLERI: ["hareket_id", "tarih", "varyant_id", "miktar", "islem_id", "tip"],
+    KASA_HAREKETLERI: ["hareket_id", "tarih", "hesap", "tutar", "islem_id", "aciklama"],
+    CARI_HAREKETLERI: [
+        "hareket_id", "tarih", "cari_id", "borc", "alacak", "islem_id", "aciklama",
+    ],
+    TAKSITLER: [
+        "taksit_id", "islem_id", "cari_id", "sira", "vade", "tutar", "odenen",
+        "durum", "son_odeme_tarihi",
+    ],
+    TESLIMATLAR: [
+        "teslimat_id", "islem_id", "cari_id", "planlanan_tarih", "adres",
+        "montaj", "durum", "notlar",
+    ],
+    LOG: ["zaman", "kullanici", "eylem", "kayit_id", "detay"],
+}
+
+# Kimlik kolonu (güncelleme için). log güncellenmez, kimliği yok.
+ID_KOLONU: dict[str, str | None] = {
+    ad: (None if ad == LOG else kolonlar[0]) for ad, kolonlar in SEKMELER.items()
+}
+
+# Sayı olarak saklanan kolonlar (para, adet, bayraklar)
+SAYISAL_KOLONLAR: set[str] = {
+    "alis_fiyat", "satis_fiyat", "kritik_seviye", "aktif",
+    "ara_toplam", "indirim", "toplam", "pesinat", "iptal",
+    "adet", "birim_fiyat", "birim_maliyet", "miktar", "tutar",
+    "borc", "alacak", "sira", "odenen", "montaj",
+}
+
+# Sabit değer kümeleri
+CARI_TIPLERI = ("MUSTERI", "TEDARIKCI")
+ISLEM_TIPLERI = ("SATIS", "ALIS", "TAHSILAT", "ODEME", "GIDER", "STOK_DUZELTME")
+KASA_HESAPLARI = ("NAKIT", "BANKA", "POS")
+ODEME_HESAPLARI = KASA_HESAPLARI + ("YOK",)
+TAKSIT_DURUMLARI = ("BEKLIYOR", "KISMI", "ODENDI", "IPTAL")
+TESLIMAT_DURUMLARI = ("BEKLIYOR", "TESLIM_EDILDI", "IPTAL")
+VARSAYILAN_GIDER_KATEGORILERI = ("Kira", "Elektrik", "Nakliye", "Maaş", "Diğer")
+
+# Peşin satışta müşteri seçilmezse kullanılan sabit cari
+PERAKENDE_CARI_ID = "CAR-PERAKENDE"
+PERAKENDE_CARI_AD = "Perakende Müşteri"
+
+
+def kolonlar(sekme: str) -> list[str]:
+    try:
+        return SEKMELER[sekme]
+    except KeyError as e:
+        raise KeyError(f"Bilinmeyen sekme: {sekme!r}") from e
