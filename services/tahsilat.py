@@ -1,0 +1,140 @@
+"""TAHSİLAT (müşteriden para).
+
+CLAUDE.md §5:
+- Kasa + tutar, cari alacak + tutar.
+- Müşterinin açık taksitleri varsa tutar EN ESKİ vadeden başlayarak dağıtılır
+  (odenen artar, durum KISMI/ODENDI olur). Kullanıcı belirli bir taksiti de seçebilir.
+
+Belirli taksit seçilirse önce o taksite uygulanır; artan kısım kalan açık taksitlere
+yine en eski vadeden başlayarak dağıtılır. Tüm taksitleri aşan kısım dağıtılmaz;
+cari alacağa yazılır (müşteri avansı) ve sonuçta bildirilir.
+
+Dağılım, işlem iptali (Faz 5) için log satırına makine okunur biçimde yazılır:
+`dagitim=TKS-...:100.00;TKS-...:50.00`
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from decimal import Decimal
+
+from core import schema
+from core.ids import yeni_id
+from core.repo import Repo
+from services import taksit as taksit_srv
+from services.ortak import (
+    SIFIR, IsKuraliHatasi, YazmaPaketi, kasa_hesabi, log_satiri, metin,
+)
+from services.ortak import tutar as tutar_dogrula
+from utils.para import tl, yuvarla
+from utils.tarih import iso_tarih, iso_zaman, simdi
+
+
+@dataclass
+class Uygulama:
+    taksit: taksit_srv.TaksitSatiri
+    tutar: Decimal
+
+    @property
+    def yeni_odenen(self) -> Decimal:
+        return yuvarla(self.taksit.odenen + self.tutar)
+
+    @property
+    def yeni_durum(self) -> str:
+        return taksit_srv.durum_hesapla(self.taksit.tutar, self.yeni_odenen)
+
+
+@dataclass
+class Dagitim:
+    uygulamalar: list[Uygulama] = field(default_factory=list)
+    dagitilmayan: Decimal = SIFIR
+
+
+def dagitim_hesapla(acik: list[taksit_srv.TaksitSatiri], miktar: Decimal,
+                    secili_taksit_id: str | None = None) -> Dagitim:
+    """Saf hesap (yazma yok): hangi taksite ne kadar uygulanacağı."""
+    sira = sorted(acik, key=lambda t: (t.vade, t.islem_id, t.sira))
+    if secili_taksit_id:
+        secili = [t for t in sira if t.taksit_id == secili_taksit_id]
+        if not secili:
+            raise IsKuraliHatasi("Seçilen taksit bu müşteriye ait açık bir taksit değil.")
+        sira = secili + [t for t in sira if t.taksit_id != secili_taksit_id]
+    d = Dagitim()
+    kalan = yuvarla(miktar)
+    for t in sira:
+        if kalan <= 0:
+            break
+        uygula = min(kalan, t.kalan)
+        if uygula > 0:
+            d.uygulamalar.append(Uygulama(taksit=t, tutar=uygula))
+            kalan -= uygula
+    d.dagitilmayan = yuvarla(kalan)
+    return d
+
+
+def _musteri(repo: Repo, cari_id: str) -> dict:
+    if not metin(cari_id):
+        raise IsKuraliHatasi("Müşteri seçin.")
+    if metin(cari_id) == schema.PERAKENDE_CARI_ID:
+        raise IsKuraliHatasi(f"'{schema.PERAKENDE_CARI_AD}' için tahsilat girilemez.")
+    c = repo.find(schema.CARILER, metin(cari_id))
+    if c is None:
+        raise IsKuraliHatasi("Müşteri bulunamadı.")
+    if metin(c["tip"]) != "MUSTERI":
+        raise IsKuraliHatasi("Tahsilat yalnızca müşteriden alınır; tedarikçiye ödeme için Ödeme'yi kullanın.")
+    return c
+
+
+def onizleme(repo: Repo, cari_id: str, miktar, secili_taksit_id: str | None = None) -> Dagitim:
+    _musteri(repo, cari_id)
+    return dagitim_hesapla(taksit_srv.acik_taksitler(repo, cari_id),
+                           tutar_dogrula(miktar, "Tutar"), secili_taksit_id)
+
+
+@dataclass
+class TahsilatSonucu:
+    islem_id: str
+    dagitim: Dagitim
+
+
+def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
+             taksit_id: str | None = None, aciklama: str = "",
+             zaman: datetime | None = None) -> TahsilatSonucu:
+    musteri = _musteri(repo, cari_id)
+    miktar = tutar_dogrula(tutar, "Tutar")
+    hesap = kasa_hesabi(odeme_hesabi)
+    dagitim = dagitim_hesapla(taksit_srv.acik_taksitler(repo, musteri["cari_id"]),
+                              miktar, taksit_id or None)
+    an = zaman or simdi()
+    tarih = iso_zaman(an)
+    islem_id = yeni_id("TAHSILAT")
+
+    p = YazmaPaketi()
+    p.ekle(schema.ISLEMLER, {
+        "islem_id": islem_id, "tarih": tarih, "tip": "TAHSILAT",
+        "cari_id": musteri["cari_id"], "ara_toplam": miktar, "indirim": 0,
+        "toplam": miktar, "pesinat": 0, "odeme_hesabi": hesap,
+        "aciklama": metin(aciklama), "kullanici": kullanici, "iptal": 0,
+    })
+    p.ekle(schema.KASA_HAREKETLERI, {
+        "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": hesap,
+        "tutar": miktar, "islem_id": islem_id, "aciklama": "Tahsilat",
+    })
+    p.ekle(schema.CARI_HAREKETLERI, {
+        "hareket_id": yeni_id("cari_hareket"), "tarih": tarih,
+        "cari_id": musteri["cari_id"], "borc": 0, "alacak": miktar,
+        "islem_id": islem_id, "aciklama": "Tahsilat",
+    })
+    dagitim_metni = ";".join(f"{u.taksit.taksit_id}:{u.tutar:.2f}" for u in dagitim.uygulamalar)
+    detay = f"{tl(miktar)} ({hesap}) dagitim={dagitim_metni}"
+    if dagitim.dagitilmayan > 0:
+        detay += f" avans={dagitim.dagitilmayan:.2f}"
+    p.ekle(schema.LOG, log_satiri(kullanici, "TAHSILAT", islem_id, detay))
+    p.yaz(repo)
+
+    for u in dagitim.uygulamalar:
+        repo.update(schema.TAKSITLER, u.taksit.taksit_id, {
+            "odenen": u.yeni_odenen, "durum": u.yeni_durum,
+            "son_odeme_tarihi": iso_tarih(an.date()),
+        })
+    return TahsilatSonucu(islem_id=islem_id, dagitim=dagitim)
