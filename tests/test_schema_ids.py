@@ -12,14 +12,16 @@ def test_tum_sekmeler_claude_md_ile_ayni():
     assert set(schema.SEKMELER) == {
         "urunler", "varyantlar", "cariler", "islemler", "islem_satirlari",
         "stok_hareketleri", "kasa_hareketleri", "cari_hareketleri",
-        "taksitler", "teslimatlar", "tahsilat_dagitimlari", "log",
+        "taksitler", "teslimatlar", "tahsilat_dagitimlari", "ayarlar", "log",
     }
 
 
 def test_kolonlar_tekrarsiz_ve_id_ilk_kolon():
     for sekme, kolonlar in schema.SEKMELER.items():
         assert len(kolonlar) == len(set(kolonlar)), sekme
-        if sekme != schema.LOG:
+        if sekme == schema.AYARLAR:
+            assert schema.ID_KOLONU[sekme] == "anahtar"
+        elif sekme != schema.LOG:
             assert kolonlar[0].endswith("_id")
             assert schema.ID_KOLONU[sekme] == kolonlar[0]
     assert schema.ID_KOLONU[schema.LOG] is None

@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from core import schema
-from services import alis, cari, gider, satis, stok, tahsilat, taksit
+from services import alis, ayarlar, cari, gider, satis, stok, tahsilat, taksit
 from services import odeme as odeme_srv
 from services.ortak import IsKuraliHatasi, satirlari_coz
 from utils.para import tl
@@ -20,8 +20,8 @@ R, K = repo(), kullanici()
 
 HESAP_AD = {"NAKIT": "Nakit", "BANKA": "Banka", "POS": "POS"}
 ODEME_SEKLI = {"PESIN": "Peşin", "TAKSITLI": "Taksitli", "ACIK": "Açık hesap (veresiye)"}
-# Eksi stok izni Ayarlar ekranında (Faz 5) açılabilecek; o zamana kadar varsayılan kapalı.
-EKSI_STOK_IZNI = bool(st.session_state.get("ayar_eksi_stok_izni", False))
+AYAR = ayarlar.oku(R)
+EKSI_STOK_IZNI = AYAR.eksi_stok_izni
 
 st.title("➕ İşlem Gir")
 
@@ -338,7 +338,8 @@ with tab_odeme:
 with tab_gider:
     with st.form("gider_kaydet", clear_on_submit=True):
         c1, c2 = st.columns(2)
-        kategori = c1.selectbox("Kategori *", schema.VARSAYILAN_GIDER_KATEGORILERI)
+        kategori = c1.selectbox("Kategori *", AYAR.gider_kategorileri,
+                                help="Kategoriler Ayarlar ekranından düzenlenir.")
         with c2:
             tutar_g = tutar_girisi("Tutar *", key="gider_tutar")
         hesap_g = st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,

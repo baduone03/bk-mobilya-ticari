@@ -18,7 +18,7 @@ from decimal import Decimal
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
-from services import stok, taksit
+from services import ayarlar, stok, taksit
 from services.ortak import (
     SIFIR, IsKuraliHatasi, SatirGirdisi, YazmaPaketi, kasa_hesabi, log_satiri, metin,
     satirlari_coz, tutar,
@@ -51,8 +51,10 @@ def ozet_hesapla(satirlar: list[SatirGirdisi], indirim) -> SatisOzeti:
 
 
 def stok_kontrolu(repo: Repo, satirlar: list[SatirGirdisi], *,
-                  eksi_stok_izni: bool = False) -> dict[str, stok.VaryantSatiri]:
+                  eksi_stok_izni: bool | None = None) -> dict[str, stok.VaryantSatiri]:
     """Varyantların varlığını/aktifliğini ve yeterli stoğu kontrol eder.
+
+    eksi_stok_izni None ise Ayarlar'daki değer kullanılır (varsayılan kapalı).
 
     Aynı varyant birden çok satırda geçiyorsa adetler toplanarak kontrol edilir.
     """
@@ -65,6 +67,8 @@ def stok_kontrolu(repo: Repo, satirlar: list[SatirGirdisi], *,
         if not v.aktif:
             raise IsKuraliHatasi(f"{v.etiket} pasif; satışı yapılamaz.")
         istenen[s.varyant_id] += s.adet
+    if eksi_stok_izni is None:
+        eksi_stok_izni = ayarlar.oku(repo).eksi_stok_izni
     if not eksi_stok_izni:
         eksikler = [
             f"{varyantlar[vid].urun_ad} {varyantlar[vid].renk} {varyantlar[vid].ebat}".strip()
@@ -95,7 +99,7 @@ def _musteri_zorunlu(repo: Repo, cari_id: str | None) -> dict:
 def _satis_paketi(repo: Repo, kullanici: str, *, girdiler: list[SatirGirdisi],
                   ozet: SatisOzeti, musteri: dict, odeme_hesabi: str, pesinat: Decimal,
                   aciklama: str, teslimat: TeslimatGirdisi | None,
-                  eksi_stok_izni: bool, tarih: str) -> tuple[str, YazmaPaketi]:
+                  eksi_stok_izni: bool | None, tarih: str) -> tuple[str, YazmaPaketi]:
     """Her satış türünde ortak olan kayıtlar: işlem, satırlar, stok, teslimat."""
     varyantlar = stok_kontrolu(repo, girdiler, eksi_stok_izni=eksi_stok_izni)
     islem_id = yeni_id("SATIS")
@@ -125,7 +129,7 @@ def _satis_paketi(repo: Repo, kullanici: str, *, girdiler: list[SatirGirdisi],
 
 def pesin_satis(repo: Repo, kullanici: str, *, satirlar, odeme_hesabi: str,
                 indirim=0, cari_id: str | None = None, aciklama: str = "",
-                teslimat: TeslimatGirdisi | None = None, eksi_stok_izni: bool = False,
+                teslimat: TeslimatGirdisi | None = None, eksi_stok_izni: bool | None = None,
                 zaman: datetime | None = None) -> str:
     """PEŞİN: müşteri opsiyonel (boşsa Perakende Müşteri); kasa + toplam."""
     hesap = kasa_hesabi(odeme_hesabi)
@@ -169,7 +173,7 @@ def _pesinat_dogrula(pesinat, toplam: Decimal) -> Decimal:
 def taksitli_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str,
                    taksit_sayisi, ilk_vade: date, indirim=0, pesinat=0,
                    pesinat_hesabi: str | None = None, aciklama: str = "",
-                   teslimat: TeslimatGirdisi | None = None, eksi_stok_izni: bool = False,
+                   teslimat: TeslimatGirdisi | None = None, eksi_stok_izni: bool | None = None,
                    zaman: datetime | None = None, _tur: str = "Taksitli") -> str:
     """TAKSİTLİ: müşteri ZORUNLU; cari borç + toplam.
 
@@ -221,7 +225,7 @@ def taksitli_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str,
 def acik_hesap_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str, vade: date,
                      indirim=0, pesinat=0, pesinat_hesabi: str | None = None,
                      aciklama: str = "", teslimat: TeslimatGirdisi | None = None,
-                     eksi_stok_izni: bool = False, zaman: datetime | None = None) -> str:
+                     eksi_stok_izni: bool | None = None, zaman: datetime | None = None) -> str:
     """AÇIK HESAP / VERESİYE: taksitli ile aynı, tek taksit."""
     return taksitli_satis(
         repo, kullanici, satirlar=satirlar, cari_id=cari_id, taksit_sayisi=1,

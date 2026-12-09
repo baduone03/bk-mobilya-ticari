@@ -6,6 +6,7 @@ iptalden sonra kendiliğinden doğru kalır.
 """
 from __future__ import annotations
 
+import calendar
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
@@ -171,3 +172,163 @@ def gunluk_ozet(repo: Repo, gun: date | None = None) -> GunlukOzet:
         tahsilat_sayisi=len(t),
         tahsilat_toplami=yuvarla(sum((yuvarla(i["toplam"]) for i in t), SIFIR)),
     )
+
+
+# ---------------------------------------------------------------------------
+# Satış / kâr raporları (Faz 5)
+# ---------------------------------------------------------------------------
+def _gecerli_islemler(repo: Repo, tip: str, baslangic: date | None, bitis: date | None) -> list[dict]:
+    """İptal edilmemiş, verilen tipteki ve tarih aralığındaki işlemler."""
+    sonuc = []
+    for i in repo.read(schema.ISLEMLER):
+        if metin(i["tip"]) != tip or aktif_mi(i["iptal"]):
+            continue
+        gun = tarih_coz(i["tarih"])
+        if (baslangic and gun < baslangic) or (bitis and gun > bitis):
+            continue
+        sonuc.append(i)
+    return sonuc
+
+
+@dataclass
+class DonemOzeti:
+    baslangic: date
+    bitis: date
+    satis_sayisi: int
+    satis: Decimal          # indirim sonrası satış toplamı
+    maliyet: Decimal        # Σ birim_maliyet × adet
+    gider: Decimal
+
+    @property
+    def brut_kar(self) -> Decimal:
+        return yuvarla(self.satis - self.maliyet)
+
+    @property
+    def net(self) -> Decimal:
+        return yuvarla(self.brut_kar - self.gider)
+
+
+def donem_ozeti(repo: Repo, baslangic: date, bitis: date) -> DonemOzeti:
+    """Brüt kâr = satış (indirim sonrası) − Σ birim_maliyet × adet; net = brüt − gider."""
+    satislar = _gecerli_islemler(repo, "SATIS", baslangic, bitis)
+    idler = {str(i["islem_id"]) for i in satislar}
+    maliyet = sum((yuvarla(s["birim_maliyet"]) * int(float(s["adet"] or 0))
+                   for s in repo.read(schema.ISLEM_SATIRLARI) if str(s["islem_id"]) in idler),
+                  SIFIR)
+    giderler = _gecerli_islemler(repo, "GIDER", baslangic, bitis)
+    return DonemOzeti(
+        baslangic=baslangic, bitis=bitis, satis_sayisi=len(satislar),
+        satis=yuvarla(sum((yuvarla(i["toplam"]) for i in satislar), SIFIR)),
+        maliyet=yuvarla(maliyet),
+        gider=yuvarla(sum((yuvarla(i["toplam"]) for i in giderler), SIFIR)),
+    )
+
+
+def ay_araligi(yil: int, ay: int) -> tuple[date, date]:
+    return date(yil, ay, 1), date(yil, ay, calendar.monthrange(yil, ay)[1])
+
+
+def aylik_ozet(repo: Repo, yil: int) -> list[DonemOzeti]:
+    return [donem_ozeti(repo, *ay_araligi(yil, ay)) for ay in range(1, 13)]
+
+
+def gider_kirilimi(repo: Repo, baslangic: date, bitis: date) -> dict[str, Decimal]:
+    k: dict[str, Decimal] = defaultdict(lambda: SIFIR)
+    for i in _gecerli_islemler(repo, "GIDER", baslangic, bitis):
+        k[metin(i["gider_kategori"]) or "Diğer"] += yuvarla(i["toplam"])
+    return dict(sorted(((a, yuvarla(b)) for a, b in k.items()), key=lambda x: -x[1]))
+
+
+@dataclass
+class CokSatan:
+    varyant_id: str
+    etiket: str
+    adet: int
+    ciro: Decimal      # Σ adet × birim_fiyat (işlem indirimi dağıtılmaz)
+    maliyet: Decimal
+
+    @property
+    def brut_kar(self) -> Decimal:
+        return yuvarla(self.ciro - self.maliyet)
+
+
+def en_cok_satanlar(repo: Repo, baslangic: date | None = None, bitis: date | None = None,
+                    limit: int = 10) -> list[CokSatan]:
+    """Adede göre (eşitlikte ciroya göre) en çok satan varyantlar."""
+    idler = {str(i["islem_id"]) for i in _gecerli_islemler(repo, "SATIS", baslangic, bitis)}
+    varyantlar = {str(v["varyant_id"]): v for v in repo.read(schema.VARYANTLAR)}
+    urunler = {str(u["urun_id"]): metin(u["ad"]) for u in repo.read(schema.URUNLER)}
+    toplam: dict[str, list] = defaultdict(lambda: [0, SIFIR, SIFIR])
+    for s in repo.read(schema.ISLEM_SATIRLARI):
+        if str(s["islem_id"]) not in idler:
+            continue
+        adet = int(float(s["adet"] or 0))
+        t = toplam[str(s["varyant_id"])]
+        t[0] += adet
+        t[1] += yuvarla(s["birim_fiyat"]) * adet
+        t[2] += yuvarla(s["birim_maliyet"]) * adet
+    sonuc = []
+    for vid, (adet, ciro, maliyet) in toplam.items():
+        v = varyantlar.get(vid, {})
+        etiket = " – ".join(p for p in (urunler.get(str(v.get("urun_id")), "(silinmiş)"),
+                                         metin(v.get("renk")), metin(v.get("ebat"))) if p)
+        sonuc.append(CokSatan(vid, etiket, adet, yuvarla(ciro), yuvarla(maliyet)))
+    sonuc.sort(key=lambda c: (-c.adet, -c.ciro, c.etiket))
+    return sonuc[:limit]
+
+
+@dataclass
+class TahsilatOrani:
+    vadesi_gelen: Decimal   # vadesi bugün veya önce olan taksitlerin tutarı
+    tahsil_edilen: Decimal  # bunlardan ödenen
+    taksit_sayisi: int
+
+    @property
+    def oran(self) -> Decimal | None:
+        if self.vadesi_gelen <= 0:
+            return None
+        return (self.tahsil_edilen / self.vadesi_gelen * 100).quantize(Decimal("0.1"))
+
+
+def taksit_tahsilat_orani(repo: Repo, baslangic: date | None = None, bitis: date | None = None,
+                          bugun: date | None = None) -> TahsilatOrani:
+    """Vadesi (aralık içinde ve bugüne kadar) gelmiş, iptal edilmemiş taksitlerin
+    ne kadarının tahsil edildiği."""
+    g = bugun or bugun_()
+    son = min(bitis, g) if bitis else g
+    vadeli = tahsil = SIFIR
+    n = 0
+    for t in repo.read(schema.TAKSITLER):
+        if metin(t["durum"]) == "IPTAL":
+            continue
+        vade = tarih_coz(t["vade"])
+        if vade > son or (baslangic and vade < baslangic):
+            continue
+        tutar = yuvarla(t["tutar"])
+        vadeli += tutar
+        tahsil += min(yuvarla(t["odenen"]), tutar)
+        n += 1
+    return TahsilatOrani(vadesi_gelen=yuvarla(vadeli), tahsil_edilen=yuvarla(tahsil), taksit_sayisi=n)
+
+
+# ---------------------------------------------------------------------------
+# Excel dışa aktarma
+# ---------------------------------------------------------------------------
+def excel_disa_aktar(repo: Repo) -> bytes:
+    """Tüm sekmeler tek .xlsx dosyasında (sekme başına bir sayfa, başlıklar şema sırasıyla)."""
+    import io
+
+    import pandas as pd
+
+    tampon = io.BytesIO()
+    with pd.ExcelWriter(tampon, engine="openpyxl") as yazici:
+        for sekme, kolonlar in schema.SEKMELER.items():
+            # Okuma hatası yutulmaz: eksik yedek sessizce indirilmesin.
+            df = pd.DataFrame(repo.read(sekme), columns=kolonlar)
+            df.to_excel(yazici, sheet_name=sekme[:31], index=False)
+            ws = yazici.sheets[sekme[:31]]
+            for i, kolon in enumerate(kolonlar, start=1):
+                genislik = max([len(kolon)] + [len(str(x)) for x in df[kolon].head(200)]) + 2
+                ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = min(genislik, 50)
+            ws.freeze_panes = "A2"
+    return tampon.getvalue()

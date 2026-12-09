@@ -25,12 +25,8 @@ from utils.tarih import bugun as bugun_, gosterim, tarih_coz
 EN_FAZLA_TAKSIT = 60
 ACIK_DURUMLAR = ("BEKLIYOR", "KISMI")
 
-# Ayarlar ekranı (Faz 5) gelene kadar sabit şablon.
-# Kullanılabilir alanlar: {ad} {sira} {taksit_sayisi} {vade} {kalan}
-VARSAYILAN_WHATSAPP_SABLONU = (
-    "Merhaba {ad}, BK Mobilya'dan hatırlatma: {vade} vadeli {sira}/{taksit_sayisi}. "
-    "taksitinizin kalan tutarı {kalan}. İyi günler dileriz."
-)
+# Şablon Ayarlar ekranından değiştirilebilir; varsayılan schema'da.
+VARSAYILAN_WHATSAPP_SABLONU = schema.VARSAYILAN_WHATSAPP_SABLONU
 
 
 # ---------------------------------------------------------------------------

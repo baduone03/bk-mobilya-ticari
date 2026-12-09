@@ -346,11 +346,20 @@ class SheetsRepo(Repo):
 # Kurulum (idempotent) — scripts/init_sheets.py ve demo modu kullanır
 # ---------------------------------------------------------------------------
 def semayi_hazirla(repo: Repo, sekmeler: Iterable[str] | None = None) -> dict[str, str]:
-    """Eksik sekmeleri oluşturur, başlıkları yazar, Perakende Müşteri carisini ekler.
+    """Eksik sekmeleri oluşturur, başlıkları yazar, eksik varsayılan ayarları ve
+    Perakende Müşteri carisini ekler.
 
     Mevcut veriye dokunmaz; tekrar tekrar çalıştırılabilir.
     """
-    rapor = {s: repo.sekme_hazirla(s) for s in (sekmeler or schema.SEKMELER)}
+    hedef = list(sekmeler or schema.SEKMELER)
+    rapor = {s: repo.sekme_hazirla(s) for s in hedef}
+    if schema.AYARLAR in hedef:
+        mevcut = {str(a["anahtar"]) for a in repo.read(schema.AYARLAR)}
+        eksik = [{"anahtar": k, "deger": v}
+                 for k, v in schema.AYAR_VARSAYILANLARI.items() if k not in mevcut]
+        if eksik:
+            repo.append_rows(schema.AYARLAR, eksik)
+        rapor["varsayilan_ayarlar"] = f"{len(eksik)} eklendi" if eksik else "mevcut"
     if repo.find(schema.CARILER, schema.PERAKENDE_CARI_ID) is None:
         repo.append_rows(
             schema.CARILER,

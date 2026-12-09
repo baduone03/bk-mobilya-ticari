@@ -58,7 +58,9 @@ bk-mobilya-ticari/
 │   ├── taksit.py
 │   ├── teslimat.py
 │   ├── iptal.py
-│   └── rapor.py
+│   ├── rapor.py            # kasa, gün sonu, dönem/aylık özet, Excel
+│   ├── ayarlar.py          # ayarlar sekmesi okuma/yazma
+│   └── ortak.py            # IsKuraliHatasi, YazmaPaketi, doğrulama yardımcıları
 ├── views/                  # her ekran bir dosya, sadece arayüz
 │   ├── ana_sayfa.py
 │   ├── islem_gir.py
@@ -68,7 +70,8 @@ bk-mobilya-ticari/
 │   ├── kasa.py
 │   ├── teslimat.py
 │   ├── raporlar.py
-│   └── ayarlar.py
+│   ├── ayarlar.py
+│   └── ortak.py            # sayfa değil: gönderim kilidi, tutar girişi, toast
 ├── utils/
 │   ├── para.py             # Decimal, "1.234,56 ₺" biçimi
 │   ├── tarih.py            # Europe/Istanbul, gg.aa.yyyy
@@ -99,6 +102,7 @@ Her sekmenin 1. satırı başlıktır. Kolon adları `core/schema.py` içinde te
 | `taksitler` | taksit_id, islem_id, cari_id, sira, vade, tutar, odenen, durum (BEKLIYOR/KISMI/ODENDI/IPTAL), son_odeme_tarihi |
 | `teslimatlar` | teslimat_id, islem_id, cari_id, planlanan_tarih, adres, montaj (0/1), durum (BEKLIYOR/TESLIM_EDILDI/IPTAL), notlar |
 | `tahsilat_dagitimlari` | dagitim_id, islem_id (tahsilat), taksit_id, tutar |
+| `ayarlar` | anahtar, deger — anahtarlar: `eksi_stok_izni` (0/1), `gider_kategorileri` (satır başına bir), `whatsapp_sablonu` |
 | `log` | zaman, kullanici, eylem, kayit_id, detay |
 
 Türetilen değerler SAKLANMAZ, hesaplanır:
@@ -140,7 +144,11 @@ GİDER: kasa − tutar, `gider_kategori` (Kira, Elektrik, Nakliye, Maaş, Diğer
 STOK DÜZELTME (sayım): fark kadar `stok_hareketleri`, açıklama zorunlu.
 
 İPTAL:
-- `islemler.iptal = 1`; tüm bağlı stok/kasa/cari hareketlerinin işareti ters çevrilmiş kopyaları yeni hareket olarak eklenir; bağlı taksitler IPTAL olur. Tahsilat iptalinde `tahsilat_dagitimlari` okunur ve ilgili taksitlerin `odenen` değeri geri alınır. Ödemesi alınmış taksiti olan satış iptal edilmeden önce uyarı gösterilir.
+- `islemler.iptal = 1`, `islemler.iptal_ref` = iptal kimliği (`IPT-...`); tüm bağlı stok/kasa hareketlerinin işareti ters çevrilmiş kopyaları, cari hareketlerinin borç/alacak yeri değiştirilmiş kopyaları yeni hareket olarak AYNI `islem_id` ile eklenir (stok ters kaydının tipi `IPTAL`, kasa/cari açıklaması "İptal (IPT-...)" ile başlar); bağlı taksitler ve bekleyen teslimatlar IPTAL olur. Tahsilat iptalinde `tahsilat_dagitimlari` okunur, eksi işaretli kopyaları yazılır ve taksitlerin `odenen` değeri dağılım toplamından yeniden hesaplanır. Ödemesi alınmış taksiti olan satış iptal edilmeden önce uyarı gösterilir. İptal stoğu eksiye düşürecekse (eksi stok izni kapalıyken) engellenir. İptal sebebi zorunludur ve log'a yazılır.
+
+AYARLAR: `ayarlar` sekmesinde anahtar/değer. Sekmede olmayan anahtar için `schema.AYAR_VARSAYILANLARI` kullanılır; `init_sheets.py` eksik anahtarları varsayılanla ekler, mevcutlara dokunmaz.
+
+RAPORLAR: iptal edilen işlemler hariç. Satış = indirim sonrası `toplam`; brüt kâr = satış − Σ(birim_maliyet × adet); net = brüt kâr − giderler. Taksit tahsilat oranı = vadesi bugüne kadar gelmiş (IPTAL olmayan) taksitlerde Σmin(odenen, tutar) / Σtutar.
 
 GECİKME: `vade < bugün` ve `odenen < tutar` olan taksit gecikmiştir.
 

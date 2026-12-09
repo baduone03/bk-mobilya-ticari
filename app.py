@@ -2,7 +2,10 @@
 
 Yerel deneme (girişsiz, bellek içi sahte veri):
     APP_MODE=demo streamlit run app.py
+    APP_MODE=demo DEMO_VERI=1 streamlit run app.py   # sahte örnek veriyle
 """
+import os
+
 import streamlit as st
 
 st.set_page_config(page_title="BK Mobilya", page_icon="🪑", layout="wide")
@@ -17,6 +20,9 @@ st.session_state["kullanici"] = kullanici
 # 2) Veri bağlantısı
 try:
     st.session_state["repo"] = get_repo()
+    if demo_modu() and os.environ.get("DEMO_VERI") == "1" and not st.session_state["repo"].read("urunler"):
+        from scripts.seed_demo import demo_veri_yukle  # yalnızca bellekteki demo repoya
+        demo_veri_yukle(st.session_state["repo"])
 except RepoHatasi as e:
     st.error(str(e))
     st.stop()

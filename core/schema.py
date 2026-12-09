@@ -16,6 +16,7 @@ CARI_HAREKETLERI = "cari_hareketleri"
 TAKSITLER = "taksitler"
 TESLIMATLAR = "teslimatlar"
 TAHSILAT_DAGITIMLARI = "tahsilat_dagitimlari"
+AYARLAR = "ayarlar"
 LOG = "log"
 
 SEKMELER: dict[str, list[str]] = {
@@ -48,6 +49,8 @@ SEKMELER: dict[str, list[str]] = {
     ],
     # Bir tahsilatın hangi taksite ne kadar uygulandığı (iptalde geri alınır)
     TAHSILAT_DAGITIMLARI: ["dagitim_id", "islem_id", "taksit_id", "tutar"],
+    # Uygulama ayarları: anahtar/değer (anahtar kimlik kolonudur)
+    AYARLAR: ["anahtar", "deger"],
     LOG: ["zaman", "kullanici", "eylem", "kayit_id", "detay"],
 }
 
@@ -72,6 +75,22 @@ ODEME_HESAPLARI = KASA_HESAPLARI + ("YOK",)
 TAKSIT_DURUMLARI = ("BEKLIYOR", "KISMI", "ODENDI", "IPTAL")
 TESLIMAT_DURUMLARI = ("BEKLIYOR", "TESLIM_EDILDI", "IPTAL")
 VARSAYILAN_GIDER_KATEGORILERI = ("Kira", "Elektrik", "Nakliye", "Maaş", "Diğer")
+
+# WhatsApp hatırlatma şablonu. Alanlar: {ad} {sira} {taksit_sayisi} {vade} {kalan}
+VARSAYILAN_WHATSAPP_SABLONU = (
+    "Merhaba {ad}, BK Mobilya'dan hatırlatma: {vade} vadeli {sira}/{taksit_sayisi}. "
+    "taksitinizin kalan tutarı {kalan}. İyi günler dileriz."
+)
+
+# Ayar anahtarları ve varsayılan değerleri (Sheets'te metin olarak saklanır)
+AYAR_EKSI_STOK = "eksi_stok_izni"            # "1" / "0"
+AYAR_GIDER_KATEGORILERI = "gider_kategorileri"  # her satırda bir kategori
+AYAR_WHATSAPP_SABLONU = "whatsapp_sablonu"
+AYAR_VARSAYILANLARI: dict[str, str] = {
+    AYAR_EKSI_STOK: "0",
+    AYAR_GIDER_KATEGORILERI: "\n".join(VARSAYILAN_GIDER_KATEGORILERI),
+    AYAR_WHATSAPP_SABLONU: VARSAYILAN_WHATSAPP_SABLONU,
+}
 
 # Peşin satışta müşteri seçilmezse kullanılan sabit cari
 PERAKENDE_CARI_ID = "CAR-PERAKENDE"

@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from services import cari, tahsilat, taksit
+from services import ayarlar, cari, tahsilat, taksit
 from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import bekleyen_bildirimi_goster, kaydet, kullanici, repo, tutar_girisi, metrik
@@ -14,6 +14,12 @@ FILTRE_AD = {"GECIKEN": "Geciken", "BUGUN": "Bugün", "BU_HAFTA": "Bu hafta (7 g
 DURUM_AD = {"BEKLIYOR": "Bekliyor", "KISMI": "Kısmi", "ODENDI": "Ödendi", "IPTAL": "İptal"}
 
 st.title("📅 Taksitler")
+SABLON = ayarlar.oku(R).whatsapp_sablonu
+try:
+    ayarlar.sablon_dogrula(SABLON)
+except ValueError:
+    st.warning("Kayıtlı WhatsApp şablonu geçersiz; varsayılan şablon kullanılıyor. Ayarlar'dan düzeltin.")
+    SABLON = taksit.VARSAYILAN_WHATSAPP_SABLONU
 g = bugun()
 tum = taksit.taksitler(R)
 sayilar = {f: len(taksit.filtrele(tum, f, g)) for f in taksit.FILTRELER}
@@ -67,7 +73,7 @@ with tab_liste:
                                    uyari=(f"{tl(d.dagitilmayan)} hiçbir taksite dağıtılamadı; "
                                           "müşteri avansı olarak cari hesaba yazıldı.")
                                    if d and d.dagitilmayan > 0 else None)
-                link = taksit.hatirlatma_linki(t)
+                link = taksit.hatirlatma_linki(t, SABLON)
                 if link:
                     c5.link_button("WhatsApp", link,
                                    help="WhatsApp'ta hazır mesajı açar; otomatik gönderilmez.")

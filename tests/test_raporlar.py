@@ -1,0 +1,88 @@
+import io
+from datetime import date, datetime
+from decimal import Decimal
+
+import openpyxl
+
+from core import schema
+from services import gider, iptal, rapor, satis, stok, tahsilat
+from tests.yardimci import K, katalog, musteri
+from utils.tarih import TZ
+
+D = Decimal
+
+
+def z(ay, gun):
+    return datetime(2026, ay, gun, 12, 0, tzinfo=TZ)
+
+
+def kur(repo):
+    _, a, b = katalog(repo, stoklar=(20, 20))  # a: maliyet 1000, b: maliyet 400
+    m = musteri(repo)
+    satis.pesin_satis(repo, K, odeme_hesabi="NAKIT", indirim=100, zaman=z(11, 5), satirlar=[
+        {"varyant_id": a, "adet": 2, "birim_fiyat": 1500}, {"varyant_id": b, "adet": 1, "birim_fiyat": 650}])
+    satis.taksitli_satis(repo, K, cari_id=m, taksit_sayisi=4, ilk_vade=date(2026, 11, 20),
+                         zaman=z(11, 20), satirlar=[{"varyant_id": b, "adet": 4, "birim_fiyat": 600}])
+    iptal_edilecek = satis.pesin_satis(repo, K, odeme_hesabi="NAKIT", zaman=z(11, 21),
+                                       satirlar=[{"varyant_id": a, "adet": 5, "birim_fiyat": 1500}])
+    iptal.iptal_et(repo, K, iptal_edilecek, "test")
+    satis.pesin_satis(repo, K, odeme_hesabi="POS", zaman=z(12, 2),
+                      satirlar=[{"varyant_id": a, "adet": 1, "birim_fiyat": 1600}])
+    gider.gider(repo, K, kategori="Kira", tutar=1000, odeme_hesabi="BANKA", zaman=z(11, 1))
+    gider.gider(repo, K, kategori="Elektrik", tutar=250, odeme_hesabi="NAKIT", zaman=z(11, 15))
+    gider.gider(repo, K, kategori="Kira", tutar=1000, odeme_hesabi="BANKA", zaman=z(12, 1))
+    tahsilat.tahsilat(repo, K, cari_id=m, tutar=900, odeme_hesabi="NAKIT", zaman=z(12, 5))
+    return a, b, m
+
+
+def test_kasim_donem_ozeti_iptal_haric(repo):
+    kur(repo)
+    o = rapor.donem_ozeti(repo, *rapor.ay_araligi(2026, 11))
+    # satış: (3000+650−100) + 2400 = 5950; maliyet: 2×1000+400 + 4×400 = 4000
+    assert (o.satis_sayisi, o.satis, o.maliyet) == (2, D("5950.00"), D("4000.00"))
+    assert (o.brut_kar, o.gider, o.net) == (D("1950.00"), D("1250.00"), D("700.00"))
+
+
+def test_aylik_ozet_ve_gider_kirilimi(repo):
+    kur(repo)
+    aylar = rapor.aylik_ozet(repo, 2026)
+    assert len(aylar) == 12 and aylar[0].satis == 0
+    aralik = aylar[11]
+    assert (aralik.satis, aralik.maliyet, aralik.brut_kar, aralik.gider, aralik.net) == (
+        D("1600.00"), D("1000.00"), D("600.00"), D("1000.00"), D("-400.00"))
+    assert rapor.gider_kirilimi(repo, date(2026, 11, 1), date(2026, 12, 31)) == {
+        "Kira": D("2000.00"), "Elektrik": D("250.00")}
+
+
+def test_en_cok_satanlar(repo):
+    a, b, _ = kur(repo)
+    liste = rapor.en_cok_satanlar(repo, date(2026, 11, 1), date(2026, 12, 31))
+    assert [(c.varyant_id, c.adet) for c in liste] == [(b, 5), (a, 3)]  # iptal edilen 5 adet sayılmaz
+    assert (liste[0].ciro, liste[0].maliyet, liste[0].brut_kar) == (D("3050.00"), D("2000.00"), D("1050.00"))
+    assert liste[0].etiket == "Koltuk Takımı – Krem – 3+2"
+    assert len(rapor.en_cok_satanlar(repo, limit=1)) == 1
+
+
+def test_taksit_tahsilat_orani(repo):
+    kur(repo)
+    # 4 × 600: vadeler 20.11, 20.12, 20.01, 20.02; tahsilat 900 → 1. taksit 600, 2. taksit 300
+    o = rapor.taksit_tahsilat_orani(repo, bugun=date(2026, 12, 9))
+    assert (o.taksit_sayisi, o.vadesi_gelen, o.tahsil_edilen, o.oran) == (1, D("600.00"), D("600.00"), D("100.0"))
+    o2 = rapor.taksit_tahsilat_orani(repo, bugun=date(2026, 12, 25))
+    assert (o2.vadesi_gelen, o2.tahsil_edilen, o2.oran) == (D("1200.00"), D("900.00"), D("75.0"))
+    o3 = rapor.taksit_tahsilat_orani(repo, date(2026, 12, 1), date(2026, 12, 31), bugun=date(2027, 3, 1))
+    assert (o3.vadesi_gelen, o3.tahsil_edilen) == (D("600.00"), D("300.00"))
+    assert rapor.taksit_tahsilat_orani(repo, bugun=date(2026, 1, 1)).oran is None
+
+
+def test_excel_tum_sekmeler(repo):
+    kur(repo)
+    veri = rapor.excel_disa_aktar(repo)
+    wb = openpyxl.load_workbook(io.BytesIO(veri))
+    assert wb.sheetnames == list(schema.SEKMELER)
+    for sekme, kolonlar in schema.SEKMELER.items():
+        ws = wb[sekme]
+        assert [c.value for c in ws[1]] == kolonlar
+        assert ws.max_row == len(repo.read(sekme)) + 1
+    assert wb["cariler"]["D3"].value == "05321234567"  # telefon metin olarak kalır
+    assert stok  # modül kullanımda

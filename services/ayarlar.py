@@ -1,0 +1,99 @@
+"""Uygulama ayarları (`ayarlar` sekmesi: anahtar / deger).
+
+- eksi_stok_izni: "1" ise stok yetmese de satış yapılabilir (varsayılan "0").
+- gider_kategorileri: her satırda bir kategori.
+- whatsapp_sablonu: {ad} {sira} {taksit_sayisi} {vade} {kalan} alanlarını kullanabilir.
+
+Sekmede olmayan anahtar için schema'daki varsayılan kullanılır.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from core import schema
+from core.repo import Repo, RepoHatasi
+from services.ortak import IsKuraliHatasi, aktif_mi, log_satiri, metin
+
+ORNEK_ALANLAR = {"ad": "Ayşe Yılmaz", "sira": 2, "taksit_sayisi": 6,
+                 "vade": "31.01.2027", "kalan": "3.333,33 ₺"}
+
+
+@dataclass(frozen=True)
+class Ayarlar:
+    eksi_stok_izni: bool
+    gider_kategorileri: tuple[str, ...]
+    whatsapp_sablonu: str
+
+
+def _ham(repo: Repo) -> dict[str, str]:
+    degerler = dict(schema.AYAR_VARSAYILANLARI)
+    try:
+        kayitlar = repo.read(schema.AYARLAR)
+    except RepoHatasi:  # sekme henüz oluşturulmadıysa varsayılanlarla devam
+        kayitlar = []
+    for a in kayitlar:
+        degerler[metin(a["anahtar"])] = "" if a["deger"] is None else str(a["deger"])
+    return degerler
+
+
+def kategorileri_coz(metin_: str) -> tuple[str, ...]:
+    gorulen, sonuc = set(), []
+    for satir in str(metin_ or "").splitlines():
+        k = satir.strip()
+        if k and k.casefold() not in gorulen:
+            gorulen.add(k.casefold())
+            sonuc.append(k)
+    return tuple(sonuc)
+
+
+def oku(repo: Repo) -> Ayarlar:
+    h = _ham(repo)
+    kategoriler = kategorileri_coz(h[schema.AYAR_GIDER_KATEGORILERI]) or \
+        schema.VARSAYILAN_GIDER_KATEGORILERI
+    sablon = h[schema.AYAR_WHATSAPP_SABLONU].strip() or schema.VARSAYILAN_WHATSAPP_SABLONU
+    return Ayarlar(eksi_stok_izni=aktif_mi(h[schema.AYAR_EKSI_STOK]),
+                   gider_kategorileri=kategoriler, whatsapp_sablonu=sablon)
+
+
+def _yaz(repo: Repo, kullanici: str, anahtar: str, deger: str, log_detay: str) -> None:
+    if repo.find(schema.AYARLAR, anahtar) is None:
+        repo.append_rows(schema.AYARLAR, [{"anahtar": anahtar, "deger": deger}])
+    else:
+        repo.update(schema.AYARLAR, anahtar, {"deger": deger})
+    repo.append_rows(schema.LOG, [log_satiri(kullanici, "AYAR", anahtar, log_detay)])
+
+
+def eksi_stok_izni_ayarla(repo: Repo, kullanici: str, izin: bool) -> None:
+    _yaz(repo, kullanici, schema.AYAR_EKSI_STOK, "1" if izin else "0",
+         "Eksi stok izni " + ("açıldı" if izin else "kapatıldı"))
+
+
+def gider_kategorileri_ayarla(repo: Repo, kullanici: str, kategoriler) -> tuple[str, ...]:
+    if isinstance(kategoriler, str):
+        liste = kategorileri_coz(kategoriler)
+    else:
+        liste = kategorileri_coz("\n".join(str(k) for k in kategoriler))
+    if not liste:
+        raise IsKuraliHatasi("En az bir gider kategorisi olmalı.")
+    if any(len(k) > 40 for k in liste):
+        raise IsKuraliHatasi("Kategori adları en fazla 40 karakter olabilir.")
+    _yaz(repo, kullanici, schema.AYAR_GIDER_KATEGORILERI, "\n".join(liste),
+         "Gider kategorileri: " + ", ".join(liste))
+    return liste
+
+
+def sablon_dogrula(sablon: str) -> str:
+    s = metin(sablon)
+    if not s:
+        raise IsKuraliHatasi("WhatsApp mesaj şablonu boş olamaz.")
+    try:
+        return s.format(**ORNEK_ALANLAR)
+    except (KeyError, IndexError, ValueError):
+        raise IsKuraliHatasi(
+            "Şablonda geçersiz alan var. Kullanılabilecek alanlar: "
+            "{ad}, {sira}, {taksit_sayisi}, {vade}, {kalan}") from None
+
+
+def whatsapp_sablonu_ayarla(repo: Repo, kullanici: str, sablon: str) -> None:
+    sablon_dogrula(sablon)
+    _yaz(repo, kullanici, schema.AYAR_WHATSAPP_SABLONU, metin(sablon), "WhatsApp şablonu güncellendi")

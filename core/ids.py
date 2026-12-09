@@ -24,6 +24,7 @@ ONEKLER = {
     "taksit": "TKS",
     "teslimat": "TSL",
     "dagitim": "DGT",
+    "iptal": "IPT",
 }
 
 # 8 onaltılık hane (~4,3 milyar olasılık/gün) + aynı süreçte tekrar koruması.
