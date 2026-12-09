@@ -4,16 +4,16 @@ import pandas as pd
 import streamlit as st
 
 from core import schema
-from services import rapor
+from services import kasa, rapor
 from utils.para import tl
 from utils.tarih import bugun, gosterim
-from views.ortak import bekleyen_bildirimi_goster, repo
+from views.ortak import bekleyen_bildirimi_goster, kaydet, kullanici, repo, tutar_girisi
 
 bekleyen_bildirimi_goster()
-R = repo()
+R, K = repo(), kullanici()
 g = bugun()
 
-HESAP_AD = {"NAKIT": "Nakit", "BANKA": "Banka", "POS": "POS"}
+HESAP_AD = kasa.HESAP_AD
 
 st.title("💰 Kasa")
 bakiye = rapor.kasa_bakiyeleri(R)
@@ -22,7 +22,8 @@ for i, h in enumerate(schema.KASA_HESAPLARI):
     c[i].metric(HESAP_AD[h], tl(bakiye[h]))
 c[3].metric("Toplam", tl(sum(bakiye.values())))
 
-tab_hareket, tab_gunsonu = st.tabs(["📋 Hareketler", "🧮 Gün sonu"])
+tab_hareket, tab_gunsonu, tab_virman, tab_acilis = st.tabs(
+    ["📋 Hareketler", "🧮 Gün sonu", "🔁 Virman", "🏁 Açılış bakiyesi"])
 
 with tab_hareket:
     f1, f2, f3 = st.columns([2, 1, 1])
@@ -53,7 +54,8 @@ with tab_hareket:
             } for h in reversed(d.hareketler)]
             st.dataframe(pd.DataFrame(satirlar), hide_index=True)
             if not hesap:
-                st.caption("Yürüyen bakiye için tek bir hesap seçin.")
+                st.caption("Yürüyen bakiye için tek bir hesap seçin. Tüm hesaplar birlikte "
+                           "gösterilirken virmanlar giriş/çıkış toplamına katılmaz.")
 
 with tab_gunsonu:
     gun = st.date_input("Gün", value=g, format="DD.MM.YYYY", key="gunsonu_gun")
@@ -63,12 +65,69 @@ with tab_gunsonu:
         "Çıkış": tl(-h.cikis), "Kapanış": tl(h.kapanis),
     } for h in gs.hesaplar] + [{
         "Hesap": "TOPLAM", "Açılış": tl(sum((h.acilis for h in gs.hesaplar), 0)),
-        "Giriş": tl(sum((h.giris for h in gs.hesaplar), 0)),
-        "Çıkış": tl(-sum((h.cikis for h in gs.hesaplar), 0)), "Kapanış": tl(gs.toplam_kapanis),
+        "Giriş": tl(gs.toplam_giris), "Çıkış": tl(-gs.toplam_cikis),
+        "Kapanış": tl(gs.toplam_kapanis),
     }]), hide_index=True)
+    st.caption("TOPLAM satırında hesaplar arası virmanlar giriş/çıkış sayılmaz.")
     if gs.tip_bazinda:
         st.markdown("**İşlem tipine göre net**")
         st.dataframe(pd.DataFrame([{"İşlem": k, "Net": tl(v)}
                                    for k, v in sorted(gs.tip_bazinda.items())]), hide_index=True)
     else:
         st.info(f"{gosterim(gun)} günü kasa hareketi yok.")
+
+with tab_virman:
+    st.caption("Hesaplar arası aktarım (ör. POS → Banka, Nakit → Banka). Toplam kasa değişmez; "
+               "raporlarda gelir veya gider sayılmaz.")
+    c1, c2, c3 = st.columns(3)
+    v_kaynak = c1.selectbox("Kaynak hesap *", list(HESAP_AD), format_func=HESAP_AD.get,
+                            key="virman_kaynak")
+    hedefler = [h for h in HESAP_AD if h != v_kaynak]
+    v_hedef = c2.selectbox("Hedef hesap *", hedefler, format_func=HESAP_AD.get,
+                           key=f"virman_hedef_{v_kaynak}")
+    vno = st.session_state.get("virman_no", 0)  # kayıttan sonra girişleri sıfırlamak için
+    with c3:
+        v_tutar = tutar_girisi("Tutar *", key=f"virman_tutar_{vno}")
+    v_aciklama = st.text_input("Açıklama", key=f"virman_aciklama_{vno}")
+    v_uyari = kasa.bakiye_uyarisi(R, v_kaynak, v_tutar) if v_tutar > 0 else None
+    if v_uyari:
+        st.warning(v_uyari)
+    if st.button("Virmanı kaydet", type="primary", key="virman_kaydet"):
+        def _virman():
+            sonuc = kasa.virman(R, K, kaynak=v_kaynak, hedef=v_hedef, tutar=v_tutar,
+                                aciklama=v_aciklama)
+            st.session_state["virman_no"] = vno + 1
+            return sonuc
+
+        kaydet("virman", _virman,
+               basari=f"Virman kaydedildi: {HESAP_AD[v_kaynak]} → {HESAP_AD[v_hedef]} {tl(v_tutar)}",
+               imza=(v_kaynak, v_hedef, str(v_tutar)))
+
+with tab_acilis:
+    st.caption("Programa geçmeden önce hesaplarda bulunan para. Her hesap için bir kez girilir; "
+               "yanlış girildiyse Ayarlar > İşlem iptali ekranından iptal edilip yeniden girilir.")
+    acilislar = kasa.gecerli_acilislar(R)
+    st.dataframe(pd.DataFrame([{
+        "Hesap": HESAP_AD[h],
+        "Açılış bakiyesi": tl(acilislar[h]["toplam"]) if h in acilislar else "—",
+        "Tarih": gosterim(acilislar[h]["tarih"]) if h in acilislar else "",
+        "Kayıt": str(acilislar[h]["islem_id"]) if h in acilislar else "",
+    } for h in HESAP_AD]), hide_index=True)
+    girilmemis = [h for h in HESAP_AD if h not in acilislar]
+    if not girilmemis:
+        st.info("Tüm hesapların açılış bakiyesi girilmiş.")
+    else:
+        with st.form("acilis_kaydet"):
+            c1, c2, c3 = st.columns(3)
+            a_hesap = c1.selectbox("Hesap *", girilmemis, format_func=HESAP_AD.get)
+            with c2:
+                a_tutar = tutar_girisi("Açılış bakiyesi *", key="acilis_tutar")
+            a_tarih = c3.date_input("Tarih *", value=g, max_value=g, format="DD.MM.YYYY",
+                                    help="Bakiyenin geçerli olduğu gün (o günün başına yazılır).")
+            a_aciklama = st.text_input("Açıklama")
+            if st.form_submit_button("Açılış bakiyesini kaydet", type="primary"):
+                kaydet("acilis",
+                       lambda: kasa.acilis_bakiyesi(R, K, hesap=a_hesap, tutar=a_tutar,
+                                                    tarih=a_tarih, aciklama=a_aciklama),
+                       basari=f"Açılış bakiyesi kaydedildi: {HESAP_AD[a_hesap]} {tl(a_tutar)}",
+                       imza=(a_hesap, str(a_tutar)))

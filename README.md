@@ -118,7 +118,11 @@ Yazmadan denemek için `python scripts/seed_demo.py --kuru`.
 ## 3. Kullanım notları
 
 - **Kayıt silinmez.** Hatalı işlem Ayarlar → İşlem iptali ile ters kayıtla geri alınır.
-  Ödemesi alınmış taksitli satışta iade yapıldıysa ilgili tahsilatları da iptal edin.
+  Ödemesi alınmış taksitli satış iptal edilince ödenen tutar müşterinin alacağı (avans)
+  olarak kalır; para geri verildiyse İşlem Gir → Müşteriye iade ile kaydedin.
+- **İlk kurulum:** Kasa → Açılış bakiyesi sekmesinden Nakit/Banka/POS'taki mevcut parayı girin.
+- **Virman:** POS'tan bankaya geçen para veya bankaya yatırılan nakit Kasa → Virman ile girilir;
+  gelir/gider sayılmaz.
 - **Yedek:** Raporlar → "Excel dosyasını hazırla" tüm sekmeleri tek `.xlsx` dosyasında indirir.
 - **WhatsApp:** Taksitler ekranındaki buton hazır mesajla WhatsApp'ı açar; mesaj otomatik
   gönderilmez. Mesaj şablonu Ayarlar'dan değiştirilir.
@@ -128,7 +132,7 @@ Yazmadan denemek için `python scripts/seed_demo.py --kuru`.
 
 - `app.py` – giriş, beyaz liste, menü
 - `core/` – şema (tek kaynak), kimlik üretimi, veri erişimi (`MemoryRepo`, `SheetsRepo`), giriş
-- `services/` – iş kuralları (Streamlit'ten bağımsız, testli)
+- `services/` – iş kuralları (Streamlit'ten bağımsız, testli); `kasa.py` açılış/virman, `iade.py` müşteriye iade
 - `views/` – ekranlar
 - `utils/` – para, tarih, telefon yardımcıları
 - `scripts/` – `init_sheets.py`, `seed_demo.py`

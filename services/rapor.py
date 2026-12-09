@@ -18,10 +18,7 @@ from services.ortak import SIFIR, IsKuraliHatasi, aktif_mi, metin
 from utils.para import yuvarla
 from utils.tarih import bugun as bugun_, tarih_coz
 
-ISLEM_TIP_AD = {
-    "SATIS": "Satış", "ALIS": "Alış", "TAHSILAT": "Tahsilat", "ODEME": "Ödeme",
-    "GIDER": "Gider", "STOK_DUZELTME": "Stok düzeltme",
-}
+ISLEM_TIP_AD = schema.ISLEM_TIP_ADLARI
 
 
 # ---------------------------------------------------------------------------
@@ -71,7 +68,8 @@ def kasa_dokumu(repo: Repo, *, hesap: str | None = None, baslangic: date | None 
                 bitis: date | None = None) -> KasaDokumu:
     """Tarih aralığındaki kasa hareketleri; aralıktan öncekiler devir olur.
 
-    hesap verilirse her satırda yürüyen bakiye hesaplanır.
+    hesap verilirse her satırda yürüyen bakiye hesaplanır. Hesap verilmezse virman
+    satırları listelenir ama giriş/çıkış toplamlarına katılmaz.
     """
     if baslangic and bitis and baslangic > bitis:
         raise IsKuraliHatasi("Başlangıç tarihi bitiş tarihinden sonra olamaz.")
@@ -98,6 +96,10 @@ def kasa_dokumu(repo: Repo, *, hesap: str | None = None, baslangic: date | None 
             islem_tipi=ISLEM_TIP_AD.get(metin(i.get("tip")), metin(i.get("tip"))),
             cari_ad=cariler.get(str(i.get("cari_id", "")), ""), aciklama=metin(k["aciklama"]),
         ))
+        # Virman hesaplar arası aktarımdır: tek hesapta giriş/çıkıştır ama tüm
+        # hesaplar birlikte bakıldığında gelir/gider değildir (net etkisi sıfır).
+        if not hesap and metin(i.get("tip")) == "VIRMAN":
+            continue
         if tutar >= 0:
             giris += tutar
         else:
@@ -128,6 +130,8 @@ class GunSonu:
     gun: date
     hesaplar: list[GunSonuHesap]
     tip_bazinda: dict[str, Decimal] = field(default_factory=dict)  # işlem tipi -> net
+    toplam_giris: Decimal = Decimal(0)   # virman hariç
+    toplam_cikis: Decimal = Decimal(0)   # virman hariç
 
     @property
     def toplam_kapanis(self) -> Decimal:
@@ -143,9 +147,11 @@ def gun_sonu(repo: Repo, gun: date | None = None) -> GunSonu:
         d = kasa_dokumu(repo, hesap=h, baslangic=g, bitis=g)
         hesaplar.append(GunSonuHesap(hesap=h, acilis=d.devir, giris=d.giris, cikis=d.cikis))
     tip: dict[str, Decimal] = defaultdict(lambda: SIFIR)
-    for k in kasa_dokumu(repo, baslangic=g, bitis=g).hareketler:
+    tum = kasa_dokumu(repo, baslangic=g, bitis=g)
+    for k in tum.hareketler:
         tip[k.islem_tipi or "Diğer"] += k.tutar
-    return GunSonu(gun=g, hesaplar=hesaplar, tip_bazinda={k: yuvarla(v) for k, v in tip.items()})
+    return GunSonu(gun=g, hesaplar=hesaplar, tip_bazinda={k: yuvarla(v) for k, v in tip.items()},
+                   toplam_giris=tum.giris, toplam_cikis=tum.cikis)
 
 
 # ---------------------------------------------------------------------------

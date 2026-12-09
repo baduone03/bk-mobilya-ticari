@@ -55,6 +55,8 @@ bk-mobilya-ticari/
 │   ├── tahsilat.py
 │   ├── odeme.py
 │   ├── gider.py
+│   ├── kasa.py             # açılış bakiyesi, virman
+│   ├── iade.py             # müşteriye iade
 │   ├── taksit.py
 │   ├── teslimat.py
 │   ├── iptal.py
@@ -94,7 +96,7 @@ Her sekmenin 1. satırı başlıktır. Kolon adları `core/schema.py` içinde te
 | `urunler` | urun_id, ad, kategori, aciklama, aktif, olusturma |
 | `varyantlar` | varyant_id, urun_id, renk, ebat, alis_fiyat, satis_fiyat, kritik_seviye, aktif |
 | `cariler` | cari_id, tip (MUSTERI/TEDARIKCI), ad, telefon, adres, notlar, olusturma |
-| `islemler` | islem_id, tarih, tip (SATIS/ALIS/TAHSILAT/ODEME/GIDER/STOK_DUZELTME), cari_id, ara_toplam, indirim, toplam, pesinat, odeme_hesabi (NAKIT/BANKA/POS/YOK), gider_kategori, aciklama, kullanici, iptal (0/1), iptal_ref |
+| `islemler` | islem_id, tarih, tip (SATIS/ALIS/TAHSILAT/ODEME/GIDER/STOK_DUZELTME/ACILIS/VIRMAN/IADE), cari_id, ara_toplam, indirim, toplam, pesinat, odeme_hesabi (NAKIT/BANKA/POS/YOK), gider_kategori, aciklama, kullanici, iptal (0/1), iptal_ref |
 | `islem_satirlari` | satir_id, islem_id, varyant_id, adet, birim_fiyat, birim_maliyet |
 | `stok_hareketleri` | hareket_id, tarih, varyant_id, miktar (+/-), islem_id, tip |
 | `kasa_hareketleri` | hareket_id, tarih, hesap (NAKIT/BANKA/POS), tutar (+/-), islem_id, aciklama |
@@ -141,10 +143,16 @@ TAHSİLAT (müşteriden para):
 
 GİDER: kasa − tutar, `gider_kategori` (Kira, Elektrik, Nakliye, Maaş, Diğer…). Cari yok.
 
+AÇILIŞ BAKİYESİ (ACILIS): NAKIT/BANKA/POS için başlangıç bakiyesi. Yalnızca kasa + tutar yazar (cari/stok yok); `odeme_hesabi` = hesap. Seçilen tarihin 00:00'ına yazılır (ileri tarih olamaz). Her hesap için tek geçerli açılış olur; değiştirmek için önce iptal edilir.
+
+VİRMAN (VIRMAN): hesaplar arası aktarım. Kaynak hesaba − tutar, hedef hesaba + tutar olmak üzere iki kasa hareketi; `odeme_hesabi` = kaynak. Kaynak ile hedef aynı olamaz. Kaynak bakiyesi yetmiyorsa engellemeyen uyarı gösterilir. Raporlarda gelir/gider sayılmaz; tüm hesaplar birlikte gösterilirken (kasa dökümü, gün sonu TOPLAM) giriş/çıkış toplamına katılmaz.
+
+MÜŞTERİYE İADE (IADE): alacaklı (bakiyesi eksi) müşteriye para iadesi. Kasa − tutar, cari borç + tutar. Tutar müşterinin alacağını (−bakiye) aşamaz: aşarsa uyarı gösterilir ve kayıt engellenir. Taksitlere dokunmaz. Yalnızca MUSTERI tipine yapılır.
+
 STOK DÜZELTME (sayım): fark kadar `stok_hareketleri`, açıklama zorunlu.
 
 İPTAL:
-- `islemler.iptal = 1`, `islemler.iptal_ref` = iptal kimliği (`IPT-...`); tüm bağlı stok/kasa hareketlerinin işareti ters çevrilmiş kopyaları, cari hareketlerinin borç/alacak yeri değiştirilmiş kopyaları yeni hareket olarak AYNI `islem_id` ile eklenir (stok ters kaydının tipi `IPTAL`, kasa/cari açıklaması "İptal (IPT-...)" ile başlar); bağlı taksitler ve bekleyen teslimatlar IPTAL olur. Tahsilat iptalinde `tahsilat_dagitimlari` okunur, eksi işaretli kopyaları yazılır ve taksitlerin `odenen` değeri dağılım toplamından yeniden hesaplanır. Ödemesi alınmış taksiti olan satış iptal edilmeden önce uyarı gösterilir. İptal stoğu eksiye düşürecekse (eksi stok izni kapalıyken) engellenir. İptal sebebi zorunludur ve log'a yazılır.
+- `islemler.iptal = 1`, `islemler.iptal_ref` = iptal kimliği (`IPT-...`); tüm bağlı stok/kasa hareketlerinin işareti ters çevrilmiş kopyaları, cari hareketlerinin borç/alacak yeri değiştirilmiş kopyaları yeni hareket olarak AYNI `islem_id` ile eklenir (stok ters kaydının tipi `IPTAL`, kasa/cari açıklaması "İptal (IPT-...)" ile başlar); bağlı taksitler ve bekleyen teslimatlar IPTAL olur. Tüm işlem tipleri (ACILIS, VIRMAN, IADE dahil) iptal edilebilir. Tahsilat iptalinde `tahsilat_dagitimlari` okunur, eksi işaretli kopyaları yazılır ve taksitlerin `odenen` değeri dağılım toplamından yeniden hesaplanır. Ödemesi alınmış taksiti olan satış iptal edilmeden önce uyarı gösterilir. İptal stoğu eksiye düşürecekse (eksi stok izni kapalıyken) engellenir. İptal sebebi zorunludur ve log'a yazılır.
 
 AYARLAR: `ayarlar` sekmesinde anahtar/değer. Sekmede olmayan anahtar için `schema.AYAR_VARSAYILANLARI` kullanılır; `init_sheets.py` eksik anahtarları varsayılanla ekler, mevcutlara dokunmaz.
 
@@ -157,11 +165,11 @@ WHATSAPP HATIRLATMA: `https://wa.me/90XXXXXXXXXX?text=...` linki üretilir (mesa
 ## 6. Ekranlar (st.navigation ile kenar menüsü)
 
 1. **Ana Sayfa**: bugünkü satış ve tahsilat toplamı; kasa bakiyeleri (Nakit/Banka/POS); geciken taksitler (sayı + toplam); bugün ve bu hafta vadesi gelenler; kritik seviyenin altındaki varyantlar; bu haftaki teslimatlar.
-2. **İşlem Gir**: sekmeler Satış / Alış / Tahsilat / Ödeme / Gider. Varyant seçim kutusunda "Ürün – Renk – Ebat (Stok: N)" gösterilir. Satışta taksit seçilince ödeme planı önizlemesi kaydetmeden önce tablo olarak görünür.
+2. **İşlem Gir**: sekmeler Satış / Alış / Tahsilat / Ödeme / Gider / Müşteriye iade. Varyant seçim kutusunda "Ürün – Renk – Ebat (Stok: N)" gösterilir. Satışta taksit seçilince ödeme planı önizlemesi kaydetmeden önce tablo olarak görünür.
 3. **Stok**: ürün ve varyant listesi, arama/filtre, stok adedi, alış/satış fiyatı, kritik uyarısı (renkli). Ürün ekle, varyant ekle (renk + ebat), fiyat güncelle, pasifleştir, sayım düzeltme.
 4. **Taksitler**: filtreler (Geciken / Bugün / Bu hafta / Tümü); her satırda müşteri, vade, kalan, "Tahsil et" ve "WhatsApp" butonları. Müşteri bazlı ödeme planı.
 5. **Cariler**: müşteri/tedarikçi listesi ve bakiyesi; cari ekle/düzenle; hesap ekstresi (tarih aralıklı).
-6. **Kasa**: hesap bazında hareketler, tarih filtresi, gün sonu özeti.
+6. **Kasa**: hesap bazında hareketler, tarih filtresi, gün sonu özeti, virman, açılış bakiyesi.
 7. **Teslimat**: bekleyen teslimat/montaj listesi tarih sırasıyla, "Teslim edildi" işareti.
 8. **Raporlar**: aylık satış, brüt kâr (satış − birim_maliyet×adet), giderler, net; en çok satan varyantlar; taksit tahsilat oranı; Excel olarak indir (tüm sekmeler tek dosya, openpyxl).
 9. **Ayarlar**: gider kategorileri, eksi stok izni, WhatsApp mesaj şablonu, işlem geçmişi (log) görüntüleme, işlem iptali.
