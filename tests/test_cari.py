@@ -27,11 +27,46 @@ def test_hatali_girisler(repo):
         cari.cari_ekle(repo, K, tip="BAYI", ad="A")
     with pytest.raises(IsKuraliHatasi, match="Ad"):
         cari.cari_ekle(repo, K, tip="MUSTERI", ad="")
-    cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ali")
-    with pytest.raises(IsKuraliHatasi, match="zaten"):
-        cari.cari_ekle(repo, K, tip="MUSTERI", ad="ali")
-    # aynı ad farklı tipte olabilir
-    cari.cari_ekle(repo, K, tip="TEDARIKCI", ad="Ali")
+
+
+def test_ayni_ad_ve_ayni_telefon_engellenir(repo):
+    cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ali Kaya", telefon="0532 111 22 33")
+    with pytest.raises(IsKuraliHatasi, match="aynı telefon"):
+        cari.cari_ekle(repo, K, tip="MUSTERI", ad=" ali kaya ", telefon="+905321112233")
+    # telefonsuz iki aynı ad ayırt edilemez → engel
+    cari.cari_ekle(repo, K, tip="MUSTERI", ad="Veli")
+    with pytest.raises(IsKuraliHatasi, match="telefonsuz"):
+        cari.cari_ekle(repo, K, tip="MUSTERI", ad="veli")
+
+
+def test_ayni_ad_farkli_telefon_eklenir_ve_uyari_verilir(repo):
+    assert cari.ayni_ad_uyarisi(repo, "MUSTERI", "Ali Kaya") is None
+    a1 = cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ali Kaya", telefon="0532 111 22 33")
+    uyari = cari.ayni_ad_uyarisi(repo, "MUSTERI", "ali kaya")
+    assert uyari and "Ali Kaya (…2233)" in uyari
+    a2 = cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ali Kaya", telefon="0533 444 55 66")
+    a3 = cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ali Kaya")  # biri telefonsuz olabilir
+    assert len({a1, a2, a3}) == 3
+    # aynı ad başka tipte uyarı vermez
+    assert cari.ayni_ad_uyarisi(repo, "TEDARIKCI", "Ali Kaya") is None
+    cari.cari_ekle(repo, K, tip="TEDARIKCI", ad="Ali Kaya", telefon="0532 111 22 33")
+
+
+def test_etiket_son_dort_hane(repo):
+    a1 = cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ali Kaya", telefon="0532 111 22 33")
+    a2 = cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ali Kaya", telefon="0533 444 55 66")
+    etiketler = {c.cari_id: c.etiket for c in cari.cari_listesi(repo)}
+    assert etiketler[a1] == "Ali Kaya (…2233)" and etiketler[a2] == "Ali Kaya (…5566)"
+    assert etiketler[schema.PERAKENDE_CARI_ID] == schema.PERAKENDE_CARI_AD
+
+
+def test_guncellemede_ayni_ad_telefon_engeli(repo):
+    a1 = cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ali", telefon="05321112233")
+    a2 = cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ali", telefon="05334445566")
+    with pytest.raises(IsKuraliHatasi, match="aynı telefon"):
+        cari.cari_guncelle(repo, K, a2, ad="Ali", telefon="0532 111 22 33")
+    cari.cari_guncelle(repo, K, a1, ad="Ali", telefon="05321112233", adres="Yeni")  # kendisi sayılmaz
+    assert cari.ayni_ad_uyarisi(repo, "MUSTERI", "Ali", haric=a1).count("…5566") == 1
 
 
 def test_guncelle(repo):

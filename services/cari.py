@@ -66,10 +66,18 @@ class CariSatiri:
 
     @property
     def etiket(self) -> str:
-        return self.ad
+        return cari_etiketi(self.ad, self.telefon)
+
+
+def cari_etiketi(ad, tel) -> str:
+    """Seçim listeleri için: 'Ad (…4567)'; telefon yoksa yalnızca ad."""
+    ad = metin(ad)
+    rakam = "".join(ch for ch in metin(tel) if ch.isdigit())
+    return f"{ad} (…{rakam[-4:]})" if len(rakam) >= 4 else ad
 
 
 def cari_listesi(repo: Repo, tip: str | None = None) -> list[CariSatiri]:
+    """Perakende Müşteri en başta, diğerleri ada göre sıralı."""
     b = bakiyeler(repo)
     sonuc = [
         CariSatiri(
@@ -139,12 +147,41 @@ def ekstre(repo: Repo, cari_id: str, baslangic: date | None = None,
 # ---------------------------------------------------------------------------
 # Yazma
 # ---------------------------------------------------------------------------
-def _ayni_ad_var(repo: Repo, tip: str, ad: str, haric: str | None = None) -> bool:
-    return any(
-        metin(c["tip"]) == tip and metin(c["ad"]).casefold() == ad.casefold()
+def ayni_adli_cariler(repo: Repo, tip: str, ad: str, haric: str | None = None) -> list[dict]:
+    """Aynı tipte, adı (büyük/küçük harf ve boşluk farkı gözetmeden) aynı olan cariler."""
+    hedef = metin(ad).casefold()
+    return [
+        c for c in repo.read(schema.CARILER)
+        if metin(c["tip"]) == tip and metin(c["ad"]).casefold() == hedef
         and str(c["cari_id"]) != haric
-        for c in repo.read(schema.CARILER)
-    )
+    ]
+
+
+def _cift_kayit_kontrolu(repo: Repo, tip: str, ad: str, tel: str,
+                         haric: str | None = None) -> None:
+    """Aynı ad VE aynı telefon (ikisi de boş dahil) varsa engeller."""
+    for c in ayni_adli_cariler(repo, tip, ad, haric):
+        try:
+            mevcut_tel = telefon.normalize(c["telefon"])
+        except ValueError:
+            mevcut_tel = metin(c["telefon"])
+        if mevcut_tel == tel:
+            if tel:
+                raise IsKuraliHatasi(f"'{ad}' adında ve aynı telefonla kayıtlı bir cari zaten var.")
+            raise IsKuraliHatasi(
+                f"'{ad}' adında telefonsuz bir cari zaten var. Ayırt etmek için telefon girin."
+            )
+
+
+def ayni_ad_uyarisi(repo: Repo, tip: str, ad: str, haric: str | None = None) -> str | None:
+    """Aynı adlı başka cari varsa (kayda engel olmayan) uyarı metni; yoksa None."""
+    tip_kod = metin(tip).upper()
+    digerleri = ayni_adli_cariler(repo, tip_kod, ad, haric) if metin(ad) else []
+    if not digerleri:
+        return None
+    etiketler = ", ".join(cari_etiketi(c["ad"], c["telefon"]) for c in digerleri)
+    return (f"Dikkat: aynı adda {len(digerleri)} cari daha var: {etiketler}. "
+            "Seçim listelerinde telefonun son 4 hanesiyle ayırt edebilirsiniz.")
 
 
 def cari_ekle(repo: Repo, kullanici: str, *, tip: str, ad: str, telefon: str = "",
@@ -152,8 +189,7 @@ def cari_ekle(repo: Repo, kullanici: str, *, tip: str, ad: str, telefon: str = "
     tip = _tip(tip)
     ad = zorunlu(ad, "Ad")
     tel = _tel(telefon)
-    if _ayni_ad_var(repo, tip, ad):
-        raise IsKuraliHatasi(f"'{ad}' adında bir cari zaten var.")
+    _cift_kayit_kontrolu(repo, tip, ad, tel)
     cari_id = yeni_id("cari")
     repo.append_rows(schema.CARILER, [{
         "cari_id": cari_id, "tip": tip, "ad": ad, "telefon": tel,
@@ -173,9 +209,9 @@ def cari_guncelle(repo: Repo, kullanici: str, cari_id: str, *, ad: str,
     if sabit_mi(cari_id):
         raise IsKuraliHatasi(f"'{schema.PERAKENDE_CARI_AD}' sabit caridir, düzenlenemez.")
     ad = zorunlu(ad, "Ad")
-    if _ayni_ad_var(repo, metin(mevcut["tip"]), ad, haric=cari_id):
-        raise IsKuraliHatasi(f"'{ad}' adında başka bir cari var.")
+    tel = _tel(telefon)
+    _cift_kayit_kontrolu(repo, metin(mevcut["tip"]), ad, tel, haric=cari_id)
     repo.update(schema.CARILER, cari_id, {
-        "ad": ad, "telefon": _tel(telefon), "adres": metin(adres), "notlar": metin(notlar),
+        "ad": ad, "telefon": tel, "adres": metin(adres), "notlar": metin(notlar),
     })
     repo.append_rows(schema.LOG, [log_satiri(kullanici, "CARI_GUNCELLE", cari_id, ad)])

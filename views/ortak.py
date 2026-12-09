@@ -32,15 +32,20 @@ def bekleyen_bildirimi_goster() -> None:
     mesaj = st.session_state.pop("_bildirim", None)
     if mesaj:
         st.toast(mesaj, icon="✅")
+    uyari = st.session_state.pop("_uyari", None)
+    if uyari:
+        st.warning(uyari)
 
 
-def kaydet(anahtar: str, islem: Callable[[], Any], *, basari: str,
-           imza: Any = None, yenile: bool = True) -> Any:
+def kaydet(anahtar: str, islem: Callable[[], Any], *, basari: str | Callable[[Any], str],
+           imza: Any = None, yenile: bool = True, uyari: str | None = None) -> Any:
     """Kaydı kilitli ve tek sefer çalıştırır; hatayı Türkçe gösterir.
 
     - Kilit: aynı anahtarla çalışan bir kayıt varken ikincisi başlamaz.
     - imza: aynı içerik kısa süre içinde ikinci kez gönderilirse (çift tıklama) yok sayılır.
     - Başarıda onay mesajı saklanır ve sayfa yenilenir (listeler güncel görünsün).
+    - basari: metin ya da işlemin sonucunu alıp metin üreten fonksiyon.
+    - uyari: kayıt başarılıysa yenilemeden sonra gösterilecek (engellemeyen) uyarı.
     """
     kilit = f"_kilit_{anahtar}"
     son = f"_son_{anahtar}"
@@ -69,10 +74,13 @@ def kaydet(anahtar: str, islem: Callable[[], Any], *, basari: str,
 
     if imza is not None:
         st.session_state[son] = (imza, time.time())
-    st.session_state["_bildirim"] = basari
+    mesaj = basari(sonuc) if callable(basari) else basari
+    st.session_state["_bildirim"] = mesaj
+    if uyari:
+        st.session_state["_uyari"] = uyari
     if yenile:
         st.rerun()
-    st.toast(basari, icon="✅")
+    st.toast(mesaj, icon="✅")
     return sonuc
 
 

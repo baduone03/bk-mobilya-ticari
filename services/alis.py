@@ -1,0 +1,98 @@
+"""ALIŞ (tedarikçiden mal alımı).
+
+CLAUDE.md §5 ALIŞ:
+- Tedarikçi zorunlu. Her satır stok_hareketleri +adet.
+- Varyantın alis_fiyat alanı son alış fiyatıyla güncellenir.
+- Peşin ödendiyse kasa − toplam; değilse cari alacak + toplam (tedarikçiye borçlandık).
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+from core import schema
+from core.ids import yeni_id
+from core.repo import Repo
+from services import stok
+from services.ortak import (
+    SIFIR, IsKuraliHatasi, YazmaPaketi, kasa_hesabi, log_satiri, metin, satirlari_coz,
+)
+from utils.para import tl, yuvarla
+from utils.tarih import iso_zaman
+
+
+def _tedarikci(repo: Repo, cari_id: str | None) -> dict:
+    if not metin(cari_id):
+        raise IsKuraliHatasi("Alışta tedarikçi seçmek zorunludur.")
+    c = repo.find(schema.CARILER, metin(cari_id))
+    if c is None:
+        raise IsKuraliHatasi("Tedarikçi bulunamadı.")
+    if metin(c["tip"]) != "TEDARIKCI":
+        raise IsKuraliHatasi("Alışta yalnızca tedarikçi tipindeki cariler seçilebilir.")
+    return c
+
+
+def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
+         odeme_hesabi: str | None = None, aciklama: str = "",
+         zaman: datetime | None = None) -> str:
+    """Alış kaydeder; işlem kimliğini döner.
+
+    pesin=True  → odeme_hesabi (NAKIT/BANKA/POS) zorunlu, kasa − toplam.
+    pesin=False → cari alacak + toplam, odeme_hesabi = YOK.
+    """
+    tedarikci = _tedarikci(repo, cari_id)
+    hesap = kasa_hesabi(odeme_hesabi) if pesin else "YOK"
+    girdiler = satirlari_coz(satirlar, fiyat_sifir_olabilir=False)
+    varyantlar = {v.varyant_id: v for v in stok.varyant_listesi(repo)}
+    for s in girdiler:
+        v = varyantlar.get(s.varyant_id)
+        if v is None:
+            raise IsKuraliHatasi("Seçilen ürün bulunamadı.")
+        if not v.aktif:
+            raise IsKuraliHatasi(f"{v.etiket} pasif; önce Stok ekranından aktifleştirin.")
+
+    toplam = yuvarla(sum((s.tutar for s in girdiler), SIFIR))
+    tarih = iso_zaman(zaman) if zaman else iso_zaman()
+    islem_id = yeni_id("ALIS")
+
+    p = YazmaPaketi()
+    p.ekle(schema.ISLEMLER, {
+        "islem_id": islem_id, "tarih": tarih, "tip": "ALIS",
+        "cari_id": tedarikci["cari_id"], "ara_toplam": toplam, "indirim": 0,
+        "toplam": toplam, "pesinat": 0, "odeme_hesabi": hesap,
+        "aciklama": metin(aciklama), "kullanici": kullanici, "iptal": 0,
+    })
+    son_fiyat: dict[str, object] = {}
+    for s in girdiler:
+        p.ekle(schema.ISLEM_SATIRLARI, {
+            "satir_id": yeni_id("satir"), "islem_id": islem_id,
+            "varyant_id": s.varyant_id, "adet": s.adet, "birim_fiyat": s.birim_fiyat,
+            "birim_maliyet": s.birim_fiyat,
+        })
+        p.ekle(schema.STOK_HAREKETLERI, {
+            "hareket_id": yeni_id("stok_hareket"), "tarih": tarih,
+            "varyant_id": s.varyant_id, "miktar": s.adet, "islem_id": islem_id,
+            "tip": "ALIS",
+        })
+        son_fiyat[s.varyant_id] = s.birim_fiyat  # aynı varyant birden çok satırdaysa sonuncusu
+    if pesin:
+        p.ekle(schema.KASA_HAREKETLERI, {
+            "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": hesap,
+            "tutar": -toplam, "islem_id": islem_id, "aciklama": "Peşin alış",
+        })
+    else:
+        p.ekle(schema.CARI_HAREKETLERI, {
+            "hareket_id": yeni_id("cari_hareket"), "tarih": tarih,
+            "cari_id": tedarikci["cari_id"], "borc": 0, "alacak": toplam,
+            "islem_id": islem_id, "aciklama": "Alış (veresiye)",
+        })
+    p.ekle(schema.LOG, log_satiri(
+        kullanici, "ALIS", islem_id,
+        f"{'Peşin' if pesin else 'Veresiye'} {tl(toplam)}"
+        f"{f' ({hesap})' if pesin else ''}, {len(girdiler)} kalem"))
+    p.yaz(repo)
+
+    # Son alış fiyatı varyanta işlenir (fiyat değişmediyse yazılmaz).
+    for vid, fiyat in son_fiyat.items():
+        if varyantlar[vid].alis_fiyat != fiyat:
+            repo.update(schema.VARYANTLAR, vid, {"alis_fiyat": fiyat})
+    return islem_id

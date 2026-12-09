@@ -62,7 +62,9 @@ with tab_ekle:
         if st.form_submit_button("Cariyi kaydet", type="primary"):
             kaydet("cari_ekle",
                    lambda: cari.cari_ekle(R, K, tip=tip, ad=ad, telefon=tel, adres=adres, notlar=notlar),
-                   basari=f"Cari eklendi: {ad.strip()}", imza=(tip, ad.strip().casefold()))
+                   basari=f"Cari eklendi: {ad.strip()}",
+                   imza=(tip, ad.strip().casefold(), tel.strip()),
+                   uyari=cari.ayni_ad_uyarisi(R, tip, ad))
 
 # ---------------------------------------------------------------------------
 with tab_duzenle:
@@ -72,7 +74,7 @@ with tab_duzenle:
     else:
         cmap = {c.cari_id: c for c in duzenlenebilir}
         cid = st.selectbox("Cari", list(cmap), key="cari_duzenle_sec",
-                           format_func=lambda i: f"{cmap[i].ad} ({TIP_AD.get(cmap[i].tip, '')})")
+                           format_func=lambda i: f"{cmap[i].etiket} — {TIP_AD.get(cmap[i].tip, '')}")
         c = cmap[cid]
         with st.form(f"cari_duzenle_{cid}"):
             yeni_ad = st.text_input("Ad / Unvan *", value=c.ad)
@@ -83,13 +85,14 @@ with tab_duzenle:
                 kaydet("cari_guncelle",
                        lambda: cari.cari_guncelle(R, K, cid, ad=yeni_ad, telefon=yeni_tel,
                                                   adres=yeni_adres, notlar=yeni_not),
-                       basari="Cari güncellendi.")
+                       basari="Cari güncellendi.",
+                       uyari=cari.ayni_ad_uyarisi(R, c.tip, yeni_ad, haric=cid))
 
 # ---------------------------------------------------------------------------
 with tab_ekstre:
     emap = {c.cari_id: c for c in cariler}
     eid = st.selectbox("Cari", list(emap), key="ekstre_cari",
-                       format_func=lambda i: f"{emap[i].ad} ({TIP_AD.get(emap[i].tip, '')})")
+                       format_func=lambda i: f"{emap[i].etiket} — {TIP_AD.get(emap[i].tip, '')}")
     c1, c2 = st.columns(2)
     bas = c1.date_input("Başlangıç", value=bugun() - timedelta(days=90), format="DD.MM.YYYY",
                         key="ekstre_bas")
