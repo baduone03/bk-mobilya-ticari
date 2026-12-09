@@ -4,7 +4,7 @@ import streamlit as st
 from services import cari, tahsilat, taksit
 from utils.para import tl
 from utils.tarih import bugun, gosterim
-from views.ortak import bekleyen_bildirimi_goster, kaydet, kullanici, repo, tutar_girisi
+from views.ortak import bekleyen_bildirimi_goster, kaydet, kullanici, repo, tutar_girisi, metrik
 
 bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
@@ -91,8 +91,7 @@ with tab_plan:
         k1, k2, k3 = st.columns(3)
         k1.metric("Kalan taksit toplamı", tl(sum((t.kalan for t in acik), 0)))
         k2.metric("Geciken", tl(sum((t.kalan for t in acik if t.gecikmis(g)), 0)))
-        k3.metric("Cari bakiye", tl(abs(b)),
-                  "Bize borçlu" if b > 0 else ("Avans" if b < 0 else "—"), delta_color="off")
+        metrik(k3, "Cari bakiye", tl(abs(b)), "Bize borçlu" if b > 0 else ("Avans" if b < 0 else None))
         islemler = []
         for t in ptaksitler:
             if t.islem_id not in islemler:

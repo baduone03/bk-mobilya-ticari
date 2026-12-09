@@ -7,7 +7,7 @@ from services import cari
 from utils import telefon
 from utils.para import tl
 from utils.tarih import bugun, gosterim
-from views.ortak import bekleyen_bildirimi_goster, kaydet, kullanici, repo
+from views.ortak import bekleyen_bildirimi_goster, kaydet, kullanici, repo, metrik
 
 bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
@@ -106,7 +106,7 @@ with tab_ekstre:
         m1.metric("Devreden", tl(e.devir))
         m2.metric("Borç", tl(e.toplam_borc))
         m3.metric("Alacak", tl(e.toplam_alacak))
-        m4.metric("Bakiye", tl(abs(e.son_bakiye)), durum(e.son_bakiye), delta_color="off")
+        metrik(m4, "Bakiye", tl(abs(e.son_bakiye)), durum(e.son_bakiye))
         if not e.satirlar:
             st.info("Bu tarih aralığında hareket yok.")
         else:

@@ -11,6 +11,7 @@ from services.ortak import IsKuraliHatasi, satirlari_coz
 from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import (
+    metrik,
     adet_girisi, bekleyen_bildirimi_goster, kaydet, kullanici, repo, tutar_girisi,
 )
 
@@ -256,11 +257,9 @@ with tab_tahsilat:
             acik = taksit.acik_taksitler(R, tcid)
             b = cari.bakiye(R, tcid)
             m1, m2 = st.columns(2)
-            m1.metric("Cari bakiye", tl(abs(b)),
-                      "Bize borçlu" if b > 0 else ("Avans (biz borçluyuz)" if b < 0 else "—"),
-                      delta_color="off")
-            m2.metric("Açık taksit", f"{len(acik)} adet", tl(sum((t.kalan for t in acik), 0)),
-                      delta_color="off")
+            metrik(m1, "Cari bakiye", tl(abs(b)),
+                   "Bize borçlu" if b > 0 else ("Avans (biz borçluyuz)" if b < 0 else None))
+            metrik(m2, "Açık taksit", tl(sum((t.kalan for t in acik), 0)), f"{len(acik)} adet")
             g = bugun()
             if acik:
                 st.dataframe(pd.DataFrame([{
@@ -314,8 +313,8 @@ with tab_odeme:
                             placeholder="Tedarikçi seçin…", format_func=lambda i: omap[i].etiket)
         if ocid:
             borc = -cari.bakiye(R, ocid)
-            st.metric("Tedarikçiye borcumuz", tl(max(borc, 0)),
-                      None if borc >= 0 else f"Avans: {tl(-borc)}", delta_color="off")
+            metrik(st, "Tedarikçiye borcumuz", tl(max(borc, 0)),
+                   None if borc >= 0 else f"Avans: {tl(-borc)}")
             with st.form(f"odeme_kaydet_{ocid}"):
                 c1, c2 = st.columns(2)
                 with c1:

@@ -34,6 +34,8 @@ pytest
    python scripts/init_sheets.py
    ```
    Betik idempotenttir: eksik sekmeleri ve başlıkları ekler, mevcut veriye dokunmaz.
+   Yeni bir sürüm yeni sekme getirdiyse (ör. `tahsilat_dagitimlari`) betiği tekrar
+   çalıştırmanız yeterlidir.
 
 ## Klasör yapısı
 

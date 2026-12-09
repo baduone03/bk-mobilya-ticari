@@ -84,6 +84,13 @@ def kaydet(anahtar: str, islem: Callable[[], Any], *, basari: str | Callable[[An
     return sonuc
 
 
+def metrik(kap, etiket: str, deger, alt: str | None = None) -> None:
+    """st.metric + altında gri açıklama (delta oku olmadan; eski sürümlerle uyumlu)."""
+    kap.metric(etiket, deger)
+    if alt:
+        kap.caption(alt)
+
+
 def tutar_girisi(etiket: str, *, key: str, deger=0, yardim: str | None = None) -> Decimal:
     """TL tutarı girişi (st.number_input); Decimal olarak 2 haneye yuvarlanmış döner."""
     v = st.number_input(
