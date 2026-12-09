@@ -170,7 +170,21 @@ Arayüz kuralları: geniş düzen (`layout="wide"`), telefonda da kullanılabili
 
 ## 8. Google Sheets erişimi
 
-- `SheetsRepo` gspread ile `st.secrets["gcp_service_account"]` (dict) kullanarak bağlanır; tablo `st.secrets["app"]["spreadsheet_id"]`.
+- `SheetsRepo` gspread ile bağlanır. Servis hesabı bilgisi secrets'ta TEK PARÇA JSON METNİ olarak durur: `json.loads(st.secrets["gcp"]["service_account_json"])` ile okunur ve `gspread.service_account_from_dict(...)` ile kullanılır. Tablo kimliği: `st.secrets["app"]["spreadsheet_id"]`.
+- Secrets yapısı (değerler örnektir, gerçekleri yalnızca Streamlit Cloud'da durur):
+  ```toml
+  [app]
+  spreadsheet_id = "..."
+  allowed_emails = ["...", "..."]
+  [auth]
+  redirect_uri = "..."
+  cookie_secret = "..."
+  client_id = "..."
+  client_secret = "..."
+  server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+  [gcp]
+  service_account_json = '''{ ... }'''
+  ```
 - Okuma: sekme başına `get_all_records()`; sonuç `st.cache_data(ttl=60)` ile önbelleğe alınır; her yazmadan sonra önbellek temizlenir.
 - Kota hatası (429) alınırsa üstel bekleme ile en fazla 3 deneme.
 - `MemoryRepo`: aynı arayüz, sözlük tabanlı; testlerde ve `APP_MODE=demo` ile yerel denemede kullanılır.
