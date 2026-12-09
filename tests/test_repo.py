@@ -170,3 +170,16 @@ def test_kota_disi_hata_tekrar_denenmez():
     r = SheetsRepo(FakeSpreadsheet([Patla()]), bekle=lambda s: pytest.fail("beklememeli"))
     with pytest.raises(ValueError):
         r.read(schema.LOG)
+
+
+def test_eski_tabloya_yeni_sekme_eklenir_veriye_dokunulmaz():
+    """Faz 3 öncesi kurulmuş tablo: init yalnızca eksik sekmeyi oluşturur."""
+    eski = [s for s in schema.SEKMELER if s != schema.TAHSILAT_DAGITIMLARI]
+    ss = FakeSpreadsheet()
+    r = SheetsRepo(ss)
+    semayi_hazirla(r, eski)
+    r.append_rows(schema.TAKSITLER, [{"taksit_id": "TKS-1", "tutar": 100}])
+    rapor = semayi_hazirla(r)
+    assert rapor[schema.TAHSILAT_DAGITIMLARI] == "olusturuldu"
+    assert all(rapor[s] == "mevcut" for s in eski)
+    assert len(r.read(schema.TAKSITLER)) == 1

@@ -63,7 +63,7 @@ SIFIR = Decimal("0.00")
 _YAZMA_SIRASI = (
     schema.ISLEMLER, schema.ISLEM_SATIRLARI, schema.STOK_HAREKETLERI,
     schema.KASA_HAREKETLERI, schema.CARI_HAREKETLERI, schema.TAKSITLER,
-    schema.TESLIMATLAR, schema.LOG,
+    schema.TAHSILAT_DAGITIMLARI, schema.TESLIMATLAR, schema.LOG,
 )
 
 

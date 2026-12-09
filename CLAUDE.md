@@ -98,6 +98,7 @@ Her sekmenin 1. satırı başlıktır. Kolon adları `core/schema.py` içinde te
 | `cari_hareketleri` | hareket_id, tarih, cari_id, borc, alacak, islem_id, aciklama |
 | `taksitler` | taksit_id, islem_id, cari_id, sira, vade, tutar, odenen, durum (BEKLIYOR/KISMI/ODENDI/IPTAL), son_odeme_tarihi |
 | `teslimatlar` | teslimat_id, islem_id, cari_id, planlanan_tarih, adres, montaj (0/1), durum (BEKLIYOR/TESLIM_EDILDI/IPTAL), notlar |
+| `tahsilat_dagitimlari` | dagitim_id, islem_id (tahsilat), taksit_id, tutar |
 | `log` | zaman, kullanici, eylem, kayit_id, detay |
 
 Türetilen değerler SAKLANMAZ, hesaplanır:
@@ -130,6 +131,7 @@ ALIŞ:
 TAHSİLAT (müşteriden para):
 - Kasa + tutar, cari alacak + tutar.
 - Müşterinin açık taksitleri varsa tutar en eski vadeden başlayarak dağıtılır (odenen artar, durum KISMI/ODENDI olur). Kullanıcı belirli bir taksiti de seçebilir.
+- Dağılım `tahsilat_dagitimlari` sekmesine taksit başına bir satır olarak yazılır (log'a yalnızca insan okuyacağı özet).
 
 ÖDEME (tedarikçiye para): kasa − tutar, cari borç + tutar.
 
@@ -138,7 +140,7 @@ GİDER: kasa − tutar, `gider_kategori` (Kira, Elektrik, Nakliye, Maaş, Diğer
 STOK DÜZELTME (sayım): fark kadar `stok_hareketleri`, açıklama zorunlu.
 
 İPTAL:
-- `islemler.iptal = 1`; tüm bağlı stok/kasa/cari hareketlerinin işareti ters çevrilmiş kopyaları yeni hareket olarak eklenir; bağlı taksitler IPTAL olur. Ödemesi alınmış taksiti olan satış iptal edilmeden önce uyarı gösterilir.
+- `islemler.iptal = 1`; tüm bağlı stok/kasa/cari hareketlerinin işareti ters çevrilmiş kopyaları yeni hareket olarak eklenir; bağlı taksitler IPTAL olur. Tahsilat iptalinde `tahsilat_dagitimlari` okunur ve ilgili taksitlerin `odenen` değeri geri alınır. Ödemesi alınmış taksiti olan satış iptal edilmeden önce uyarı gösterilir.
 
 GECİKME: `vade < bugün` ve `odenen < tutar` olan taksit gecikmiştir.
 

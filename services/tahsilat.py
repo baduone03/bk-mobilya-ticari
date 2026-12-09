@@ -9,8 +9,9 @@ Belirli taksit seçilirse önce o taksite uygulanır; artan kısım kalan açık
 yine en eski vadeden başlayarak dağıtılır. Tüm taksitleri aşan kısım dağıtılmaz;
 cari alacağa yazılır (müşteri avansı) ve sonuçta bildirilir.
 
-Dağılım, işlem iptali (Faz 5) için log satırına makine okunur biçimde yazılır:
-`dagitim=TKS-...:100.00;TKS-...:50.00`
+Dağılım `tahsilat_dagitimlari` sekmesine (taksit başına bir satır) yazılır;
+işlem iptali (Faz 5) buradan okuyup taksitlerin `odenen` değerini geri alır.
+Log'a yalnızca insan okuyacağı özet yazılır.
 """
 from __future__ import annotations
 
@@ -91,6 +92,11 @@ def onizleme(repo: Repo, cari_id: str, miktar, secili_taksit_id: str | None = No
                            tutar_dogrula(miktar, "Tutar"), secili_taksit_id)
 
 
+def dagitimlar(repo: Repo, islem_id: str) -> list[dict]:
+    """Bir tahsilat işleminin taksitlere dağılımı (iptal için)."""
+    return [d for d in repo.read(schema.TAHSILAT_DAGITIMLARI) if str(d["islem_id"]) == islem_id]
+
+
 @dataclass
 class TahsilatSonucu:
     islem_id: str
@@ -125,10 +131,14 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
         "cari_id": musteri["cari_id"], "borc": 0, "alacak": miktar,
         "islem_id": islem_id, "aciklama": "Tahsilat",
     })
-    dagitim_metni = ";".join(f"{u.taksit.taksit_id}:{u.tutar:.2f}" for u in dagitim.uygulamalar)
-    detay = f"{tl(miktar)} ({hesap}) dagitim={dagitim_metni}"
+    for u in dagitim.uygulamalar:
+        p.ekle(schema.TAHSILAT_DAGITIMLARI, {
+            "dagitim_id": yeni_id("dagitim"), "islem_id": islem_id,
+            "taksit_id": u.taksit.taksit_id, "tutar": u.tutar,
+        })
+    detay = f"{tl(miktar)} ({hesap}), {len(dagitim.uygulamalar)} taksite dağıtıldı"
     if dagitim.dagitilmayan > 0:
-        detay += f" avans={dagitim.dagitilmayan:.2f}"
+        detay += f", {tl(dagitim.dagitilmayan)} avans"
     p.ekle(schema.LOG, log_satiri(kullanici, "TAHSILAT", islem_id, detay))
     p.yaz(repo)
 

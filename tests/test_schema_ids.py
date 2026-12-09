@@ -12,7 +12,7 @@ def test_tum_sekmeler_claude_md_ile_ayni():
     assert set(schema.SEKMELER) == {
         "urunler", "varyantlar", "cariler", "islemler", "islem_satirlari",
         "stok_hareketleri", "kasa_hareketleri", "cari_hareketleri",
-        "taksitler", "teslimatlar", "log",
+        "taksitler", "teslimatlar", "tahsilat_dagitimlari", "log",
     }
 
 

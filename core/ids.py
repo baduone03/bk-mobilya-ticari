@@ -23,6 +23,7 @@ ONEKLER = {
     "cari_hareket": "CRH",
     "taksit": "TKS",
     "teslimat": "TSL",
+    "dagitim": "DGT",
 }
 
 # 8 onaltılık hane (~4,3 milyar olasılık/gün) + aynı süreçte tekrar koruması.

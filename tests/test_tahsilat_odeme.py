@@ -54,7 +54,7 @@ def test_fazla_tahsilat_avans_olarak_kalir(repo, borclu):
     assert sonuc.dagitim.dagitilmayan == D("100.00")
     assert all(d == "ODENDI" for _, _, d in _durumlar(repo, borclu))
     assert cari.bakiye(repo, borclu) == D("-100.00")
-    assert "avans=100.00" in repo.read(schema.LOG)[-1]["detay"]
+    assert "100,00 ₺ avans" in repo.read(schema.LOG)[-1]["detay"]
 
 
 def test_taksiti_olmayan_musteriden_tahsilat(repo):
@@ -64,11 +64,30 @@ def test_taksiti_olmayan_musteriden_tahsilat(repo):
     assert cari.bakiye(repo, m) == D("-250.00")
 
 
-def test_log_dagitimi_makine_okunur(repo, borclu):
+def test_dagitim_sekmesine_yazilir(repo, borclu):
     ts = taksit.taksitler(repo, cari_id=borclu)
-    tahsilat.tahsilat(repo, K, cari_id=borclu, tutar=650, odeme_hesabi="NAKIT")
+    s1 = tahsilat.tahsilat(repo, K, cari_id=borclu, tutar=650, odeme_hesabi="NAKIT")
+    s2 = tahsilat.tahsilat(repo, K, cari_id=borclu, tutar=100, odeme_hesabi="POS")
+    d1 = tahsilat.dagitimlar(repo, s1.islem_id)
+    assert [(d["taksit_id"], d["tutar"]) for d in d1] == [
+        (ts[0].taksit_id, 500), (ts[1].taksit_id, 150)]
+    assert all(d["dagitim_id"].startswith("DGT-") for d in d1)
+    assert [(d["taksit_id"], d["tutar"]) for d in tahsilat.dagitimlar(repo, s2.islem_id)] == [
+        (ts[1].taksit_id, 100)]
+    # her taksitin ödeneni = dağılım satırlarının toplamı
+    for t in taksit.taksitler(repo, cari_id=borclu):
+        toplam = sum(D(str(d["tutar"])) for d in repo.read(schema.TAHSILAT_DAGITIMLARI)
+                     if d["taksit_id"] == t.taksit_id)
+        assert toplam == t.odenen
+    # log'da insan okuyacağı özet var, makine kodu yok
     detay = repo.read(schema.LOG)[-1]["detay"]
-    assert f"dagitim={ts[0].taksit_id}:500.00;{ts[1].taksit_id}:150.00" in detay
+    assert detay == "100,00 ₺ (POS), 1 taksite dağıtıldı" and "TKS-" not in detay
+
+
+def test_avans_tahsilatinda_dagitim_satiri_yok(repo):
+    m = musteri(repo)
+    s = tahsilat.tahsilat(repo, K, cari_id=m, tutar=250, odeme_hesabi="NAKIT")
+    assert tahsilat.dagitimlar(repo, s.islem_id) == []
 
 
 def test_onizleme_yazmaz(repo, borclu):

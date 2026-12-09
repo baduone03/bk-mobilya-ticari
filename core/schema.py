@@ -15,6 +15,7 @@ KASA_HAREKETLERI = "kasa_hareketleri"
 CARI_HAREKETLERI = "cari_hareketleri"
 TAKSITLER = "taksitler"
 TESLIMATLAR = "teslimatlar"
+TAHSILAT_DAGITIMLARI = "tahsilat_dagitimlari"
 LOG = "log"
 
 SEKMELER: dict[str, list[str]] = {
@@ -45,6 +46,8 @@ SEKMELER: dict[str, list[str]] = {
         "teslimat_id", "islem_id", "cari_id", "planlanan_tarih", "adres",
         "montaj", "durum", "notlar",
     ],
+    # Bir tahsilatın hangi taksite ne kadar uygulandığı (iptalde geri alınır)
+    TAHSILAT_DAGITIMLARI: ["dagitim_id", "islem_id", "taksit_id", "tutar"],
     LOG: ["zaman", "kullanici", "eylem", "kayit_id", "detay"],
 }
 
