@@ -398,7 +398,12 @@ def get_repo() -> Repo:
                 repo = MemoryRepo()
                 semayi_hazirla(repo)
                 return repo
-            return SheetsRepo.secretsten(st.secrets, onbellek=True)
+            repo = SheetsRepo.secretsten(st.secrets, onbellek=True)
+            # İlk açılışta eksik sekmeleri/başlıkları/varsayılanları kendisi hazırlar
+            # (idempotent; mevcut veriye dokunmaz). Böylece init_sheets.py'yi elle
+            # çalıştırmak zorunlu değildir. Süreç başına bir kez çalışır.
+            semayi_hazirla(repo)
+            return repo
 
         _repo_onbellegi = _repo
     return _repo_onbellegi(demo_modu())
