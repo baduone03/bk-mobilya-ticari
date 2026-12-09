@@ -148,18 +148,18 @@ def test_kota_429_ucustel_bekleme_ve_basari():
     semayi_hazirla(r)
     r._ss.sayfalar[schema.LOG].kota_hatasi = 2
     r.append_rows(schema.LOG, [{"zaman": "2026-12-09 10:00:00", "eylem": "TEST"}])
-    assert beklemeler == [1, 2]
+    assert beklemeler == [2, 4]
     assert len(r.read(schema.LOG)) == 1
 
 
-def test_kota_3_denemeden_sonra_anlasilir_hata():
+def test_kota_6_denemeden_sonra_anlasilir_hata():
     beklemeler = []
     r = SheetsRepo(FakeSpreadsheet(), bekle=beklemeler.append)
     semayi_hazirla(r)
-    r._ss.sayfalar[schema.LOG].kota_hatasi = 5
+    r._ss.sayfalar[schema.LOG].kota_hatasi = 10
     with pytest.raises(RepoHatasi, match="kota"):
         r.read(schema.LOG)
-    assert len(beklemeler) == 2  # 3 deneme, aralarında 2 bekleme
+    assert beklemeler == [2, 4, 8, 16, 32]  # 6 deneme ≈ 1 dk (Google kotası dakikalık)
 
 
 def test_kota_disi_hata_tekrar_denenmez():

@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from core import schema
-from core.repo import Repo
+from core.repo import Repo, RepoHatasi
 from utils.para import yuvarla
 from utils.tarih import iso_zaman
 
@@ -79,9 +79,24 @@ class YazmaPaketi:
         self.satirlar.setdefault(sekme, []).append(kayit)
 
     def yaz(self, repo: Repo) -> None:
+        yazilan: list[str] = []
         for sekme in _YAZMA_SIRASI:
-            if self.satirlar.get(sekme):
+            if not self.satirlar.get(sekme):
+                continue
+            try:
                 repo.append_rows(sekme, self.satirlar[sekme])
+            except RepoHatasi as e:
+                if not yazilan:
+                    raise  # hiçbir şey yazılmadı; işlem hiç oluşmadı
+                islem_id = next((str(k.get("islem_id")) for k in self.satirlar.get(schema.ISLEMLER, [])
+                                 if k.get("islem_id")), "")
+                raise RepoHatasi(
+                    f"{e} İŞLEM YARIM KALDI"
+                    + (f" ({islem_id})" if islem_id else "")
+                    + ": bazı kayıtlar yazıldı, bazıları yazılamadı. Tekrar girmeden önce "
+                      "Ayarlar → İşlem iptali'nden bu işlemi iptal edin, sonra yeniden girin."
+                ) from e
+            yazilan.append(sekme)
 
 
 def tutar(deger, alan: str, *, sifir_olabilir: bool = False) -> Decimal:

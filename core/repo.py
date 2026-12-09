@@ -155,7 +155,8 @@ class MemoryRepo(Repo):
 # ---------------------------------------------------------------------------
 # SheetsRepo
 # ---------------------------------------------------------------------------
-_KOTA_DENEME = 3
+# Google kotası dakikalıktır: 2+4+8+16+32 sn ≈ 1 dk boyunca 6 deneme yapılır.
+_KOTA_DENEME = 6
 
 
 def _kota_hatasi_mi(hata: Exception) -> bool:
@@ -175,7 +176,7 @@ def kota_ile_dene(islem: Callable[[], Any], bekle: Callable[[float], None] = tim
                 raise RepoHatasi(
                     "Google Sheets kota sınırına ulaşıldı. Lütfen bir dakika sonra tekrar deneyin."
                 ) from hata
-            bekle(2 ** (deneme - 1))  # 1 sn, 2 sn
+            bekle(2 ** deneme)  # 2, 4, 8, 16, 32 sn
 
 
 # st.cache_data ile sarılmış okuma fonksiyonu (ilk kullanımda oluşturulur)
