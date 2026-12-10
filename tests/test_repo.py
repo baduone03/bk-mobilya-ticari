@@ -247,3 +247,14 @@ def test_toplu_okumada_eksik_sekme_yalniz_o_sekmede_hata():
         assert r.read(schema.CARILER)
         with pytest.raises(RepoHatasi, match="bulunamadı"):
             r.read(schema.TESLIMATLAR)
+
+
+def test_donen_satiri_degistirmek_onbellegi_bozmaz():
+    ss = _hazir_tablo()
+    r = SheetsRepo(ss, bekle=lambda s: None)
+    with r.kilit():
+        satir = r.read(schema.CARILER)[0]
+        satir["ad"] = "DEĞİŞTİ"
+        r.read(schema.CARILER).append({"x": 1})
+        assert r.read(schema.CARILER)[0]["ad"] == schema.PERAKENDE_CARI_AD
+        assert len(r.read(schema.CARILER)) == 1
