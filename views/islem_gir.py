@@ -1,4 +1,4 @@
-"""İşlem Gir: satış (3 adım), tahsilat, gider, alış, ödeme, müşteriye iade.
+"""İşlem Gir: satış (3 adım), tahsilat, gider, alış, ödeme, müşteriye iade, devir.
 
 Telefonda hızlı kullanım için sekmeler yerine işlem seçici kullanılır; yalnızca seçilen
 işlemin ekranı çizilir. Satış "Ürün ve sepet → Ödeme → Özet ve kaydet" adımlarındadır;
@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from core import schema
-from services import alis, ayarlar, cari, gider, iade, kasa, satis, stok, tahsilat, taksit
+from services import alis, ayarlar, cari, devir, gider, iade, kasa, satis, stok, tahsilat, taksit
 from services import odeme as odeme_srv
 from services.ortak import IsKuraliHatasi, aktif_mi, islem_durumu, satirlari_coz
 from utils.para import tl
@@ -29,7 +29,7 @@ ODEME_SEKLI = {"PESIN": "Peşin", "TAKSITLI": "Taksitli", "ACIK": "Açık hesap 
 AYAR = ayarlar.oku(R)
 EKSI_STOK_IZNI = AYAR.eksi_stok_izni
 
-ISLEMLER = ["🛒 Satış", "💵 Tahsilat", "🧾 Gider", "📥 Alış", "📤 Ödeme", "↩️ İade"]
+ISLEMLER = ["🛒 Satış", "💵 Tahsilat", "🧾 Gider", "📥 Alış", "📤 Ödeme", "↩️ İade", "📒 Devir"]
 
 st.title("➕ İşlem Gir")
 st.session_state.setdefault("islem_secim", ISLEMLER[0])
@@ -537,7 +537,74 @@ def iade_ekrani() -> None:
             temizle=lambda: surum_artir("iade"))
 
 
+# ---------------------------------------------------------------------------
+# DEVİR (programdan önceki borç / alacak)
+# ---------------------------------------------------------------------------
+def devir_ekrani() -> None:
+    kayit_sonucu_goster("devir")
+    st.caption("Programı kullanmaya başlamadan önceki borç ve alacakları bir kez girin. "
+               "Kasaya ve stoğa dokunmaz, satış raporuna girmez; yalnızca carinin "
+               "bakiyesini (ve istenirse taksitlerini) açar.")
+    dmap = {c.cari_id: c for c in cariler if not cari.sabit_mi(c.cari_id)}
+    if not dmap:
+        st.info("Önce Cariler ekranından müşteri veya tedarikçi ekleyin.")
+        return
+    v = surum("devir")
+    tip_adi = {"MUSTERI": "Müşteri", "TEDARIKCI": "Tedarikçi"}
+    dcid = st.selectbox("Cari *", list(dmap), index=None, key=f"dvr_cari_{v}",
+                        placeholder="Müşteri veya tedarikçi seçin…",
+                        format_func=lambda i: f"{dmap[i].etiket} — {tip_adi.get(dmap[i].tip, '')}")
+    if not dcid:
+        return
+    c = dmap[dcid]
+    if onceki := devir.onceki_devirler(R, dcid):
+        st.warning(f"Bu cariye daha önce {len(onceki)} devir girilmiş "
+                   f"({', '.join(str(i['islem_id']) for i in onceki)}). "
+                   "Aynı borcu iki kez girmediğinizden emin olun.")
+    yonler = [True, False]
+    bize_borclu = st.radio(
+        "Durum *", yonler, horizontal=True, key=f"dvr_yon_{dcid}_{v}",
+        format_func=lambda b: devir.YON_ADLARI[(c.tip, b)])
+    d_tutar = tutar_girisi("Kalan tutar *", key=f"dvr_tutar_{dcid}_{v}",
+                           yardim="Bugün itibarıyla kalan (ödenmemiş) tutar.")
+    d_tarih = st.date_input("Devir tarihi *", value=bugun(), max_value=bugun(),
+                            format="DD.MM.YYYY", key=f"dvr_tarih_{v}")
+    taksit_sayisi, ilk_vade = 0, None
+    if c.tip == "MUSTERI" and bize_borclu:
+        if st.toggle("Kalan tutarı taksitlere böl", key=f"dvr_taksitli_{dcid}_{v}"):
+            c1, c2 = st.columns(2)
+            taksit_sayisi = c1.number_input("Kalan taksit sayısı *", min_value=1,
+                                            max_value=taksit.EN_FAZLA_TAKSIT, value=1, step=1,
+                                            key=f"dvr_ts_{dcid}_{v}")
+            ilk_vade = c2.date_input("Sıradaki taksitin vadesi *", value=bugun(),
+                                     format="DD.MM.YYYY", key=f"dvr_vade_{dcid}_{v}",
+                                     help="Geçmiş bir tarih olabilir; o taksit geciken görünür.")
+            if d_tutar > 0:
+                try:
+                    plan = devir.plan_onizleme(d_tutar, taksit_sayisi, ilk_vade)
+                    st.dataframe(pd.DataFrame([
+                        {"Sıra": p_.sira, "Vade": gosterim(p_.vade), "Tutar": tl(p_.tutar)}
+                        for p_ in plan]), hide_index=True)
+                except IsKuraliHatasi as e:
+                    st.warning(str(e))
+    d_aciklama = st.text_input("Açıklama", placeholder="ör. eski defter, 2025 koltuk satışı",
+                               key=f"dvr_aciklama_{v}")
+    with alt_cubuk("devir"):
+        kayit_dugmesi(
+            "devir", f"✔ Devri kaydet ({tl(d_tutar)})",
+            lambda kimlik: devir.devir(R, K, cari_id=dcid, tutar=d_tutar,
+                                       bize_borclu=bize_borclu, tarih=d_tarih,
+                                       taksit_sayisi=taksit_sayisi, ilk_vade=ilk_vade,
+                                       aciklama=d_aciklama, islem_id=kimlik),
+            tur="DEVIR", hazir=d_tutar > 0,
+            basari=lambda iid: (f"Devir kaydedildi — İşlem no: {iid} — {c.ad} "
+                                f"{devir.YON_ADLARI[(c.tip, bize_borclu)].lower()} {tl(d_tutar)}"
+                                + (f", {taksit_sayisi} taksit" if taksit_sayisi else "")),
+            temizle=lambda: surum_artir("devir"))
+
+
 {
     "🛒 Satış": satis_ekrani, "💵 Tahsilat": tahsilat_ekrani, "🧾 Gider": gider_ekrani,
     "📥 Alış": alis_ekrani, "📤 Ödeme": odeme_ekrani, "↩️ İade": iade_ekrani,
+    "📒 Devir": devir_ekrani,
 }[secim]()

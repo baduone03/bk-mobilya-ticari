@@ -70,12 +70,13 @@ SAYISAL_KOLONLAR: set[str] = {
 # Sabit değer kümeleri
 CARI_TIPLERI = ("MUSTERI", "TEDARIKCI")
 ISLEM_TIPLERI = ("SATIS", "ALIS", "TAHSILAT", "ODEME", "GIDER", "STOK_DUZELTME",
-                 "ACILIS", "VIRMAN", "IADE")
+                 "ACILIS", "VIRMAN", "IADE", "DEVIR")
 # Ekranda gösterilen işlem tipi adları (tek kaynak)
 ISLEM_TIP_ADLARI = {
     "SATIS": "Satış", "ALIS": "Alış", "TAHSILAT": "Tahsilat", "ODEME": "Ödeme",
     "GIDER": "Gider", "STOK_DUZELTME": "Stok düzeltme", "ACILIS": "Açılış bakiyesi",
     "VIRMAN": "Virman", "IADE": "Müşteriye iade",
+    "DEVIR": "Devir bakiyesi",
 }
 KASA_HESAPLARI = ("NAKIT", "BANKA", "POS")
 ODEME_HESAPLARI = KASA_HESAPLARI + ("YOK",)

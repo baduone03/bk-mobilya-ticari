@@ -119,3 +119,24 @@ def test_baglanti_koparsa_durum_sorgusu_ve_cift_kayit_yok(at, monkeypatch):
     yeni = [i for i in R.read(schema.ISLEMLER) if i["tip"] == "GIDER"][-1]["islem_id"]
     assert any(f"Kayıt bulundu: {yeni}" in s.value for s in at.success)
     assert len([i for i in R.read(schema.ISLEMLER) if i["islem_id"] == yeni]) == 1
+
+
+def test_devir_ekrani_taksitli_devir_kaydeder(at):
+    R = at.session_state["repo"]
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("📒 Devir").run()
+    _hatasiz(at)
+    m = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
+    onceki = cari.bakiye(R, m)
+    at.selectbox(key="dvr_cari_0").set_value(m).run()
+    at.number_input(key=f"dvr_tutar_{m}_0").set_value(3000).run()
+    at.toggle(key=f"dvr_taksitli_{m}_0").set_value(True).run()
+    at.number_input(key=f"dvr_ts_{m}_0").set_value(3).run()
+    _hatasiz(at)
+    assert at.dataframe                                    # plan önizlemesi görünür
+    _dugme(at, "Devri kaydet").click().run()
+    _hatasiz(at)
+    iid = R.read(schema.ISLEMLER)[-1]["islem_id"]
+    assert iid.startswith("DVR-") and any(iid in s.value for s in at.success)
+    assert cari.bakiye(R, m) == onceki + 3000
+    assert len([t for t in R.read(schema.TAKSITLER) if t["islem_id"] == iid]) == 3

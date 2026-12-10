@@ -46,7 +46,9 @@ bk-mobilya-ticari/
 │   ├── auth.py             # st.login, e-posta beyaz listesi
 │   ├── repo.py             # Repo arayüzü + SheetsRepo + MemoryRepo
 │   ├── schema.py           # sayfa adları ve kolon listeleri (tek kaynak)
-│   └── ids.py              # kimlik üretimi
+│   ├── ids.py              # kimlik üretimi
+│   ├── kurulum.py          # ilk kurulum: secrets metni üretimi
+│   └── tani.py             # secrets tanılama (?tani=1)
 ├── services/               # İŞ KURALLARI burada, Streamlit'ten bağımsız
 │   ├── stok.py
 │   ├── cari.py
@@ -57,6 +59,7 @@ bk-mobilya-ticari/
 │   ├── gider.py
 │   ├── kasa.py             # açılış bakiyesi, virman
 │   ├── iade.py             # müşteriye iade
+│   ├── devir.py            # programdan önceki cari bakiyeleri (devir)
 │   ├── taksit.py
 │   ├── teslimat.py
 │   ├── iptal.py
@@ -96,7 +99,7 @@ Her sekmenin 1. satırı başlıktır. Kolon adları `core/schema.py` içinde te
 | `urunler` | urun_id, ad, kategori, aciklama, aktif, olusturma |
 | `varyantlar` | varyant_id, urun_id, renk, ebat, alis_fiyat, satis_fiyat, kritik_seviye, aktif |
 | `cariler` | cari_id, tip (MUSTERI/TEDARIKCI), ad, telefon, adres, notlar, olusturma |
-| `islemler` | islem_id, tarih, tip (SATIS/ALIS/TAHSILAT/ODEME/GIDER/STOK_DUZELTME/ACILIS/VIRMAN/IADE), cari_id, ara_toplam, indirim, toplam, pesinat, odeme_hesabi (NAKIT/BANKA/POS/YOK), gider_kategori, aciklama, kullanici, iptal (0/1), iptal_ref |
+| `islemler` | islem_id, tarih, tip (SATIS/ALIS/TAHSILAT/ODEME/GIDER/STOK_DUZELTME/ACILIS/VIRMAN/IADE/DEVIR), cari_id, ara_toplam, indirim, toplam, pesinat, odeme_hesabi (NAKIT/BANKA/POS/YOK), gider_kategori, aciklama, kullanici, iptal (0/1), iptal_ref |
 | `islem_satirlari` | satir_id, islem_id, varyant_id, adet, birim_fiyat, birim_maliyet |
 | `stok_hareketleri` | hareket_id, tarih, varyant_id, miktar (+/-), islem_id, tip |
 | `kasa_hareketleri` | hareket_id, tarih, hesap (NAKIT/BANKA/POS), tutar (+/-), islem_id, aciklama |
@@ -152,6 +155,8 @@ VİRMAN (VIRMAN): hesaplar arası aktarım. Kaynak hesaba − tutar, hedef hesab
 
 MÜŞTERİYE İADE (IADE): alacaklı (bakiyesi eksi) müşteriye para iadesi. Kasa − tutar, cari borç + tutar. Tutar müşterinin alacağını (−bakiye) aşamaz: aşarsa uyarı gösterilir ve kayıt engellenir. Taksitlere dokunmaz. Yalnızca MUSTERI tipine yapılır.
 
+DEVİR (DEVIR, önek `DVR`): programdan önceki cari bakiyesinin aktarılması. Yalnızca cari hareketi yazar (kasa/stok yok, satış/kâr raporuna girmez); `odeme_hesabi` = YOK. "Bize borçlu" (müşteri borcu / tedarikçide avansımız) → cari borç + tutar; aksi (müşteri avansı / tedarikçiye borcumuz) → cari alacak + tutar. Bize borçlu müşteride isteğe bağlı taksit planı açılır (satıştaki plan kuralları; ilk vade geçmiş tarih olabilir, o taksitler gecikmiş sayılır; tahsilat bunlara da dağıtılır). Devir tarihi ileri olamaz, o günün 00:00'ına yazılır. Perakende Müşteri'ye girilemez. Aynı cariye ikinci devir engellenmez, ekranda uyarılır. İptalde cari hareketi ters kaydı alınır, taksitleri IPTAL olur (ödemesi alınmışsa satıştaki gibi uyarı).
+
 STOK DÜZELTME (sayım): fark kadar `stok_hareketleri`, açıklama zorunlu.
 
 İPTAL:
@@ -168,7 +173,7 @@ WHATSAPP HATIRLATMA: `https://wa.me/90XXXXXXXXXX?text=...` linki üretilir (mesa
 ## 6. Ekranlar (st.navigation ile kenar menüsü)
 
 1. **Ana Sayfa**: ilk ekranda "Satış gir", "Tahsil et", "Geciken taksitler" hızlı düğmeleri; kasa bakiyeleri tek açılır özet içinde; bugünkü satış ve tahsilat toplamı; kasa bakiyeleri (Nakit/Banka/POS); geciken taksitler (sayı + toplam); bugün ve bu hafta vadesi gelenler; kritik seviyenin altındaki varyantlar; bu haftaki teslimatlar.
-2. **İşlem Gir**: üstte işlem seçici (Satış / Tahsilat / Gider / Alış / Ödeme / İade); yalnızca seçilen ekran çizilir. Satış üç adımdır: Ürün ve sepet → Ödeme → Özet ve kaydet; geri dönünce sepet ve girilen değerler (`sat_` önekli anahtarlar) korunur, toplam ve düğmeler alttaki yapışkan çubuktadır. Son giderler listesinde iptal edilenler "İptal edildi" olarak işaretlenir. Varyant seçim kutusunda "Ürün – Renk – Ebat (Stok: N)" gösterilir. Satışta taksit seçilince ödeme planı önizlemesi kaydetmeden önce tablo olarak görünür.
+2. **İşlem Gir**: üstte işlem seçici (Satış / Tahsilat / Gider / Alış / Ödeme / İade / Devir); yalnızca seçilen ekran çizilir. Satış üç adımdır: Ürün ve sepet → Ödeme → Özet ve kaydet; geri dönünce sepet ve girilen değerler (`sat_` önekli anahtarlar) korunur, toplam ve düğmeler alttaki yapışkan çubuktadır. Son giderler listesinde iptal edilenler "İptal edildi" olarak işaretlenir. Varyant seçim kutusunda "Ürün – Renk – Ebat (Stok: N)" gösterilir. Satışta taksit seçilince ödeme planı önizlemesi kaydetmeden önce tablo olarak görünür.
 3. **Stok**: ürün ve varyant listesi, arama/filtre, stok adedi, alış/satış fiyatı, kritik uyarısı (renkli). Ürün ekle, varyant ekle (renk + ebat), fiyat güncelle, pasifleştir, sayım düzeltme.
 4. **Taksitler**: filtreler (Geciken / Bugün / Bu hafta / Tümü); her satırda müşteri, vade, kalan, "Tahsil et" ve "WhatsApp" butonları. Müşteri bazlı ödeme planı.
 5. **Cariler**: müşteri/tedarikçi listesi ve bakiyesi; toplamlar cari tipine göre ayrı (müşteri alacağı, müşteri avansı, tedarikçiye borç, tedarikçi avansı); cari ekle/düzenle; hesap ekstresi (tarih aralıklı).
@@ -181,6 +186,7 @@ Arayüz kuralları: geniş düzen (`layout="wide"`), telefonda (390 px) da kulla
 
 ## 7. Güvenlik ve gizlilik (ZORUNLU)
 
+- İlk kurulum: secrets'ta hiç `[app]/[auth]/[gcp]` yoksa giriş yerine `core/kurulum.py` yardımcısı gösterilir; girdilerden secrets metnini üretir, hiçbir değeri saklamaz/loglamaz. Secrets girilince bir daha görünmez. `?tani=1` her durumda tanılamayı gösterir.
 - Giriş: `st.login()` ile Google OIDC. `st.user.is_logged_in` değilse yalnızca giriş butonu göster ve `st.stop()`.
 - Beyaz liste: `st.secrets["app"]["allowed_emails"]` içindeki e-postalar dışındaki herkese "Yetkiniz yok" göster, `st.logout` butonu ver, `st.stop()`. Kontrol `app.py` en başta, her sayfadan önce çalışır.
 - Sırlar yalnızca `st.secrets` üzerinden okunur. Kodda, testlerde, README'de gerçek anahtar, e-posta, tablo kimliği OLMAZ.

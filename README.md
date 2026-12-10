@@ -11,7 +11,7 @@ stok, kasa, cari bakiyeler ve taksitler otomatik güncellenir.
 
 ## Ekranlar
 
-Ana Sayfa · İşlem Gir (Satış / Alış / Tahsilat / Ödeme / Gider) · Stok · Taksitler ·
+Ana Sayfa · İşlem Gir (Satış / Tahsilat / Gider / Alış / Ödeme / İade / Devir) · Stok · Taksitler ·
 Cariler · Kasa · Teslimat · Raporlar (Excel indir) · Ayarlar (iptal, işlem geçmişi)
 
 ---

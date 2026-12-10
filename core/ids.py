@@ -20,6 +20,7 @@ ONEKLER = {
     "ACILIS": "ACL",
     "VIRMAN": "VRM",
     "IADE": "IAD",
+    "DEVIR": "DVR",
     "satir": "STR",
     "stok_hareket": "STH",
     "kasa_hareket": "KSH",

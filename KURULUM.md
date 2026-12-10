@@ -7,7 +7,8 @@ açılışta Google Sheets tablosundaki sekmeleri ve başlıkları kendisi oluş
 Toplam süre: yaklaşık 45–60 dakika. Hepsi ücretsizdir.
 
 > **Güvenlik kuralı:** Aşağıda elde edeceğiniz anahtar dosyası, client secret ve tablo
-> kimliği yalnızca Streamlit Cloud'daki **Secrets** kutusuna yazılır. GitHub'a, WhatsApp'a,
+> kimliği yalnızca uygulamanın **İlk kurulum** ekranına ve Streamlit Cloud'daki **Secrets**
+> kutusuna yazılır. GitHub'a, WhatsApp'a,
 > e-postaya koymayın; ekran görüntüsünü paylaşmayın.
 
 ---
@@ -17,16 +18,13 @@ Toplam süre: yaklaşık 45–60 dakika. Hepsi ücretsizdir.
 - [ ] 0. Hazırlık: Google hesabı, GitHub hesabı, uygulama adı
 - [ ] 1. Google Sheets tablosunu oluştur
 - [ ] 2. Google Cloud: proje + API'ler + servis hesabı + anahtar
-- [ ] 3. Tabloyu servis hesabıyla paylaş
-- [ ] 4. Google ile giriş (OAuth) ayarı
-- [ ] 5. Secrets metnini hazırla
-- [ ] 6. Streamlit Cloud'da yayınla
-- [ ] 7. İlk giriş ve kontrol
-- [ ] 8. Programa başlangıç verilerini gir
-- [ ] 9. Telefona kısayol ekle
-- [ ] 10. Yayın sonrası kontroller
-
----
+- [ ] 3. Streamlit Cloud'da yayınla (henüz ayarsız) → "İlk kurulum" ekranı açılır
+- [ ] 4. Google ile giriş (OAuth) ayarı — yönlendirme adresini kurulum ekranından alın
+- [ ] 5. Kurulum ekranında secrets metnini üret, tabloyu paylaş, Secrets'a yapıştır
+- [ ] 6. İlk giriş ve kontrol
+- [ ] 7. Programa başlangıç verilerini gir (kasa, cariler, **devir bakiyeleri**, stok)
+- [ ] 8. Telefona kısayol ekle
+- [ ] 9. Yayın sonrası kontroller
 
 ## 0. Hazırlık
 
@@ -36,15 +34,14 @@ Toplam süre: yaklaşık 45–60 dakika. Hepsi ücretsizdir.
    Yalnızca bu adresler girebilecek.
 3. **GitHub** hesabınızla bu repoya erişebildiğinizi kontrol edin.
 4. Bir **uygulama adı** seçin; adres bu olacak: `https://UYGULAMA-ADI.streamlit.app`
-   (ör. `bk-mobilya-ticari`; küçük harf, tire kullanılabilir). Bu adresi 4. ve 6. adımda
-   aynen kullanacaksınız.
+   (ör. `bk-mobilya-ticari`; küçük harf, tire kullanılabilir). Bu adı 3. adımda kullanacaksınız.
 
 ## 1. Google Sheets tablosu
 
 1. [sheets.google.com](https://sheets.google.com) → **Boş** tablo → adı: `BK Mobilya Veri`.
 2. Adres çubuğundaki adres şuna benzer:
    `https://docs.google.com/spreadsheets/d/`**`1AbC...xyz`**`/edit`
-   Kalın kısım **tablo kimliğidir**; bir kenara not edin.
+   Bu adresi olduğu gibi bir kenara kopyalayın (kurulum ekranı kimliği kendisi ayıklar).
 3. Tabloya elle hiçbir şey yazmayın. Sekmeleri program oluşturacak.
 
 ## 2. Google Cloud: servis hesabı (programın tabloya yazması için)
@@ -58,21 +55,32 @@ Toplam süre: yaklaşık 45–60 dakika. Hepsi ücretsizdir.
    - Ad: `bk-mobilya-sheets` → **Create and continue** → rol seçmeyin → **Done**.
 4. Oluşan servis hesabına tıklayın → **Keys → Add key → Create new key → JSON → Create**.
    Bilgisayara bir `.json` dosyası iner. **Bu dosya şifre gibidir.**
-5. Servis hesabının e-posta adresini kopyalayın
-   (`bk-mobilya-sheets@...iam.gserviceaccount.com`).
+5. Tabloyu bu servis hesabıyla paylaşmayı 5. adımda yapacaksınız; kurulum ekranı hangi
+   adresle paylaşılacağını size gösterecek.
 
 > Kuruluş politikası "anahtar oluşturma kapalı" derse kişisel Gmail ile açılmış bir
 > projede deneyin.
 
-## 3. Tabloyu servis hesabıyla paylaş
+## 3. Streamlit Community Cloud'da yayınlama (ilk kez, ayarsız)
 
-1. 1. adımdaki tabloyu açın → sağ üst **Paylaş**.
-2. 2.5'te kopyaladığınız servis hesabı adresini yazın → yetki **Düzenleyen** →
-   "Bildirim gönder" işaretini kaldırın → **Paylaş**.
+1. [share.streamlit.io](https://share.streamlit.io/) → **GitHub ile giriş** → depoya erişim izni verin.
+2. **Create app → Deploy a public app from GitHub** (repo özel olsa da bu seçenek):
+   - Repository: `baduone03/bk-mobilya-ticari`
+   - Branch: `main`
+   - Main file path: `app.py`
+   - **App URL**: 0.4'te seçtiğiniz ad.
+3. **Advanced settings → Python version: 3.12**. Secrets kutusunu **boş bırakın**.
+4. **Deploy**. İlk açılış 2–5 dakika sürebilir.
+5. Uygulama **"BK Mobilya — İlk kurulum"** ekranıyla açılır. Bu ekran yalnızca ayarlar
+   henüz girilmemişken görünür; girdiğiniz hiçbir bilgiyi kaydetmez. Sekmeyi açık bırakın.
+   Ekranda "Google Cloud'da 'Authorized redirect URI' olarak bunu girin:" satırındaki
+   adresi (`https://UYGULAMA-ADI.streamlit.app/oauth2callback`) kopyalayın.
+
+> `APP_MODE` diye bir ayar **eklemeyin**; eklenirse giriş atlanır ve veriler kalıcı olmaz.
 
 ## 4. Google ile giriş (OAuth)
 
-Aynı Google Cloud projesinde:
+2. adımdaki Google Cloud projesinde:
 
 1. **APIs & Services → OAuth consent screen** (yeni arayüzde **Google Auth Platform**):
    - Uygulama adı: `BK Mobilya`, destek e-postası: kendi adresiniz.
@@ -81,58 +89,36 @@ Aynı Google Cloud projesinde:
    - Yayın durumu "Testing" kalabilir; iki kişilik kullanım için yeterlidir.
 2. **Credentials → Create credentials → OAuth client ID** (yeni arayüzde **Clients → Create client**):
    - Tür: **Web application**, ad: `BK Mobilya Web`.
-   - **Authorized redirect URIs** → ekleyin:
-     `https://UYGULAMA-ADI.streamlit.app/oauth2callback`
-     (0.4'te seçtiğiniz ad; sonunda `/` yok).
-   - **Create** → çıkan **Client ID** ve **Client secret** değerlerini not edin.
+   - **Authorized redirect URIs** → 3.5'te kopyaladığınız adresi yapıştırın.
+   - **Create** → çıkan **Client ID** ve **Client secret** değerlerini kopyalayın.
 
-## 5. Secrets metnini hazırlayın
+## 5. Ayarları (secrets) kurulum ekranıyla hazırlayın
 
-Bir not defterinde (Not Defteri / TextEdit "düz metin") aşağıdaki şablonu doldurun.
-Word kullanmayın: tırnakları kıvrık tırnağa çevirir ve giriş bozulur.
+1. 3.5'teki **İlk kurulum** ekranına dönün ve doldurun:
+   - Uygulama adresi: kendiliğinden dolu gelir.
+   - Google Sheets tablo adresi: 1. adımdaki tablonun adres çubuğundaki adresi, olduğu gibi.
+   - Gmail adresleri: giriş yapacak iki kişi, virgülle.
+   - Client ID ve Client secret: 4.2'den.
+   - Servis hesabı JSON: 2.4'te inen dosyayı **not defteriyle** açın, tamamını kopyalayıp yapıştırın.
+2. **Secrets metnini hazırla**'ya basın. Eksik/yanlış bir şey varsa kırmızı uyarıyla söyler.
+   `cookie_secret` gibi teknik değerleri kendisi üretir.
+3. Ekranın söylediği servis hesabı adresiyle Google Sheets tablosunu **Paylaş →
+   Düzenleyen** olarak paylaşın ("Bildirim gönder" işaretini kaldırın).
+4. Üretilen metnin sağ üstündeki **kopyala** simgesine basın →
+   share.streamlit.io → uygulama → **⋮ → Settings → Secrets** → yapıştırın → **Save**.
+5. Bir dakika bekleyip uygulama sayfasını yenileyin: **Google ile giriş yap** düğmesi gelmelidir.
 
-```toml
-[app]
-spreadsheet_id = "1. ADIMDAKI TABLO KIMLIGI"
-allowed_emails = ["birinci@gmail.com", "ikinci@gmail.com"]
+> Metni WhatsApp'a, e-postaya veya GitHub'a koymayın; yalnızca Secrets kutusuna yapıştırın.
+> Kurulum ekranını kapatırsanız sorun değil: secrets girilene kadar uygulama adresinde
+> yeniden açılır.
 
-[auth]
-redirect_uri = "https://UYGULAMA-ADI.streamlit.app/oauth2callback"
-cookie_secret = "EN AZ 32 KARAKTERLIK RASTGELE METIN"
-client_id = "4. ADIMDAKI CLIENT ID"
-client_secret = "4. ADIMDAKI CLIENT SECRET"
-server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+### Elle hazırlamak isterseniz
 
-[gcp]
-service_account_json = '''
-BURAYA 2.4'TE INEN JSON DOSYASININ TAMAMI ({ ile baslayip } ile biter)
-'''
-```
+Şablon depodaki `.streamlit/secrets.toml.example` dosyasındadır. Not defterinde doldurun
+(Word kullanmayın: tırnakları bozar); `cookie_secret` için 40+ karakterlik rastgele
+harf/rakam yazın; servis hesabı JSON'unu `'''` … `'''` arasına bütün olarak yapıştırın.
 
-İpuçları:
-- `cookie_secret`: rastgele uzun bir metin; ör. bir şifre üreticiden 40 karakterlik
-  harf+rakam. Bir kez belirleyin ve değiştirmeyin (değişirse herkes yeniden giriş yapar).
-- JSON dosyasını not defteriyle açın, **hepsini** kopyalayıp üç tek tırnak (`'''`)
-  arasına yapıştırın. İçindeki `\n` işaretlerine dokunmayın.
-- Tırnaklar düz olmalı: `"` ve `'`.
-- E-postaları küçük harfle yazın.
-
-## 6. Streamlit Community Cloud'da yayınlama
-
-1. [share.streamlit.io](https://share.streamlit.io/) → **GitHub ile giriş** → depoya erişim izni verin.
-2. **Create app → Deploy a public app from GitHub** (repo özel olsa da bu seçenek):
-   - Repository: `baduone03/bk-mobilya-ticari`
-   - Branch: `main`
-   - Main file path: `app.py`
-   - **App URL**: 0.4'te seçtiğiniz ad (redirect URI ile birebir aynı olmalı).
-3. **Advanced settings**:
-   - Python version: **3.12**
-   - **Secrets** kutusuna 5. adımdaki metnin tamamını yapıştırın → **Save**.
-4. **Deploy**. İlk açılış 2–5 dakika sürebilir.
-
-> `APP_MODE` diye bir ayar **eklemeyin**; eklenirse giriş atlanır ve veriler kalıcı olmaz.
-
-## 7. İlk giriş ve kontrol
+## 6. İlk giriş ve kontrol
 
 1. `https://UYGULAMA-ADI.streamlit.app` adresini açın → **Google ile giriş yap**.
 2. "Google bu uygulamayı doğrulamadı" uyarısı çıkarsa: **Gelişmiş → BK Mobilya'ya git
@@ -152,13 +138,13 @@ Ekran, sırları göstermeden hangi ayarın eksik/hatalı olduğunu ✅/❌ ile 
 | `redirect_uri_mismatch` | 4.2'deki adres ile secrets'taki `redirect_uri` ve gerçek uygulama adresi birebir aynı değil (http/https, sonda `/`). |
 | `access_denied` / "erişim engellendi" | Gmail adresi 4.1'de **Test users** listesinde değil. |
 | "Yetkiniz yok" | Adres `allowed_emails` içinde yok veya yanlış yazılmış. |
-| "Veri tablosuna bağlanılamadı" / sekme bulunamadı | Tablo servis hesabıyla **Düzenleyen** olarak paylaşılmamış (3. adım), tablo kimliği yanlış veya Sheets/Drive API açılmamış (2.2). |
+| "Veri tablosuna bağlanılamadı" / sekme bulunamadı | Tablo servis hesabıyla **Düzenleyen** olarak paylaşılmamış (5.3), tablo adresi yanlış veya Sheets/Drive API açılmamış (2.2). |
 | Secrets biçim hatası | Kıvrık tırnak, eksik `'''` veya `[app]` gibi başlık hatası. `?tani=1` satır numarasını gösterir. |
 
 Secrets'ı değiştirmek için: share.streamlit.io → uygulama → **⋮ → Settings → Secrets** → Save
 (uygulama birkaç saniyede kendini yeniden başlatır).
 
-## 8. Başlangıç verileri (bu sırayla)
+## 7. Başlangıç verileri (bu sırayla)
 
 Tek seferlik; sonra günlük kullanıma geçilir.
 
@@ -170,11 +156,17 @@ Tek seferlik; sonra günlük kullanıma geçilir.
 4. **Stok**: ürünleri, sonra her ürünün varyantlarını (renk + ebat, alış/satış fiyatı,
    kritik seviye) ekleyin. Dükkândaki mevcut adedi varyant eklerken **Açılış stoğu**
    alanına yazın. Sonradan fark çıkarsa **Sayım düzeltme** kullanın.
-5. **Programdan önceki borçlar/taksitler**: programda "eski borç devri" için ayrı bir
-   işlem **yoktur**. Satış olarak girilirse stok ve bu ayın satış/kâr raporu bozulur.
-   Bu yüzden eski taksitleri şimdilik defterden takip edip yeni satışları programa girin;
-   eski borçların da programda görünmesi istenirse bunun için ayrı bir "Devir bakiyesi"
-   özelliği eklenmesi gerekir.
+5. **Programdan önceki borç ve alacaklar → İşlem Gir → 📒 Devir.** Defterdeki her cari
+   için bir kez, **bugün itibarıyla kalan** tutarı girin:
+   - Durum seçenekleri carinin tipine göre çıkar: *Müşteri bize borçlu* / *Müşterinin bizde
+     alacağı (avans)* / *Tedarikçiye borcumuz* / *Tedarikçide avansımız*.
+   - Müşterinin eski taksitleri sürüyorsa **Kalan tutarı taksitlere böl**'ü açın; kalan taksit
+     sayısını ve **sıradaki taksitin vadesini** girin. Vadesi geçmiş taksitler hemen
+     "Geciken" listesine düşer, WhatsApp hatırlatması ve tahsilat normal çalışır.
+   - Devir kasaya ve stoğa dokunmaz, satış/kâr raporuna girmez (o satışlar geçmişte yapıldı).
+   - Aynı cariye ikinci kez devir girerken ekran uyarır. Yanlış girdiyseniz
+     **Ayarlar → İşlem iptali** ile iptal edip doğrusunu girin.
+   - Devirleri bitirince **Cariler** ekranındaki toplamları defterinizle karşılaştırın.
 6. İlk günlük işlemi deneyin: küçük bir **Gider** girin, kasada düştüğünü görün, sonra
    **Ayarlar → İşlem iptali** ile iptal edip kasanın geri geldiğini görün.
 
@@ -199,15 +191,15 @@ Kurallar:
   çıkan **İşlemin durumunu kontrol et** düğmesine basın; aynı işlemi baştan girmeyin.
 - Program yasal fatura kesmez; fatura GİB portalından ayrıca kesilir.
 
-## 9. Telefona kısayol
+## 8. Telefona kısayol
 
 - **iPhone (Safari):** uygulama adresini açın → Paylaş → **Ana Ekrana Ekle**.
 - **Android (Chrome):** ⋮ → **Ana ekrana ekle**.
 
 Bir kez Google ile giriş yaptıktan sonra uygulama giriş çerezini saklar; her açılışta
-tekrar giriş istememesi beklenir (bkz. 10. adım).
+tekrar giriş istememesi beklenir (bkz. 9. adım).
 
-## 10. Yayın sonrası kontroller
+## 9. Yayın sonrası kontroller
 
 İlk hafta içinde bir kez yapın:
 
