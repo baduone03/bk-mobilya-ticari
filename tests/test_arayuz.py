@@ -60,22 +60,22 @@ def test_satis_adimlari_degerleri_korur_ve_kaydeder(at):
     R = at.session_state["repo"]
     at.switch_page("views/islem_gir.py").run()
     _sepete_ekle(at, R)
-    at.number_input(key="sat_indirim").set_value(100).run()
+    at.text_input(key="sat_indirim").input("100").run()
     at.button(key="satbtn_ileri_1").click().run()
     m = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
     at.radio(key="sat_sekil").set_value("TAKSITLI").run()
     at.selectbox(key="sat_musteri").set_value(m).run()
-    at.number_input(key="sat_pesinat").set_value(500).run()
+    at.text_input(key="sat_pesinat").input("500").run()
     at.number_input(key="sat_taksit_sayisi").set_value(5).run()
     at.button(key="satbtn_geri_2").click().run()            # geri: sepet adımı
-    assert at.number_input(key="sat_indirim").value == 100
+    assert at.text_input(key="sat_indirim").value == "100,00"
     at.switch_page("views/stok.py").run()                   # başka sayfaya git, dön
     at.switch_page("views/islem_gir.py").run()
     at.button(key="satbtn_ileri_1").click().run()
     _hatasiz(at)
     assert (at.radio(key="sat_sekil").value, at.selectbox(key="sat_musteri").value,
-            at.number_input(key="sat_pesinat").value, at.number_input(key="sat_taksit_sayisi").value) \
-        == ("TAKSITLI", m, 500, 5)
+            at.text_input(key="sat_pesinat").value, at.number_input(key="sat_taksit_sayisi").value) \
+        == ("TAKSITLI", m, "500,00", 5)
     at.button(key="satbtn_ileri_2").click().run()
     n = len(R.read(schema.ISLEMLER))
     _dugme(at, "Satışı kaydet").click().run()
@@ -101,7 +101,7 @@ def test_baglanti_koparsa_durum_sorgusu_ve_cift_kayit_yok(at, monkeypatch):
     monkeypatch.setattr(R, "uygula", kopan)
     at.switch_page("views/islem_gir.py").run()
     at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
-    at.number_input(key="gid_tutar_0").set_value(123).run()
+    at.text_input(key="gid_tutar_0").input("123").run()
     _dugme(at, "Gideri kaydet").click().run()
     assert any("Bağlantı koptu" in w.value for w in at.warning)
     giderler = [i for i in R.read(schema.ISLEMLER) if i["tip"] == "GIDER"]
@@ -112,7 +112,7 @@ def test_baglanti_koparsa_durum_sorgusu_ve_cift_kayit_yok(at, monkeypatch):
     assert any(kimlik in s.value for s in at.success)
     # Durum sorgusu yolu (ayrı senaryo)
     durum["ilk"] = True
-    at.number_input(key="gid_tutar_1").set_value(77).run()
+    at.text_input(key="gid_tutar_1").input("77").run()
     _dugme(at, "Gideri kaydet").click().run()
     _dugme(at, "İşlemin durumunu kontrol et").click().run()
     _hatasiz(at)
@@ -129,7 +129,7 @@ def test_devir_ekrani_taksitli_devir_kaydeder(at):
     m = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
     onceki = cari.bakiye(R, m)
     at.selectbox(key="dvr_cari_0").set_value(m).run()
-    at.number_input(key=f"dvr_tutar_{m}_0").set_value(3000).run()
+    at.text_input(key=f"dvr_tutar_{m}_0").input("3000").run()
     at.toggle(key=f"dvr_taksitli_{m}_0").set_value(True).run()
     at.number_input(key=f"dvr_ts_{m}_0").set_value(3).run()
     _hatasiz(at)
@@ -140,3 +140,38 @@ def test_devir_ekrani_taksitli_devir_kaydeder(at):
     assert iid.startswith("DVR-") and any(iid in s.value for s in at.success)
     assert cari.bakiye(R, m) == onceki + 3000
     assert len([t for t in R.read(schema.TAKSITLER) if t["islem_id"] == iid]) == 3
+
+
+def test_tutar_kutusu_binlik_ayiraci_gosterir_ve_hatayi_engeller(at):
+    R = at.session_state["repo"]
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
+    at.text_input(key="gid_tutar_0").input("10000").run()
+    assert at.text_input(key="gid_tutar_0").value == "10.000,00"
+    at.text_input(key="gid_tutar_0").input("1.5000").run()     # hatalı yazım
+    assert any("ayırac" in e.value or "biçim" in e.value for e in at.error)
+    assert _dugme(at, "Gideri kaydet").disabled                # kaydedilemez
+    at.text_input(key="gid_tutar_0").input("1.250,5").run()
+    assert at.text_input(key="gid_tutar_0").value == "1.250,50"
+    _dugme(at, "Gideri kaydet").click().run()
+    _hatasiz(at)
+    assert str(R.read(schema.ISLEMLER)[-1]["toplam"]) in ("1250.5", "1250.50")
+
+
+def test_form_icinde_hatali_tutar_kaydi_engeller(at):
+    """Sepet formunda hatalı fiyat 0 TL'lik satır eklemez; düzeltince eklenir."""
+    R = at.session_state["repo"]
+    at.switch_page("views/islem_gir.py").run()
+    vid = stok.varyant_listesi(R, sadece_aktif=True)[0].varyant_id
+    at.selectbox(key="sepet_satis_varyant").set_value(vid).run()
+    kutu = f"sepet_satis_fiyat_{vid}"
+    assert "," in at.text_input(key=kutu).value              # varsayılan fiyat biçimli
+    at.text_input(key=kutu).set_value("1.5000")
+    _dugme(at, "Sepete ekle").click().run()
+    assert any("Düzeltmeden kaydedilmez" in e.value for e in at.error)
+    assert at.session_state["sepet_satis"] == []
+    at.selectbox(key="sepet_satis_varyant").set_value(vid).run()
+    at.text_input(key=kutu).set_value("22.500")
+    _dugme(at, "Sepete ekle").click().run()
+    _hatasiz(at)
+    assert [s["birim_fiyat"] for s in at.session_state["sepet_satis"]] == ["22500.00"]

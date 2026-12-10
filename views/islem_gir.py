@@ -18,7 +18,7 @@ from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import (
     adet_girisi, bekleyen_bildirimi_goster, genis_dugme, kalici_temizle, kayit_dugmesi,
-    kayit_sonucu_goster, kullanici, metrik, repo, tutar_girisi,
+    kayit_sonucu_goster, kullanici, metrik, repo, tutar_degeri, tutar_girisi, tutar_hatasi_var,
 )
 
 bekleyen_bildirimi_goster()
@@ -89,7 +89,7 @@ def sepet(anahtar: str, fiyat_alani: str, *, stok_uyarisi: bool) -> list[dict]:
                 ekle = st.form_submit_button("➕ Sepete ekle", width="stretch")
             except TypeError:
                 ekle = st.form_submit_button("➕ Sepete ekle", use_container_width=True)
-            if ekle:
+            if ekle and not tutar_hatasi_var():
                 satirlar.append({"varyant_id": vid, "adet": adet, "birim_fiyat": str(fiyat)})
                 st.session_state.pop(f"{skey}_varyant", None)
                 st.rerun()
@@ -144,7 +144,7 @@ def satis_ekrani() -> None:
 
     satirlar = st.session_state.setdefault("sepet_satis", [])
     ara = ara_toplam(satirlar) if satirlar else Decimal(0)
-    indirim = Decimal(str(st.session_state.get("sat_indirim", 0) or 0))
+    indirim = tutar_degeri("sat_indirim", "İndirim")
     toplam = (ara - indirim) if ara is not None and indirim <= ara else None
 
     def git(n: int):
@@ -222,7 +222,7 @@ def satis_ekrani() -> None:
 
     # Ödeme bilgileri (2. ve 3. adımda ortak)
     g = st.session_state
-    pesinat = Decimal(str(g.get("sat_pesinat", 0) or 0)) if sekil != "PESIN" else Decimal(0)
+    pesinat = tutar_degeri("sat_pesinat", "Peşinat") if sekil != "PESIN" else Decimal(0)
     pesinat_hesabi = g.get("sat_pesinat_hesabi", "NAKIT") if pesinat > 0 else None
     kredili_musteri = g.get("sat_musteri") if sekil != "PESIN" else None
     taksit_sayisi = int(g.get("sat_taksit_sayisi", 3)) if sekil == "TAKSITLI" else 1
