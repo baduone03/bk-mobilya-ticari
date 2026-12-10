@@ -1,0 +1,131 @@
+"""Cari hesap dökümü: tüm işlemler, ürün satırları, ödemeler, taksitler, bakiye, dışa aktarma."""
+import io
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from openpyxl import load_workbook
+
+from services import alis, cari, devir, dokum, iptal, odeme, satis, tahsilat
+from services.ortak import IsKuraliHatasi
+from tests.yardimci import K, katalog, musteri, tedarikci
+from utils.tarih import TZ, bugun
+
+D = Decimal
+
+
+def _z(gun_once: int, saat=10):
+    g = bugun() - timedelta(days=gun_once)
+    return datetime(g.year, g.month, g.day, saat, 0, tzinfo=TZ)
+
+
+@pytest.fixture
+def cem(repo):
+    _, a, b = katalog(repo, stoklar=(10, 10))
+    m = musteri(repo, ad="Cem Demir", tel="05321112233", adres="Atakum")
+    # 1) peşin satış (cariye borç yazmaz ama dökümde görünmeli)
+    pesin = satis.pesin_satis(repo, K, cari_id=m, odeme_hesabi="BANKA",
+                              satirlar=[{"varyant_id": b, "adet": 2, "birim_fiyat": 650}],
+                              zaman=_z(40))
+    # 2) taksitli satış, peşinat nakit
+    taks = satis.taksitli_satis(repo, K, cari_id=m, taksit_sayisi=3,
+                                ilk_vade=bugun() + timedelta(days=5), pesinat=300,
+                                pesinat_hesabi="NAKIT", indirim=100,
+                                satirlar=[{"varyant_id": a, "adet": 1, "birim_fiyat": 1500}],
+                                zaman=_z(30))
+    # 3) POS ile tahsilat
+    ths = tahsilat.tahsilat(repo, K, cari_id=m, tutar=500, odeme_hesabi="POS", zaman=_z(20))
+    # 4) iptal edilen peşin satış
+    ipt = satis.pesin_satis(repo, K, cari_id=m, odeme_hesabi="NAKIT",
+                            satirlar=[{"varyant_id": b, "adet": 1, "birim_fiyat": 650}],
+                            zaman=_z(10))
+    iptal.iptal_et(repo, K, ipt, "Yanlış müşteri")
+    return {"m": m, "pesin": pesin, "taks": taks, "ths": ths.islem_id, "ipt": ipt, "a": a, "b": b}
+
+
+def test_tum_islemler_urunler_ve_odemeler(repo, cem):
+    d = dokum.cari_dokumu(repo, cem["m"])
+    assert [i.islem_id for i in d.islemler] == [cem["pesin"], cem["taks"], cem["ths"], cem["ipt"]]
+    p, t, h, x = d.islemler
+    # Peşin satış: cari bakiyesine etkisi yok ama ürün ve banka ödemesi görünür
+    assert p.odeme_sekli == "Peşin — Banka" and p.odemeler == {"BANKA": D("1300")}
+    assert [(u.urun, u.adet, u.birim_fiyat, u.tutar) for u in p.urunler] == [
+        ("Koltuk Takımı – Krem – 3+2", 2, D("650"), D("1300"))]
+    assert (p.borc, p.alacak, p.bakiye) == (0, 0, 0)
+    # Taksitli: indirim, peşinat, plan
+    assert t.odeme_sekli == "Taksitli (3 taksit)"
+    assert (t.ara_toplam, t.indirim, t.toplam) == (D("1500"), D("100"), D("1400"))
+    assert t.odemeler == {"NAKIT": D("300")} and len(t.taksitler) == 3
+    assert (t.borc, t.alacak, t.bakiye) == (D("1400"), D("300"), D("1100"))
+    # Tahsilat: hangi taksitlere gittiği
+    assert h.odemeler == {"POS": D("500")} and h.dagitim and "1/3. taksit" in h.dagitim[0]
+    assert h.bakiye == D("600")
+    # İptal edilen satış: işaretli, toplamlara girmez
+    assert x.iptal and x.iptal_ref.startswith("IPT-")
+    assert d.alisveris_toplami == D("2700")
+    assert d.odeme_toplamlari == {"BANKA": D("1300"), "NAKIT": D("300"), "POS": D("500")}
+    assert d.son_bakiye == cari.bakiye(repo, cem["m"]) == D("600")
+    assert sum(t.kalan for t in d.acik_taksitler) == D("600")
+
+
+def test_tarih_araligi_devir_ve_iptal_gizleme(repo, cem):
+    d = dokum.cari_dokumu(repo, cem["m"], bugun() - timedelta(days=25), bugun(),
+                          iptalleri_goster=False)
+    assert [i.islem_id for i in d.islemler] == [cem["ths"]]
+    assert d.devir == D("1100") and d.son_bakiye == D("600")
+    assert d.alisveris_toplami == 0   # dönem içinde (iptal hariç) satış yok
+
+
+def test_tedarikci_dokumu(repo):
+    _, a, _ = katalog(repo)
+    t = tedarikci(repo)
+    alis.alis(repo, K, cari_id=t, pesin=False,
+              satirlar=[{"varyant_id": a, "adet": 3, "birim_fiyat": 900}])
+    odeme.odeme(repo, K, cari_id=t, tutar=1000, odeme_hesabi="BANKA")
+    devir.devir(repo, K, cari_id=t, tutar=200, bize_borclu=False)
+    d = dokum.cari_dokumu(repo, t)
+    sekil = {i.tip: i.odeme_sekli for i in d.islemler}
+    assert sekil == {"ALIS": "Veresiye (cariye borç)", "ODEME": "Banka", "DEVIR": "Devir"}
+    assert d.alisveris_toplami == D("2700")
+    assert d.son_bakiye == D("-1900") and "Tedarikçiye borcumuz: 1.900,00" in d.bakiye_metni
+
+
+def test_html_kacislar_ve_iletisim_istege_bagli(repo, cem):
+    cari.cari_guncelle(repo, K, cem["m"], ad="Cem <script>alert(1)</script>",
+                       telefon="05321112233", adres="Atakum", notlar="")
+    d = dokum.cari_dokumu(repo, cem["m"])
+    h = dokum.dokum_html(d)
+    assert "<script>alert" not in h and "&lt;script&gt;" in h
+    assert "0532" not in h and "Atakum" not in h          # varsayılan: iletişim yok
+    assert "fatura yerine geçmez" in h and "İPTAL EDİLDİ" in h
+    assert "Koltuk Takımı – Gri – 3+3+1" in h
+    h2 = dokum.dokum_html(d, iletisim=True)
+    assert "05321112233" in h2 and "Atakum" in h2
+
+
+def test_excel_metin_formul_olmaz_tutarlar_sayi(repo, cem):
+    cari.cari_guncelle(repo, K, cem["m"], ad="=HYPERLINK(\"x\")", telefon="", adres="", notlar="")
+    d = dokum.cari_dokumu(repo, cem["m"])
+    wb = load_workbook(io.BytesIO(dokum.dokum_excel(d)))
+    ws = wb.active
+    assert ws["B1"].value == '=HYPERLINK("x")' and ws["B1"].data_type == "s"
+    satirlar = list(ws.iter_rows(min_row=7, values_only=True))
+    assert len(satirlar) == 4                             # her ürün satırı + tahsilat
+    assert satirlar[0][5] == 2 and satirlar[0][7] == 1300.0   # adet, satır tutarı sayı
+    assert dokum.dosya_adi(d, "xlsx").endswith(".xlsx") and "=" not in dokum.dosya_adi(d, "xlsx")
+
+
+def test_dosya_adi_ascii(repo):
+    m = musteri(repo, ad="Şükrü Öğüt & Çağ")
+    assert dokum.dosya_adi(dokum.cari_dokumu(repo, m), "html") == \
+        f"hesap-dokumu-Sukru-Ogut-Cag-{bugun().isoformat()}.html"
+
+
+def test_hatalar(repo):
+    with pytest.raises(IsKuraliHatasi, match="bulunamadı"):
+        dokum.cari_dokumu(repo, "CAR-YOK")
+    m = musteri(repo)
+    with pytest.raises(IsKuraliHatasi, match="Başlangıç"):
+        dokum.cari_dokumu(repo, m, date(2026, 12, 2), date(2026, 12, 1))
+    bos = dokum.cari_dokumu(repo, m)
+    assert bos.islemler == [] and bos.son_bakiye == 0 and "Hesap kapalı" in bos.bakiye_metni
