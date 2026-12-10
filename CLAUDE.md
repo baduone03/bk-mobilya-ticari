@@ -183,7 +183,7 @@ WHATSAPP HATIRLATMA: `https://wa.me/90XXXXXXXXXX?text=...` linki üretilir (mesa
 8. **Raporlar**: aylık satış, brüt kâr (satış − birim_maliyet×adet), giderler, net; en çok satan varyantlar; taksit tahsilat oranı; Excel olarak indir (tüm sekmeler tek dosya, openpyxl). Kullanıcı metinleri metin hücresi olarak yazılır, asla formül olmaz; tutar/adet kolonları sayı kalır.
 9. **Ayarlar**: gider kategorileri, eksi stok izni, WhatsApp mesaj şablonu, işlem geçmişi (log) görüntüleme, işlem iptali.
 
-Arayüz kuralları: geniş düzen (`layout="wide"`), telefonda (390 px) da kullanılabilir olmalı; taksit/teslimat kartlarında müşteri, vade/tarih, kalan/durum önde, işlem no ve notlar açılır bölümde; tarihler gg.aa.yyyy; tutarlar "1.234,56 ₺"; her kayıttan sonra `st.toast` ile onay; hatalar Türkçe ve anlaşılır.
+Arayüz kuralları: geniş düzen (`layout="wide"`), telefonda (390 px) da kullanılabilir olmalı; taksit/teslimat kartlarında müşteri, vade/tarih, kalan/durum önde, işlem no ve notlar açılır bölümde; tarihler gg.aa.yyyy; tutarlar "1.234,56 ₺"; tutar girişleri `views/ortak.tutar_girisi` ile yapılır: metin kutusudur (number_input binlik ayıracı gösteremez), kutudan çıkınca "10.000,00" biçimine girer, Türkçe yazımı `utils/para.tutar_coz` okur, belirsiz/hatalı yazımda kutunun altında uyarı çıkar ve o çalıştırmada hiçbir kayıt yapılmaz (form içinde de); telefonda rakam klavyesi açılır (`inputmode="decimal"`); adet/taksit sayısı gibi küçük tam sayılar +/− düğmeli sayı kutusu kalır; her kayıttan sonra `st.toast` ile onay; hatalar Türkçe ve anlaşılır.
 
 ## 7. Güvenlik ve gizlilik (ZORUNLU)
 

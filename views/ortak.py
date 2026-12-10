@@ -14,7 +14,7 @@ import streamlit as st
 from core.ids import ONEKLER, yeni_id
 from core.repo import BelirsizKayitHatasi, Repo, RepoHatasi
 from services.ortak import IsKuraliHatasi, islem_durumu
-from utils.para import yuvarla
+from utils.para import tl_metin, tutar_coz, yuvarla
 
 _log = logging.getLogger("bk_mobilya")
 _TEKRAR_SURESI = 10  # sn: aynı içerik bu süre içinde tekrar gönderilirse yok sayılır
@@ -50,6 +50,8 @@ def kaydet(anahtar: str, islem: Callable[[], Any], *, basari: str | Callable[[An
     """
     kilit = f"_kilit_{anahtar}"
     son = f"_son_{anahtar}"
+    if tutar_hatasi_var():
+        return None
     if st.session_state.get(kilit):
         st.warning("Kayıt sürüyor, lütfen bekleyin.")
         return None
@@ -94,21 +96,69 @@ def metrik(kap, etiket: str, deger, alt: str | None = None) -> None:
 
 def tutar_girisi(etiket: str, *, key: str, deger=0, yardim: str | None = None,
                  kalici: bool = False) -> Decimal:
-    """TL tutarı girişi (st.number_input); Decimal olarak 2 haneye yuvarlanmış döner.
+    """TL tutarı girişi; Decimal olarak 2 haneye yuvarlanmış döner.
 
-    kalici=True: değer oturumda tutulur (adımlar arası gidip gelince korunur);
-    `deger` yalnızca ilk açılışta kullanılır.
+    Metin kutusudur: "10000" yazılıp kutudan çıkılınca "10.000,00" olarak gösterilir
+    (st.number_input binlik ayıracı gösteremiyor). Türkçe yazım kabul edilir
+    (utils.para.tutar_coz); hatalı yazımda kutunun altında uyarı çıkar ve 0 döner,
+    böylece kayıt düğmeleri (hazir=tutar > 0) kaydı engeller.
+    Biçimlendirme widget çizilmeden ÖNCE yapılır; bu yüzden form içinde de çalışır.
+    `deger` yalnızca ilk açılışta kullanılır (kalici parametresi geriye uyumluluk için).
     """
-    if kalici:
-        st.session_state.setdefault(key, float(yuvarla(deger)))
-        v = st.number_input(f"{etiket} (₺)", min_value=0.0, step=1.0, format="%.2f",
-                            key=key, help=yardim)
+    mevcut = st.session_state.get(key)
+    if mevcut is None or not isinstance(mevcut, str):
+        # ilk açılış ya da eski sürümden oturumda kalmış sayı
+        baslangic = yuvarla(deger if mevcut is None else mevcut)
+        st.session_state[key] = tl_metin(baslangic) if baslangic else ""
     else:
-        v = st.number_input(
-            f"{etiket} (₺)", min_value=0.0, value=float(yuvarla(deger)), step=1.0,
-            format="%.2f", key=key, help=yardim,
-        )
-    return yuvarla(v)
+        try:
+            d = tutar_coz(mevcut)
+        except ValueError:
+            pass
+        else:
+            bicimli = tl_metin(d) if d else ""
+            if bicimli != mevcut:
+                st.session_state[key] = bicimli
+    yazi = st.text_input(f"{etiket} (₺)", key=key, help=yardim, placeholder="0,00")
+    try:
+        return tutar_coz(yazi)
+    except ValueError as e:
+        st.error(f"{etiket}: {e}")
+        hatali_tutarlar().add(etiket)
+        return yuvarla(0)
+
+
+_HATALI_TUTAR = "_hatali_tutarlar"
+
+
+def hatali_tutarlar() -> set[str]:
+    """Bu çalıştırmada hatalı yazılmış tutar kutularının etiketleri (stil_yukle sıfırlar).
+
+    Hatalı kutu 0 döndüğü için kayıt yolları (kaydet, kayit_dugmesi, sepete ekle)
+    bu küme boş değilse kaydetmez; form içinde 0 tutarla sessiz kayıt olmasın.
+    """
+    return st.session_state.setdefault(_HATALI_TUTAR, set())
+
+
+def tutar_hatasi_var() -> bool:
+    if hatali_tutarlar():
+        st.error("Hatalı yazılmış tutar var (" + ", ".join(sorted(hatali_tutarlar()))
+                 + "). Düzeltmeden kaydedilmez.")
+        return True
+    return False
+
+
+def tutar_degeri(key: str, etiket: str) -> Decimal:
+    """Kutu bu adımda çizilmese de tutarı session_state'ten okur (boşsa 0).
+
+    Hatalı yazımda 0 döner ve kutu hatalı sayılır: kayıt düğmesi pasif kalır.
+    """
+    v = st.session_state.get(key)
+    try:
+        return tutar_coz(v) if isinstance(v, str) else yuvarla(v or 0)
+    except ValueError:
+        hatali_tutarlar().add(etiket)
+        return yuvarla(0)
 
 
 def adet_girisi(etiket: str, *, key: str, deger: int = 0, en_az: int = 0,
@@ -143,8 +193,30 @@ _STIL = """
 """
 
 
+# Telefonda tutar kutularında rakam klavyesi açılsın (kutu metin kutusu olduğu için).
+# Etiketi "(₺)" ile biten girişlere inputmode="decimal" verilir; yeniden çizimlerde
+# MutationObserver ile korunur. Yalnızca bir kez kurulur.
+_RAKAM_KLAVYESI = """
+<script>
+(function () {
+  if (window.__bkRakamKlavyesi) return;
+  window.__bkRakamKlavyesi = true;
+  function uygula() {
+    document.querySelectorAll('input[aria-label$="(₺)"]').forEach(function (el) {
+      if (el.getAttribute("inputmode") !== "decimal") el.setAttribute("inputmode", "decimal");
+    });
+  }
+  uygula();
+  new MutationObserver(uygula).observe(document.body, {childList: true, subtree: true});
+})();
+</script>
+"""
+
+
 def stil_yukle() -> None:
+    st.session_state[_HATALI_TUTAR] = set()     # her çalıştırmanın başında
     st.markdown(_STIL, unsafe_allow_html=True)
+    st.html(_RAKAM_KLAVYESI, unsafe_allow_javascript=True)
 
 
 # ---------------------------------------------------------------------------
@@ -258,16 +330,19 @@ def kayit_dugmesi(anahtar: str, etiket: str, islem: Callable[[str | None], Any],
                                               "çift kayıt oluşmaz).")
                 st.rerun()
 
+    if hatali_tutarlar():
+        tutar_hatasi_var()                  # düğme pasif; nedenini göster
+        st.session_state.pop(gonder, None)  # (formda) hatalı tutarla gönderim başlamaz
     calisiyor = bool(st.session_state.get(gonder))
     dugme = st.form_submit_button if form else st.button
     ek = {} if form else {"key": _k(anahtar, "dugme")}
     try:
         dugme("Kaydediliyor…" if calisiyor else etiket, type="primary",
-              disabled=calisiyor or not hazir, width="stretch",
+              disabled=calisiyor or not hazir or bool(hatali_tutarlar()), width="stretch",
               on_click=lambda: st.session_state.__setitem__(gonder, True), **ek)
     except TypeError:  # eski sürüm: width yok
         dugme("Kaydediliyor…" if calisiyor else etiket, type="primary",
-              disabled=calisiyor or not hazir, use_container_width=True,
+              disabled=calisiyor or not hazir or bool(hatali_tutarlar()), use_container_width=True,
               on_click=lambda: st.session_state.__setitem__(gonder, True), **ek)
     if not calisiyor:
         return
