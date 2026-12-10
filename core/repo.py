@@ -134,6 +134,10 @@ class Repo(ABC):
         with _ISLEM_KILIDI:
             yield self
 
+    def sekmeleri_hazirla(self, sekmeler: list[str]) -> dict[str, str]:
+        """Sekmeleri hazırlar (bkz. sekme_hazirla); alt sınıflar toplu kontrol yapabilir."""
+        return {s: self.sekme_hazirla(s) for s in sekmeler}
+
     def find(self, sekme: str, kayit_id: str) -> dict | None:
         kolon = _id_kolonu(sekme)
         for kayit in self.read(sekme):
@@ -251,11 +255,14 @@ def _onbellekli_oku_fn():
     if _onbellekli_okuma is None:
         import streamlit as st
 
-        @st.cache_data(ttl=60, show_spinner=False, max_entries=200)
-        def _oku(spreadsheet_id: str, sekme: str, surum: int, _repo: "SheetsRepo") -> list[dict]:
+        # Tüm sekmeler TEK istekte okunur (values.batchGet). Önbellek 5 dk tutulur:
+        # uygulamanın kendi yazımları `surum`u artırdığı için önbellek her kayıttan sonra
+        # zaten yenilenir; süre yalnızca tabloya elle yapılan değişiklikleri etkiler.
+        @st.cache_data(ttl=300, show_spinner=False, max_entries=20)
+        def _oku(spreadsheet_id: str, surum: int, _repo: "SheetsRepo") -> dict[str, Any]:
             # surum her yazımda artar: yazımdan önce başlayıp sonra biten bir okuma
             # eski veriyi yeni sürümün anahtarına kaydedemez.
-            return _repo._oku_ham(sekme)
+            return _repo._toplu_oku()
 
         _onbellekli_okuma = _oku
     return _onbellekli_okuma
@@ -339,6 +346,44 @@ class SheetsRepo(Repo):
         degerler = self._dene(
             lambda: ws.get_values(value_render_option="UNFORMATTED_VALUE")
         )
+        return self._ayristir(sekme, degerler)
+
+    def _toplu_oku(self) -> dict[str, Any]:
+        """Şemadaki bütün sekmeleri tek API isteğiyle okur: {sekme: kayıtlar}.
+
+        Tabloda olmayan bir sekme için değer RepoHatasi olur; o sekme okunmak
+        istendiğinde fırlatılır (diğer sekmeler etkilenmez)."""
+        harita = self._sayfa_haritasi()
+        sonuc: dict[str, Any] = {}
+        mevcut = [s for s in schema.SEKMELER if s in harita]
+        for s in schema.SEKMELER:
+            if s not in harita:
+                sonuc[s] = RepoHatasi(
+                    f"'{s}' sekmesi bulunamadı. Önce scripts/init_sheets.py çalıştırın.")
+        if mevcut:
+            yanit = self._dene(lambda: self._ss.values_batch_get(
+                [f"'{s}'" for s in mevcut],
+                params={"valueRenderOption": "UNFORMATTED_VALUE"}))
+            araliklar = yanit.get("valueRanges", [])
+            if len(araliklar) != len(mevcut):
+                raise RepoHatasi("Google Sheets beklenmeyen yanıt verdi; sayfayı yenileyin.")
+            for s, ar in zip(mevcut, araliklar):
+                try:
+                    sonuc[s] = self._ayristir(s, ar.get("values", []))
+                except RepoHatasi as e:
+                    sonuc[s] = e
+        return sonuc
+
+    @staticmethod
+    def _sekmeden(hepsi: dict[str, Any], sekme: str) -> list[dict]:
+        schema.kolonlar(sekme)
+        deger = hepsi.get(sekme)
+        if isinstance(deger, RepoHatasi):
+            raise deger
+        return copy.deepcopy(deger)
+
+    @staticmethod
+    def _ayristir(sekme: str, degerler: list[list]) -> list[dict]:
         kolonlar = schema.kolonlar(sekme)
         if not degerler:
             raise RepoHatasi(f"'{sekme}' sekmesinde başlık satırı yok.")
@@ -358,12 +403,12 @@ class SheetsRepo(Repo):
 
     def read(self, sekme: str) -> list[dict]:
         anlik = getattr(self._yerel, "anlik", None)
-        if anlik is not None:  # kilit içinde: taze okuma
-            if sekme not in anlik:
-                anlik[sekme] = self._oku_ham(sekme)
-            return copy.deepcopy(anlik[sekme])
+        if anlik is not None:  # kilit içinde: taze okuma (tüm sekmeler tek istekte)
+            if not anlik:
+                anlik.update(self._toplu_oku())
+            return self._sekmeden(anlik, sekme)
         if self._onbellek:
-            return copy.deepcopy(_onbellekli_oku_fn()(self._ss.id, sekme, self._surum, self))
+            return self._sekmeden(_onbellekli_oku_fn()(self._ss.id, self._surum, self), sekme)
         return self._oku_ham(sekme)
 
     def taze_oku(self, sekme: str) -> list[dict]:
@@ -503,6 +548,25 @@ class SheetsRepo(Repo):
         finally:
             self._onbellegi_temizle()
 
+    def sekmeleri_hazirla(self, sekmeler: list[str]) -> dict[str, str]:
+        """Hızlı yol: sekme listesi + tüm başlık satırları 2 istekte kontrol edilir.
+        Yalnızca eksik/hatalı sekmeler için tek tek (yavaş) hazırlama yapılır."""
+        harita = self._sayfa_haritasi(yenile=True)
+        mevcut = [s for s in sekmeler if s in harita]
+        basliklar: dict[str, list[str]] = {}
+        if mevcut:
+            yanit = self._dene(lambda: self._ss.values_batch_get([f"'{s}'!1:1" for s in mevcut]))
+            for s, ar in zip(mevcut, yanit.get("valueRanges", [])):
+                satir = (ar.get("values") or [[]])[0]
+                basliklar[s] = [str(h).strip() for h in satir]
+        rapor = {}
+        for s in sekmeler:
+            if basliklar.get(s, [])[: len(schema.kolonlar(s))] == schema.kolonlar(s):
+                rapor[s] = "mevcut"
+            else:
+                rapor[s] = self.sekme_hazirla(s)
+        return rapor
+
     def sekme_hazirla(self, sekme: str) -> str:
         kolonlar = schema.kolonlar(sekme)
         ws = self._sayfa_haritasi(yenile=True).get(sekme)
@@ -537,7 +601,7 @@ def semayi_hazirla(repo: Repo, sekmeler: Iterable[str] | None = None) -> dict[st
     Mevcut veriye dokunmaz; tekrar tekrar çalıştırılabilir.
     """
     hedef = list(sekmeler or schema.SEKMELER)
-    rapor = {s: repo.sekme_hazirla(s) for s in hedef}
+    rapor = repo.sekmeleri_hazirla(hedef)
     if schema.AYARLAR in hedef:
         mevcut = {str(a["anahtar"]) for a in repo.read(schema.AYARLAR)}
         eksik = [{"anahtar": k, "deger": v}

@@ -213,7 +213,7 @@ Arayüz kuralları: geniş düzen (`layout="wide"`), telefonda (390 px) da kulla
   [gcp]
   service_account_json = '''{ ... }'''
   ```
-- Okuma: sekme başına `get_all_records()`; sonuç `st.cache_data(ttl=60)` ile önbelleğe alınır; önbellek anahtarında yazım sayacı vardır, her yazmadan sonra önbellek temizlenir.
+- Okuma: uygulamada tüm sekmeler TEK istekte (`values_batch_get`) okunur ve `st.cache_data(ttl=300)` ile önbelleğe alınır; önbellek anahtarında yazım sayacı vardır, her yazmadan sonra önbellek temizlenir (süre yalnızca tabloya elle yapılan değişiklikleri etkiler). Kilit içindeki taze okuma da tek toplu istektir. Açılıştaki şema kontrolü hazır tabloda 2 istektir (sekme listesi + tüm başlık satırları); yalnızca eksik/hatalı sekme tek tek hazırlanır. Sekme başına okuma (`_oku_ham`) yalnızca önbelleksiz kullanımda (betikler, testler) kalır.
 - İşlem yazımı: `uygula` → tek `batchUpdate` (appendCells + updateCells, metin `stringValue`, sayı `numberValue`; formül yorumlanmaz).
 - Kota hatası (429) alınırsa üstel bekleme ile en fazla 3 deneme.
 - `MemoryRepo`: aynı arayüz, sözlük tabanlı; testlerde ve `APP_MODE=demo` ile yerel denemede kullanılır.
