@@ -1,3 +1,9 @@
+"""İşlem Gir: satış (3 adım), tahsilat, gider, alış, ödeme, müşteriye iade.
+
+Telefonda hızlı kullanım için sekmeler yerine işlem seçici kullanılır; yalnızca seçilen
+işlemin ekranı çizilir. Satış "Ürün ve sepet → Ödeme → Özet ve kaydet" adımlarındadır;
+`sat_` önekli değerler adımlar ve sayfalar arasında korunur (views.ortak.kalici_durumu_koru).
+"""
 from datetime import timedelta
 from decimal import Decimal
 
@@ -7,12 +13,12 @@ import streamlit as st
 from core import schema
 from services import alis, ayarlar, cari, gider, iade, kasa, satis, stok, tahsilat, taksit
 from services import odeme as odeme_srv
-from services.ortak import IsKuraliHatasi, satirlari_coz
+from services.ortak import IsKuraliHatasi, aktif_mi, islem_durumu, satirlari_coz
 from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import (
-    metrik,
-    adet_girisi, bekleyen_bildirimi_goster, kaydet, kullanici, repo, tutar_girisi,
+    adet_girisi, bekleyen_bildirimi_goster, genis_dugme, kalici_temizle, kayit_dugmesi,
+    kayit_sonucu_goster, kullanici, metrik, repo, tutar_girisi,
 )
 
 bekleyen_bildirimi_goster()
@@ -23,12 +29,36 @@ ODEME_SEKLI = {"PESIN": "Peşin", "TAKSITLI": "Taksitli", "ACIK": "Açık hesap 
 AYAR = ayarlar.oku(R)
 EKSI_STOK_IZNI = AYAR.eksi_stok_izni
 
+ISLEMLER = ["🛒 Satış", "💵 Tahsilat", "🧾 Gider", "📥 Alış", "📤 Ödeme", "↩️ İade"]
+
 st.title("➕ İşlem Gir")
+st.session_state.setdefault("islem_secim", ISLEMLER[0])
+secim = st.segmented_control("İşlem", ISLEMLER, key="islem_secim", label_visibility="collapsed")
+if secim is None:  # seçili olana tekrar basınca boşalmasın
+    secim = st.session_state.get("_son_islem", ISLEMLER[0])
+st.session_state["_son_islem"] = secim
 
 aktif_varyantlar = stok.varyant_listesi(R, sadece_aktif=True)
 cariler = cari.cari_listesi(R)
 musteriler = [c for c in cariler if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id)]
 tedarikciler = [c for c in cariler if c.tip == "TEDARIKCI"]
+
+
+def surum(ad: str) -> int:
+    """Form girişlerinin anahtar eki: kayıttan sonra artırılarak girişler boşaltılır."""
+    return st.session_state.get(f"_surum_{ad}", 0)
+
+
+def surum_artir(ad: str) -> None:
+    st.session_state[f"_surum_{ad}"] = surum(ad) + 1
+
+
+def alt_cubuk(ad: str):
+    """Telefonda ekranın altına yapışan toplam/kaydet çubuğu (CSS: app.py)."""
+    try:
+        return st.container(key=f"alt_cubuk_{ad}")
+    except TypeError:
+        return st.container()
 
 
 # ---------------------------------------------------------------------------
@@ -49,14 +79,20 @@ def sepet(anahtar: str, fiyat_alani: str, *, stok_uyarisi: bool) -> list[dict]:
     if vid:
         v = vmap[vid]
         with st.form(f"{skey}_ekle_{vid}", clear_on_submit=True, border=False):
-            c1, c2, c3 = st.columns([1, 2, 1], vertical_alignment="bottom")
+            c1, c2 = st.columns(2)
             with c1:
                 adet = adet_girisi("Adet", key=f"{skey}_adet_{vid}", deger=1, en_az=1)
             with c2:
                 fiyat = tutar_girisi("Birim fiyat", key=f"{skey}_fiyat_{vid}",
                                      deger=getattr(v, fiyat_alani))
-            if c3.form_submit_button("Sepete ekle"):
+            try:
+                ekle = st.form_submit_button("➕ Sepete ekle", width="stretch")
+            except TypeError:
+                ekle = st.form_submit_button("➕ Sepete ekle", use_container_width=True)
+            if ekle:
                 satirlar.append({"varyant_id": vid, "adet": adet, "birim_fiyat": str(fiyat)})
+                st.session_state.pop(f"{skey}_varyant", None)
+                st.rerun()
 
     if not satirlar:
         st.caption("Sepet boş.")
@@ -68,22 +104,17 @@ def sepet(anahtar: str, fiyat_alani: str, *, stok_uyarisi: bool) -> list[dict]:
     for i, s in enumerate(satirlar):
         v = vmap.get(s["varyant_id"])
         ad = v.etiket if v else "(pasif/bulunamadı)"
-        c1, c2, c3 = st.columns([6, 3, 1], vertical_alignment="center")
-        c1.write(ad)
-        c2.write(f"{s['adet']} × {tl(s['birim_fiyat'])} = **{tl(Decimal(s['birim_fiyat']) * int(s['adet']))}**")
-        if c3.button("🗑", key=f"{skey}_sil_{i}", help="Satırı çıkar"):
-            satirlar.pop(i)
-            st.rerun()
+        with st.container(border=True):
+            c1, c2 = st.columns([5, 1], vertical_alignment="center")
+            c1.markdown(f"**{ad}**  \n{s['adet']} × {tl(s['birim_fiyat'])} = "
+                        f"**{tl(Decimal(s['birim_fiyat']) * int(s['adet']))}**")
+            if c2.button("🗑", key=f"{skey}_sil_{i}", help="Satırı çıkar"):
+                satirlar.pop(i)
+                st.rerun()
         if stok_uyarisi and v and istenen[s["varyant_id"]] > v.stok and not EKSI_STOK_IZNI:
             ad_kisa = " ".join(p for p in (v.urun_ad, v.renk, v.ebat) if p)
             st.warning(f"Yetersiz stok: {ad_kisa} için stokta {v.stok} adet var.")
     return satirlar
-
-
-def sepeti_bosalt(anahtar: str, *ek_anahtarlar: str) -> None:
-    st.session_state[f"sepet_{anahtar}"] = []
-    for k in ek_anahtarlar:
-        st.session_state.pop(k, None)
 
 
 def ara_toplam(satirlar: list[dict]):
@@ -93,264 +124,290 @@ def ara_toplam(satirlar: list[dict]):
         return None
 
 
-tab_satis, tab_alis, tab_tahsilat, tab_odeme, tab_gider, tab_iade = st.tabs(
-    ["🛒 Satış", "📥 Alış", "💵 Tahsilat", "📤 Ödeme", "🧾 Gider", "↩️ Müşteriye iade"]
-)
-
 # ---------------------------------------------------------------------------
-# SATIŞ (peşin)
+# SATIŞ — 3 adım
 # ---------------------------------------------------------------------------
-with tab_satis:
-    satirlar = sepet("satis", "satis_fiyat", stok_uyarisi=True)
-    if satirlar:
-        ara = ara_toplam(satirlar)
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            indirim = tutar_girisi("İndirim", key="satis_indirim")
-        c2.metric("Ara toplam", tl(ara))
-        toplam = ara - indirim if indirim <= ara else None
-        c3.metric("Toplam", tl(toplam) if toplam is not None else "—")
-        if toplam is None:
-            st.error("İndirim ara toplamdan büyük olamaz.")
+ADIMLAR = {1: "Ürün ve sepet", 2: "Ödeme", 3: "Özet ve kaydet"}
 
+
+def satis_temizle() -> None:
+    st.session_state["sepet_satis"] = []
+    kalici_temizle("sat_")
+
+
+def satis_ekrani() -> None:
+    kayit_sonucu_goster("satis")
+    adim = st.session_state.setdefault("sat_adim", 1)
+    st.caption("  ›  ".join(f"**{n}. {a}**" if n == adim else f"{n}. {a}"
+                            for n, a in ADIMLAR.items()))
+    mmap = {c.cari_id: c for c in musteriler}
+
+    satirlar = st.session_state.setdefault("sepet_satis", [])
+    ara = ara_toplam(satirlar) if satirlar else Decimal(0)
+    indirim = Decimal(str(st.session_state.get("sat_indirim", 0) or 0))
+    toplam = (ara - indirim) if ara is not None and indirim <= ara else None
+
+    def git(n: int):
+        st.session_state["sat_adim"] = n
+
+    # --- 1. Ürün ve sepet ------------------------------------------------------
+    if adim == 1:
+        satirlar = sepet("satis", "satis_fiyat", stok_uyarisi=True)
+        if satirlar:
+            indirim = tutar_girisi("İndirim", key="sat_indirim", kalici=True)
+            ara = ara_toplam(satirlar)
+            toplam = ara - indirim if indirim <= ara else None
+            if toplam is None:
+                st.error("İndirim ara toplamdan büyük olamaz.")
+        with alt_cubuk("satis"):
+            st.markdown(f"**Toplam: {tl(toplam) if toplam is not None else '—'}**"
+                        + (f" · {len(satirlar)} kalem" if satirlar else ""))
+            genis_dugme("Devam: Ödeme →", key="satbtn_ileri_1", type="primary",
+                        disabled=not satirlar or toplam is None, on_click=git, args=(2,))
+        return
+
+    if not satirlar or toplam is None:
+        git(1)
+        st.rerun()
+
+    # --- 2. Ödeme -----------------------------------------------------------
+    sekil = st.session_state.setdefault("sat_sekil", "PESIN")
+    if adim == 2:
         sekil = st.radio("Ödeme şekli", list(ODEME_SEKLI), format_func=ODEME_SEKLI.get,
-                         horizontal=True, key="satis_sekli")
-        mmap = {c.cari_id: c for c in musteriler}
-        pesinat, pesinat_hesabi, taksit_sayisi, ilk_vade = Decimal("0"), None, 1, None
-        kredili_musteri = None
-
-        if sekil != "PESIN":
-            kredili_musteri = st.selectbox("Müşteri *", list(mmap), index=None, key="satis_musteri",
-                                           placeholder="Müşteri seçin (zorunlu)…",
-                                           format_func=lambda i: mmap[i].etiket)
+                         horizontal=True, key="sat_sekil")
+        if sekil == "PESIN":
+            st.session_state.setdefault("sat_pesin_musteri", "")
+            st.selectbox("Müşteri (isteğe bağlı)", [""] + list(mmap), key="sat_pesin_musteri",
+                         format_func=lambda i: mmap[i].etiket if i else
+                         f"— {schema.PERAKENDE_CARI_AD} —")
+            st.session_state.setdefault("sat_hesap", "NAKIT")
+            st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
+                     horizontal=True, key="sat_hesap")
+        else:
+            st.session_state.setdefault("sat_musteri", None)
+            st.selectbox("Müşteri *", list(mmap), index=None, key="sat_musteri",
+                         placeholder="Müşteri seçin (zorunlu)…",
+                         format_func=lambda i: mmap[i].etiket if i in mmap else str(i))
             if not mmap:
                 st.info("Önce Cariler ekranından müşteri ekleyin.")
-            k1, k2, k3 = st.columns(3)
-            with k1:
-                pesinat = tutar_girisi("Peşinat", key="satis_pesinat")
+            pesinat = tutar_girisi("Peşinat", key="sat_pesinat", kalici=True)
             if pesinat > 0:
-                pesinat_hesabi = k1.radio("Peşinat hesabı *", list(HESAP_AD),
-                                          format_func=HESAP_AD.get, horizontal=True,
-                                          key="satis_pesinat_hesabi")
+                st.session_state.setdefault("sat_pesinat_hesabi", "NAKIT")
+                st.radio("Peşinat hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
+                         horizontal=True, key="sat_pesinat_hesabi")
             if sekil == "TAKSITLI":
-                with k2:
-                    taksit_sayisi = adet_girisi("Taksit sayısı *", key="satis_taksit_sayisi",
-                                                deger=3, en_az=1)
-                ilk_vade = k3.date_input("İlk vade *", value=taksit.ay_ekle(bugun(), 1),
-                                         format="DD.MM.YYYY", key="satis_ilk_vade")
+                c1, c2 = st.columns(2)
+                with c1:
+                    adet_girisi("Taksit sayısı *", key="sat_taksit_sayisi", deger=3, en_az=1,
+                                kalici=True)
+                st.session_state.setdefault("sat_ilk_vade", taksit.ay_ekle(bugun(), 1))
+                c2.date_input("İlk vade *", format="DD.MM.YYYY", key="sat_ilk_vade")
             else:
-                ilk_vade = k2.date_input("Vade *", value=bugun() + timedelta(days=30),
-                                         format="DD.MM.YYYY", key="satis_vade")
+                st.session_state.setdefault("sat_vade", bugun() + timedelta(days=30))
+                st.date_input("Vade *", format="DD.MM.YYYY", key="sat_vade")
+        st.session_state.setdefault("sat_aciklama", "")
+        st.text_input("Açıklama", key="sat_aciklama")
+        with st.expander("🚚 Teslimat / montaj", expanded=bool(st.session_state.get("sat_tes_var"))):
+            st.session_state.setdefault("sat_tes_var", False)
+            st.checkbox("Teslimat kaydı aç", key="sat_tes_var")
+            st.session_state.setdefault("sat_tes_tarih", bugun() + timedelta(days=1))
+            st.date_input("Planlanan tarih", format="DD.MM.YYYY", key="sat_tes_tarih")
+            st.session_state.setdefault("sat_tes_montaj", False)
+            st.checkbox("Montaj yapılacak", key="sat_tes_montaj")
+            st.session_state.setdefault("sat_tes_adres", "")
+            st.text_area("Teslimat adresi", height=70, key="sat_tes_adres",
+                         placeholder="Boş bırakılırsa müşterinin kayıtlı adresi kullanılır.")
+            st.session_state.setdefault("sat_tes_not", "")
+            st.text_input("Teslimat notu", key="sat_tes_not")
 
-            st.markdown("**Ödeme planı önizlemesi**")
+    # Ödeme bilgileri (2. ve 3. adımda ortak)
+    g = st.session_state
+    pesinat = Decimal(str(g.get("sat_pesinat", 0) or 0)) if sekil != "PESIN" else Decimal(0)
+    pesinat_hesabi = g.get("sat_pesinat_hesabi", "NAKIT") if pesinat > 0 else None
+    kredili_musteri = g.get("sat_musteri") if sekil != "PESIN" else None
+    taksit_sayisi = int(g.get("sat_taksit_sayisi", 3)) if sekil == "TAKSITLI" else 1
+    ilk_vade = (g.get("sat_ilk_vade") if sekil == "TAKSITLI" else g.get("sat_vade")) \
+        if sekil != "PESIN" else None
+    plan, plan_hatasi = [], None
+    if sekil != "PESIN":
+        if not kredili_musteri:
+            plan_hatasi = "Taksitli / açık hesap satışta müşteri seçmek zorunludur."
+        else:
             try:
                 plan = satis.odeme_plani_onizleme(satirlar, indirim=indirim, pesinat=pesinat,
                                                   taksit_sayisi=taksit_sayisi, ilk_vade=ilk_vade)
             except IsKuraliHatasi as e:
-                st.warning(str(e))
-            else:
-                st.dataframe(pd.DataFrame([{
-                    "Taksit": f"{p.sira}/{len(plan)}", "Vade": gosterim(p.vade), "Tutar": tl(p.tutar),
-                } for p in plan]), hide_index=True)
-                st.caption(f"Peşinat {tl(pesinat)} + {len(plan)} taksit toplamı "
-                           f"{tl(sum(p.tutar for p in plan))}. Kuruş farkı son taksite eklenir.")
+                plan_hatasi = str(e)
 
-        with st.form("satis_kaydet"):
-            pesin_musteri, hesap = "", None
-            if sekil == "PESIN":
-                pesin_musteri = st.selectbox(
-                    "Müşteri (isteğe bağlı)", [""] + list(mmap),
-                    format_func=lambda i: mmap[i].etiket if i else f"— {schema.PERAKENDE_CARI_AD} —",
-                )
-                hesap = st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
-                                 horizontal=True)
-            aciklama = st.text_input("Açıklama")
-            with st.expander("🚚 Teslimat / montaj"):
-                teslimat_var = st.checkbox("Teslimat kaydı aç")
-                t1, t2 = st.columns(2)
-                t_tarih = t1.date_input("Planlanan tarih", value=bugun() + timedelta(days=1),
-                                        format="DD.MM.YYYY")
-                t_montaj = t2.checkbox("Montaj yapılacak")
-                t_adres = st.text_area("Teslimat adresi", height=70,
-                                       placeholder="Boş bırakılırsa müşterinin kayıtlı adresi kullanılır.")
-                t_not = st.text_input("Teslimat notu")
-            if st.form_submit_button("Satışı kaydet", type="primary"):
-                teslimat = (satis.TeslimatGirdisi(planlanan_tarih=t_tarih, adres=t_adres,
-                                                  montaj=t_montaj, notlar=t_not)
-                            if teslimat_var else None)
-                ortak = dict(satirlar=list(satirlar), indirim=indirim, aciklama=aciklama,
-                             teslimat=teslimat, eksi_stok_izni=EKSI_STOK_IZNI)
+    def plan_tablosu():
+        if plan:
+            st.dataframe(pd.DataFrame([{
+                "Taksit": f"{p.sira}/{len(plan)}", "Vade": gosterim(p.vade), "Tutar": tl(p.tutar),
+            } for p in plan]), hide_index=True)
+            st.caption(f"Peşinat {tl(pesinat)} + {len(plan)} taksit toplamı "
+                       f"{tl(sum(p.tutar for p in plan))}. Kuruş farkı son taksite eklenir.")
 
-                def _satis_kaydet():
-                    if sekil == "PESIN":
-                        iid = satis.pesin_satis(R, K, odeme_hesabi=hesap,
-                                                cari_id=pesin_musteri or None, **ortak)
-                    elif sekil == "TAKSITLI":
-                        iid = satis.taksitli_satis(R, K, cari_id=kredili_musteri,
-                                                   taksit_sayisi=taksit_sayisi, ilk_vade=ilk_vade,
-                                                   pesinat=pesinat, pesinat_hesabi=pesinat_hesabi,
-                                                   **ortak)
-                    else:
-                        iid = satis.acik_hesap_satis(R, K, cari_id=kredili_musteri, vade=ilk_vade,
-                                                     pesinat=pesinat, pesinat_hesabi=pesinat_hesabi,
-                                                     **ortak)
-                    sepeti_bosalt("satis", "satis_indirim", "satis_pesinat", "satis_musteri")
-                    return iid
-
-                kaydet("satis", _satis_kaydet,
-                       basari=lambda iid: (f"{ODEME_SEKLI[sekil]} satış kaydedildi: "
-                                           f"{tl(toplam or 0)} — {iid}"),
-                       imza=(tuple(tuple(sorted(s.items())) for s in satirlar), str(indirim),
-                             sekil, pesin_musteri, kredili_musteri, hesap, str(pesinat),
-                             taksit_sayisi, str(ilk_vade)))
-
-# ---------------------------------------------------------------------------
-# ALIŞ
-# ---------------------------------------------------------------------------
-with tab_alis:
-    if not tedarikciler:
-        st.info("Alış için önce Cariler ekranından bir tedarikçi ekleyin.")
-    else:
-        tmap = {c.cari_id: c for c in tedarikciler}
-        tedarikci_id = st.selectbox("Tedarikçi *", list(tmap), index=None,
-                                    placeholder="Tedarikçi seçin…", key="alis_tedarikci",
-                                    format_func=lambda i: tmap[i].etiket)
-        satirlar_a = sepet("alis", "alis_fiyat", stok_uyarisi=False)
-        if satirlar_a:
-            ara_a = ara_toplam(satirlar_a)
-            st.metric("Toplam", tl(ara_a))
+    if adim == 2:
+        if sekil != "PESIN":
+            st.markdown("**Ödeme planı önizlemesi**")
+            if plan_hatasi:
+                st.warning(plan_hatasi)
+            plan_tablosu()
+        with alt_cubuk("satis"):
+            st.markdown(f"**Toplam: {tl(toplam)}** · {ODEME_SEKLI[sekil]}")
             c1, c2 = st.columns(2)
-            odeme = c1.radio("Ödeme", ["VERESIYE", "PESIN"], horizontal=True, key="alis_odeme",
-                             format_func={"VERESIYE": "Veresiye (tedarikçiye borç)",
-                                          "PESIN": "Peşin ödendi"}.get)
-            hesap_a = None
-            if odeme == "PESIN":
-                hesap_a = c2.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
-                                   horizontal=True, key="alis_hesap")
-            with st.form("alis_kaydet"):
-                aciklama_a = st.text_input("Açıklama", placeholder="ör. fatura no")
-                st.caption("Kaydedilince varyantların alış fiyatı bu alıştaki birim fiyatla güncellenir.")
-                if st.form_submit_button("Alışı kaydet", type="primary"):
-                    def _alis_kaydet():
-                        iid = alis.alis(R, K, cari_id=tedarikci_id, satirlar=list(satirlar_a),
-                                        pesin=odeme == "PESIN", odeme_hesabi=hesap_a,
-                                        aciklama=aciklama_a)
-                        sepeti_bosalt("alis")
-                        return iid
+            with c1:
+                genis_dugme("← Geri", key="satbtn_geri_2", on_click=git, args=(1,))
+            with c2:
+                genis_dugme("Devam: Özet →", key="satbtn_ileri_2", type="primary",
+                            disabled=plan_hatasi is not None, on_click=git, args=(3,))
+        return
 
-                    kaydet("alis", _alis_kaydet,
-                           basari=lambda iid: f"Alış kaydedildi: {tl(ara_a)} — {iid}",
-                           imza=(tuple(tuple(sorted(s.items())) for s in satirlar_a),
-                                 tedarikci_id, odeme, hesap_a))
+    # --- 3. Özet ve kaydet ------------------------------------------------------
+    if plan_hatasi:
+        git(2)
+        st.rerun()
+    vmap = {v.varyant_id: v for v in stok.varyant_listesi(R)}
+    st.dataframe(pd.DataFrame([{
+        "Ürün": vmap[s["varyant_id"]].etiket if s["varyant_id"] in vmap else s["varyant_id"],
+        "Adet": int(s["adet"]), "Birim": tl(s["birim_fiyat"]),
+        "Tutar": tl(Decimal(s["birim_fiyat"]) * int(s["adet"])),
+    } for s in satirlar]), hide_index=True)
+    st.markdown(f"Ara toplam {tl(ara)} · İndirim {tl(indirim)} · **Toplam {tl(toplam)}**")
+    if sekil == "PESIN":
+        mus = g.get("sat_pesin_musteri") or ""
+        st.markdown(f"**Peşin** · {HESAP_AD[g.get('sat_hesap', 'NAKIT')]} · "
+                    f"{mmap[mus].etiket if mus in mmap else schema.PERAKENDE_CARI_AD}")
+    else:
+        st.markdown(f"**{ODEME_SEKLI[sekil]}** · {mmap[kredili_musteri].etiket}"
+                    + (f" · peşinat {tl(pesinat)} ({HESAP_AD[pesinat_hesabi]})" if pesinat > 0 else ""))
+        plan_tablosu()
+    teslimat = None
+    if g.get("sat_tes_var"):
+        teslimat = satis.TeslimatGirdisi(planlanan_tarih=g.get("sat_tes_tarih"),
+                                         adres=g.get("sat_tes_adres", ""),
+                                         montaj=bool(g.get("sat_tes_montaj")),
+                                         notlar=g.get("sat_tes_not", ""))
+        st.markdown(f"🚚 Teslimat: {gosterim(teslimat.planlanan_tarih)}"
+                    + (" · montajlı" if teslimat.montaj else ""))
+    if g.get("sat_aciklama"):
+        st.caption(f"Açıklama: {g.get('sat_aciklama')}")
+
+    ortak = dict(satirlar=list(satirlar), indirim=indirim, aciklama=g.get("sat_aciklama", ""),
+                 teslimat=teslimat, eksi_stok_izni=EKSI_STOK_IZNI)
+
+    def kaydet_satis(kimlik):
+        if sekil == "PESIN":
+            return satis.pesin_satis(R, K, odeme_hesabi=g.get("sat_hesap", "NAKIT"),
+                                     cari_id=g.get("sat_pesin_musteri") or None,
+                                     islem_id=kimlik, **ortak)
+        if sekil == "TAKSITLI":
+            return satis.taksitli_satis(R, K, cari_id=kredili_musteri, taksit_sayisi=taksit_sayisi,
+                                        ilk_vade=ilk_vade, pesinat=pesinat,
+                                        pesinat_hesabi=pesinat_hesabi, islem_id=kimlik, **ortak)
+        return satis.acik_hesap_satis(R, K, cari_id=kredili_musteri, vade=ilk_vade,
+                                      pesinat=pesinat, pesinat_hesabi=pesinat_hesabi,
+                                      islem_id=kimlik, **ortak)
+
+    def sorgu(kimlik):
+        i = islem_durumu(R, kimlik)
+        return (f"Satış kaydedilmiş: {kimlik} — {tl(i['toplam'])}") if i else None
+
+    with alt_cubuk("satis"):
+        st.markdown(f"**Toplam: {tl(toplam)}** · {ODEME_SEKLI[sekil]}")
+        c1, c2 = st.columns([1, 2])
+        with c1:
+            genis_dugme("← Geri", key="satbtn_geri_3", on_click=git, args=(2,))
+        with c2:
+            kayit_dugmesi(
+                "satis", "✔ Satışı kaydet", kaydet_satis, tur="SATIS",
+                basari=lambda iid: (f"{ODEME_SEKLI[sekil]} satış kaydedildi — "
+                                    f"İşlem no: {iid} — {tl(toplam)}"),
+                temizle=satis_temizle, durum_sorgu=sorgu)
+
 
 # ---------------------------------------------------------------------------
-# TAHSİLAT / ÖDEME
+# TAHSİLAT
 # ---------------------------------------------------------------------------
-with tab_tahsilat:
+def tahsilat_ekrani() -> None:
+    kayit_sonucu_goster("tahsilat")
     tmmap = {c.cari_id: c for c in musteriler}
     if not tmmap:
         st.info("Kayıtlı müşteri yok.")
-    else:
-        tcid = st.selectbox("Müşteri *", list(tmmap), index=None, key="tah_musteri",
-                            placeholder="Müşteri seçin…", format_func=lambda i: tmmap[i].etiket)
-        if tcid:
-            acik = taksit.acik_taksitler(R, tcid)
-            b = cari.bakiye(R, tcid)
-            m1, m2 = st.columns(2)
-            metrik(m1, "Cari bakiye", tl(abs(b)),
-                   "Bize borçlu" if b > 0 else ("Avans (biz borçluyuz)" if b < 0 else None))
-            metrik(m2, "Açık taksit", tl(sum((t.kalan for t in acik), 0)), f"{len(acik)} adet")
-            g = bugun()
-            if acik:
-                st.dataframe(pd.DataFrame([{
-                    "Taksit": f"{t.sira}/{t.taksit_sayisi}", "Vade": gosterim(t.vade),
-                    "Tutar": tl(t.tutar), "Ödenen": tl(t.odenen), "Kalan": tl(t.kalan),
-                    "Durum": f"⚠️ {t.gecikme_gunu(g)} gün gecikmiş" if t.gecikmis(g) else t.durum.title(),
-                } for t in acik]), hide_index=True)
+        return
+    v = surum("tahsilat")
+    tcid = st.selectbox("Müşteri *", list(tmmap), index=None, key=f"tah_musteri_{v}",
+                        placeholder="Müşteri seçin…", format_func=lambda i: tmmap[i].etiket)
+    if not tcid:
+        return
+    acik = taksit.acik_taksitler(R, tcid)
+    b = cari.bakiye(R, tcid)
+    m1, m2 = st.columns(2)
+    metrik(m1, "Cari bakiye", tl(abs(b)),
+           "Bize borçlu" if b > 0 else ("Avans (biz borçluyuz)" if b < 0 else None))
+    metrik(m2, "Açık taksit", tl(sum((t.kalan for t in acik), 0)), f"{len(acik)} adet")
+    g = bugun()
+    if acik:
+        with st.expander(f"Açık taksitler ({len(acik)})"):
+            st.dataframe(pd.DataFrame([{
+                "Taksit": f"{t.sira}/{t.taksit_sayisi}", "Vade": gosterim(t.vade),
+                "Kalan": tl(t.kalan),
+                "Durum": f"⚠️ {t.gecikme_gunu(g)} gün gecikmiş" if t.gecikmis(g) else t.durum.title(),
+            } for t in acik]), hide_index=True)
 
-            c1, c2 = st.columns(2)
-            with c1:
-                t_tutar = tutar_girisi("Tutar *", key=f"tah_tutar_{tcid}",
-                                       deger=acik[0].kalan if acik else 0)
-            amap = {t.taksit_id: t for t in acik}
-            secili = c2.selectbox(
-                "Uygulanacak taksit", [""] + list(amap), key=f"tah_taksit_{tcid}",
-                format_func=lambda i: ("Otomatik: en eski vadeden başla" if not i else
-                                       f"{amap[i].sira}/{amap[i].taksit_sayisi} — {gosterim(amap[i].vade)}"
-                                       f" — kalan {tl(amap[i].kalan)}"))
-            dagitim = None
-            if t_tutar > 0:
-                dagitim = tahsilat.dagitim_hesapla(acik, t_tutar, secili or None)
-                if dagitim.uygulamalar:
-                    st.caption("Dağıtım önizlemesi")
-                    st.dataframe(pd.DataFrame([{
-                        "Taksit": f"{u.taksit.sira}/{u.taksit.taksit_sayisi}",
-                        "Vade": gosterim(u.taksit.vade), "Uygulanacak": tl(u.tutar),
-                        "Yeni durum": {"ODENDI": "Ödendi", "KISMI": "Kısmi"}.get(u.yeni_durum, u.yeni_durum),
-                    } for u in dagitim.uygulamalar]), hide_index=True)
-                if dagitim.dagitilmayan > 0:
-                    st.warning(f"{tl(dagitim.dagitilmayan)} hiçbir taksite dağıtılamıyor; "
-                               "müşteri avansı olarak cari hesaba alacak yazılacak.")
-            with st.form("tahsilat_kaydet"):
-                t_hesap = st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
-                                   horizontal=True)
-                t_aciklama = st.text_input("Açıklama")
-                if st.form_submit_button("Tahsilatı kaydet", type="primary"):
-                    kaydet("tahsilat",
-                           lambda: tahsilat.tahsilat(R, K, cari_id=tcid, tutar=t_tutar,
-                                                     odeme_hesabi=t_hesap, taksit_id=secili or None,
-                                                     aciklama=t_aciklama),
-                           basari=lambda s: (f"Tahsilat kaydedildi: {tl(t_tutar)} "
-                                             f"({HESAP_AD[t_hesap]}), {len(s.dagitim.uygulamalar)} taksite işlendi."),
-                           imza=(tcid, str(t_tutar), secili, t_hesap))
+    t_tutar = tutar_girisi("Tutar *", key=f"tah_tutar_{tcid}_{v}",
+                           deger=acik[0].kalan if acik else 0)
+    amap = {t.taksit_id: t for t in acik}
+    secili = st.selectbox(
+        "Uygulanacak taksit", [""] + list(amap), key=f"tah_taksit_{tcid}_{v}",
+        format_func=lambda i: ("Otomatik: en eski vadeden başla" if not i else
+                               f"{amap[i].sira}/{amap[i].taksit_sayisi} — {gosterim(amap[i].vade)}"
+                               f" — kalan {tl(amap[i].kalan)}"))
+    if t_tutar > 0:
+        dagitim = tahsilat.dagitim_hesapla(acik, t_tutar, secili or None)
+        if dagitim.uygulamalar:
+            st.caption("Dağıtım: " + ", ".join(
+                f"{u.taksit.sira}/{u.taksit.taksit_sayisi} ({gosterim(u.taksit.vade)}) {tl(u.tutar)}"
+                for u in dagitim.uygulamalar))
+        if dagitim.dagitilmayan > 0:
+            st.warning(f"{tl(dagitim.dagitilmayan)} hiçbir taksite dağıtılamıyor; "
+                       "müşteri avansı olarak cari hesaba alacak yazılacak.")
+    t_hesap = st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
+                       horizontal=True, key=f"tah_hesap_{v}")
+    t_aciklama = st.text_input("Açıklama", key=f"tah_aciklama_{v}")
+    with alt_cubuk("tahsilat"):
+        kayit_dugmesi(
+            "tahsilat", f"✔ Tahsilatı kaydet ({tl(t_tutar)})",
+            lambda kimlik: tahsilat.tahsilat(R, K, cari_id=tcid, tutar=t_tutar, odeme_hesabi=t_hesap,
+                                             taksit_id=secili or None, aciklama=t_aciklama,
+                                             islem_id=kimlik),
+            tur="TAHSILAT", hazir=t_tutar > 0,
+            basari=lambda s: (f"Tahsilat kaydedildi — İşlem no: {s.islem_id} — {tmmap[tcid].ad} "
+                              f"{tl(t_tutar)} ({HESAP_AD[t_hesap]}), {s.taksit_sayisi} taksite işlendi."),
+            temizle=lambda: surum_artir("tahsilat"))
 
-with tab_odeme:
-    omap = {c.cari_id: c for c in tedarikciler}
-    if not omap:
-        st.info("Kayıtlı tedarikçi yok.")
-    else:
-        ocid = st.selectbox("Tedarikçi *", list(omap), index=None, key="odm_tedarikci",
-                            placeholder="Tedarikçi seçin…", format_func=lambda i: omap[i].etiket)
-        if ocid:
-            borc = -cari.bakiye(R, ocid)
-            metrik(st, "Tedarikçiye borcumuz", tl(max(borc, 0)),
-                   None if borc >= 0 else f"Avans: {tl(-borc)}")
-            with st.form(f"odeme_kaydet_{ocid}"):
-                c1, c2 = st.columns(2)
-                with c1:
-                    o_tutar = tutar_girisi("Tutar *", key=f"odm_tutar_{ocid}", deger=max(borc, 0))
-                o_hesap = c2.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
-                                   horizontal=True)
-                o_aciklama = st.text_input("Açıklama")
-                if st.form_submit_button("Ödemeyi kaydet", type="primary"):
-                    kaydet("odeme",
-                           lambda: odeme_srv.odeme(R, K, cari_id=ocid, tutar=o_tutar,
-                                                   odeme_hesabi=o_hesap, aciklama=o_aciklama),
-                           basari=f"Ödeme kaydedildi: {omap[ocid].ad} {tl(o_tutar)} ({HESAP_AD[o_hesap]})",
-                           imza=(ocid, str(o_tutar), o_hesap),
-                           uyari=(f"Ödeme borçtan {tl(o_tutar - max(borc, 0))} fazla; "
-                                  "fark tedarikçide avans olarak görünür.")
-                           if o_tutar > max(borc, 0) else None)
 
 # ---------------------------------------------------------------------------
 # GİDER
 # ---------------------------------------------------------------------------
-with tab_gider:
-    with st.form("gider_kaydet", clear_on_submit=True):
-        c1, c2 = st.columns(2)
-        kategori = c1.selectbox("Kategori *", AYAR.gider_kategorileri,
-                                help="Kategoriler Ayarlar ekranından düzenlenir.")
-        with c2:
-            tutar_g = tutar_girisi("Tutar *", key="gider_tutar")
-        hesap_g = st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
-                           horizontal=True)
-        aciklama_g = st.text_input("Açıklama")
-        if st.form_submit_button("Gideri kaydet", type="primary"):
-            kaydet("gider",
-                   lambda: gider.gider(R, K, kategori=kategori, tutar=tutar_g,
-                                       odeme_hesabi=hesap_g, aciklama=aciklama_g),
-                   basari=f"Gider kaydedildi: {kategori} {tl(tutar_g)} ({HESAP_AD[hesap_g]})",
-                   imza=(kategori, str(tutar_g), hesap_g, aciklama_g))
+def gider_ekrani() -> None:
+    kayit_sonucu_goster("gider")
+    v = surum("gider")
+    kategori = st.selectbox("Kategori *", AYAR.gider_kategorileri, key=f"gid_kat_{v}",
+                            help="Kategoriler Ayarlar ekranından düzenlenir.")
+    tutar_g = tutar_girisi("Tutar *", key=f"gid_tutar_{v}")
+    hesap_g = st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
+                       horizontal=True, key=f"gid_hesap_{v}")
+    aciklama_g = st.text_input("Açıklama", key=f"gid_aciklama_{v}")
+    with alt_cubuk("gider"):
+        kayit_dugmesi(
+            "gider", f"✔ Gideri kaydet ({tl(tutar_g)})",
+            lambda kimlik: gider.gider(R, K, kategori=kategori, tutar=tutar_g, odeme_hesabi=hesap_g,
+                                       aciklama=aciklama_g, islem_id=kimlik),
+            tur="GIDER", hazir=tutar_g > 0,
+            basari=lambda iid: (f"Gider kaydedildi — İşlem no: {iid} — {kategori} {tl(tutar_g)} "
+                                f"({HESAP_AD[hesap_g]})"),
+            temizle=lambda: surum_artir("gider"))
 
     son = [i for i in R.read(schema.ISLEMLER) if i["tip"] == "GIDER"][-5:]
     if son:
@@ -358,47 +415,129 @@ with tab_gider:
         st.dataframe(pd.DataFrame([{
             "Tarih": gosterim(i["tarih"]), "Kategori": i["gider_kategori"],
             "Tutar": tl(i["toplam"]), "Hesap": HESAP_AD.get(i["odeme_hesabi"], ""),
+            "Durum": f"İptal edildi ({i['iptal_ref']})" if aktif_mi(i["iptal"]) else "Geçerli",
             "Açıklama": i["aciklama"],
         } for i in reversed(son)]), hide_index=True)
+        st.caption("İptal edilen giderler kasaya ve raporlara yansımaz.")
+
+
+# ---------------------------------------------------------------------------
+# ALIŞ
+# ---------------------------------------------------------------------------
+def alis_ekrani() -> None:
+    kayit_sonucu_goster("alis")
+    if not tedarikciler:
+        st.info("Alış için önce Cariler ekranından bir tedarikçi ekleyin.")
+        return
+    tmap = {c.cari_id: c for c in tedarikciler}
+    v = surum("alis")
+    tedarikci_id = st.selectbox("Tedarikçi *", list(tmap), index=None,
+                                placeholder="Tedarikçi seçin…", key=f"alis_tedarikci_{v}",
+                                format_func=lambda i: tmap[i].etiket)
+    satirlar_a = sepet("alis", "alis_fiyat", stok_uyarisi=False)
+    if not satirlar_a:
+        return
+    ara_a = ara_toplam(satirlar_a)
+    odeme = st.radio("Ödeme", ["VERESIYE", "PESIN"], horizontal=True, key=f"alis_odeme_{v}",
+                     format_func={"VERESIYE": "Veresiye (tedarikçiye borç)",
+                                  "PESIN": "Peşin ödendi"}.get)
+    hesap_a = None
+    if odeme == "PESIN":
+        hesap_a = st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
+                           horizontal=True, key=f"alis_hesap_{v}")
+    aciklama_a = st.text_input("Açıklama", placeholder="ör. fatura no", key=f"alis_aciklama_{v}")
+    st.caption("Kaydedilince varyantların alış fiyatı bu alıştaki birim fiyatla güncellenir.")
+
+    def temizle():
+        st.session_state["sepet_alis"] = []
+        surum_artir("alis")
+
+    with alt_cubuk("alis"):
+        kayit_dugmesi(
+            "alis", f"✔ Alışı kaydet ({tl(ara_a)})",
+            lambda kimlik: alis.alis(R, K, cari_id=tedarikci_id, satirlar=list(satirlar_a),
+                                     pesin=odeme == "PESIN", odeme_hesabi=hesap_a,
+                                     aciklama=aciklama_a, islem_id=kimlik),
+            tur="ALIS", hazir=bool(tedarikci_id),
+            basari=lambda iid: f"Alış kaydedildi — İşlem no: {iid} — {tl(ara_a)}",
+            temizle=temizle)
+
+
+# ---------------------------------------------------------------------------
+# ÖDEME
+# ---------------------------------------------------------------------------
+def odeme_ekrani() -> None:
+    kayit_sonucu_goster("odeme")
+    omap = {c.cari_id: c for c in tedarikciler}
+    if not omap:
+        st.info("Kayıtlı tedarikçi yok.")
+        return
+    v = surum("odeme")
+    ocid = st.selectbox("Tedarikçi *", list(omap), index=None, key=f"odm_tedarikci_{v}",
+                        placeholder="Tedarikçi seçin…", format_func=lambda i: omap[i].etiket)
+    if not ocid:
+        return
+    borc = -cari.bakiye(R, ocid)
+    metrik(st, "Tedarikçiye borcumuz", tl(max(borc, 0)),
+           None if borc >= 0 else f"Avans: {tl(-borc)}")
+    o_tutar = tutar_girisi("Tutar *", key=f"odm_tutar_{ocid}_{v}", deger=max(borc, 0))
+    o_hesap = st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
+                       horizontal=True, key=f"odm_hesap_{v}")
+    o_aciklama = st.text_input("Açıklama", key=f"odm_aciklama_{v}")
+    if o_tutar > max(borc, 0):
+        st.info(f"Ödeme borçtan {tl(o_tutar - max(borc, 0))} fazla; fark tedarikçide avans olarak görünür.")
+    with alt_cubuk("odeme"):
+        kayit_dugmesi(
+            "odeme", f"✔ Ödemeyi kaydet ({tl(o_tutar)})",
+            lambda kimlik: odeme_srv.odeme(R, K, cari_id=ocid, tutar=o_tutar, odeme_hesabi=o_hesap,
+                                           aciklama=o_aciklama, islem_id=kimlik),
+            tur="ODEME", hazir=o_tutar > 0,
+            basari=lambda iid: (f"Ödeme kaydedildi — İşlem no: {iid} — {omap[ocid].ad} "
+                                f"{tl(o_tutar)} ({HESAP_AD[o_hesap]})"),
+            temizle=lambda: surum_artir("odeme"))
+
 
 # ---------------------------------------------------------------------------
 # MÜŞTERİYE İADE
 # ---------------------------------------------------------------------------
-with tab_iade:
+def iade_ekrani() -> None:
+    kayit_sonucu_goster("iade")
     st.caption("Alacaklı müşteriye (fazla ödeme, iptal edilen satışın avansı vb.) para iadesi. "
                "Kasadan çıkar, müşterinin alacağı azalır. Hesap virmanı için Kasa ekranını kullanın.")
     alacaklar = {c.cari_id: iade.iade_edilebilir(R, c.cari_id) for c in musteriler}
     imap = {c.cari_id: c for c in musteriler if alacaklar[c.cari_id] > 0}
     if not imap:
         st.info("Alacağı olan (bakiyesi eksi) müşteri yok.")
-    else:
-        icid = st.selectbox("Müşteri *", list(imap), index=None, key="iade_musteri",
-                            placeholder="Müşteri seçin…",
-                            format_func=lambda i: f"{imap[i].etiket} — alacak {tl(alacaklar[i])}")
-        if icid:
-            alacak = alacaklar[icid]
-            ino = st.session_state.get("iade_no", 0)  # kayıttan sonra girişleri sıfırlamak için
-            metrik(st, "Müşterinin alacağı", tl(alacak), "En fazla bu kadar iade edilebilir.")
-            c1, c2 = st.columns(2)
-            with c1:
-                i_tutar = tutar_girisi("İade tutarı *", key=f"iade_tutar_{icid}_{ino}", deger=alacak)
-            i_hesap = c2.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
-                               horizontal=True, key=f"iade_hesap_{icid}")
-            i_aciklama = st.text_input("Açıklama", key=f"iade_aciklama_{icid}_{ino}")
-            asim = iade.asim_uyarisi(R, icid, i_tutar) if i_tutar > 0 else None
-            if asim:
-                st.warning(asim)
-            elif i_tutar > 0 and (b_uyari := kasa.bakiye_uyarisi(R, i_hesap, i_tutar)):
-                st.warning(b_uyari)
-            if st.button("İadeyi kaydet", type="primary", key=f"iade_kaydet_{icid}",
-                         disabled=bool(asim) or i_tutar <= 0):
-                def _iade():
-                    sonuc = iade.iade(R, K, cari_id=icid, tutar=i_tutar, odeme_hesabi=i_hesap,
-                                      aciklama=i_aciklama)
-                    st.session_state["iade_no"] = ino + 1
-                    st.session_state.pop("iade_musteri", None)
-                    return sonuc
+        return
+    v = surum("iade")
+    icid = st.selectbox("Müşteri *", list(imap), index=None, key=f"iade_musteri_{v}",
+                        placeholder="Müşteri seçin…",
+                        format_func=lambda i: f"{imap[i].etiket} — alacak {tl(alacaklar[i])}")
+    if not icid:
+        return
+    alacak = alacaklar[icid]
+    metrik(st, "Müşterinin alacağı", tl(alacak), "En fazla bu kadar iade edilebilir.")
+    i_tutar = tutar_girisi("İade tutarı *", key=f"iade_tutar_{icid}_{v}", deger=alacak)
+    i_hesap = st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
+                       horizontal=True, key=f"iade_hesap_{icid}_{v}")
+    i_aciklama = st.text_input("Açıklama", key=f"iade_aciklama_{icid}_{v}")
+    asim = iade.asim_uyarisi(R, icid, i_tutar) if i_tutar > 0 else None
+    if asim:
+        st.warning(asim)
+    elif i_tutar > 0 and (b_uyari := kasa.bakiye_uyarisi(R, i_hesap, i_tutar)):
+        st.warning(b_uyari)
+    with alt_cubuk("iade"):
+        kayit_dugmesi(
+            "iade", f"✔ İadeyi kaydet ({tl(i_tutar)})",
+            lambda kimlik: iade.iade(R, K, cari_id=icid, tutar=i_tutar, odeme_hesabi=i_hesap,
+                                     aciklama=i_aciklama, islem_id=kimlik),
+            tur="IADE", hazir=not asim and i_tutar > 0,
+            basari=lambda iid: (f"İade kaydedildi — İşlem no: {iid} — {imap[icid].ad} "
+                                f"{tl(i_tutar)} ({HESAP_AD[i_hesap]})"),
+            temizle=lambda: surum_artir("iade"))
 
-                kaydet("iade", _iade,
-                       basari=f"İade kaydedildi: {imap[icid].ad} {tl(i_tutar)} ({HESAP_AD[i_hesap]})",
-                       imza=(icid, str(i_tutar), i_hesap))
+
+{
+    "🛒 Satış": satis_ekrani, "💵 Tahsilat": tahsilat_ekrani, "🧾 Gider": gider_ekrani,
+    "📥 Alış": alis_ekrani, "📤 Ödeme": odeme_ekrani, "↩️ İade": iade_ekrani,
+}[secim]()

@@ -14,7 +14,7 @@ from core.ids import yeni_id
 from core.repo import Repo
 from services import stok
 from services.ortak import (
-    SIFIR, IsKuraliHatasi, YazmaPaketi, kasa_hesabi, log_satiri, metin, satirlari_coz,
+    SIFIR, IsKuraliHatasi, YazmaPaketi, islem_servisi, kasa_hesabi, log_satiri, metin, satirlari_coz,
 )
 from utils.para import tl, yuvarla
 from utils.tarih import iso_zaman
@@ -31,9 +31,10 @@ def _tedarikci(repo: Repo, cari_id: str | None) -> dict:
     return c
 
 
+@islem_servisi("ALIS")
 def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
          odeme_hesabi: str | None = None, aciklama: str = "",
-         zaman: datetime | None = None) -> str:
+         zaman: datetime | None = None, islem_id: str) -> str:
     """Alış kaydeder; işlem kimliğini döner.
 
     pesin=True  → odeme_hesabi (NAKIT/BANKA/POS) zorunlu, kasa − toplam.
@@ -52,7 +53,6 @@ def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
 
     toplam = yuvarla(sum((s.tutar for s in girdiler), SIFIR))
     tarih = iso_zaman(zaman) if zaman else iso_zaman()
-    islem_id = yeni_id("ALIS")
 
     p = YazmaPaketi()
     p.ekle(schema.ISLEMLER, {
@@ -89,10 +89,9 @@ def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
         kullanici, "ALIS", islem_id,
         f"{'Peşin' if pesin else 'Veresiye'} {tl(toplam)}"
         f"{f' ({hesap})' if pesin else ''}, {len(girdiler)} kalem"))
-    p.yaz(repo)
-
-    # Son alış fiyatı varyanta işlenir (fiyat değişmediyse yazılmaz).
+    # Son alış fiyatı varyanta işlenir (fiyat değişmediyse yazılmaz); aynı atomik yazımda.
     for vid, fiyat in son_fiyat.items():
         if varyantlar[vid].alis_fiyat != fiyat:
-            repo.update(schema.VARYANTLAR, vid, {"alis_fiyat": fiyat})
+            p.guncelle(schema.VARYANTLAR, vid, {"alis_fiyat": fiyat})
+    p.yaz(repo)
     return islem_id

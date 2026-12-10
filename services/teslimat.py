@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 from core import schema
 from core.repo import Repo
-from services.ortak import IsKuraliHatasi, aktif_mi, log_satiri, metin
+from services.ortak import IsKuraliHatasi, YazmaPaketi, aktif_mi, kilitli, log_satiri, metin
 from utils.tarih import bugun as bugun_, tarih_coz
 
 DURUM_AD = {"BEKLIYOR": "Bekliyor", "TESLIM_EDILDI": "Teslim edildi", "IPTAL": "İptal"}
@@ -67,6 +67,7 @@ def bu_haftaki_teslimatlar(repo: Repo, bugun: date | None = None) -> list[Teslim
     return [t for t in bekleyenler(repo) if t.planlanan_tarih <= g + timedelta(days=6)]
 
 
+@kilitli
 def teslim_edildi(repo: Repo, kullanici: str, teslimat_id: str) -> None:
     t = repo.find(schema.TESLIMATLAR, teslimat_id)
     if t is None:
@@ -74,7 +75,9 @@ def teslim_edildi(repo: Repo, kullanici: str, teslimat_id: str) -> None:
     if metin(t["durum"]) != "BEKLIYOR":
         raise IsKuraliHatasi(
             f"Bu teslimat zaten '{DURUM_AD.get(metin(t['durum']), t['durum'])}' durumunda.")
-    repo.update(schema.TESLIMATLAR, teslimat_id, {"durum": "TESLIM_EDILDI"})
-    repo.append_rows(schema.LOG, [log_satiri(
+    p = YazmaPaketi()
+    p.guncelle(schema.TESLIMATLAR, teslimat_id, {"durum": "TESLIM_EDILDI"})
+    p.ekle(schema.LOG, log_satiri(
         kullanici, "TESLIM_EDILDI", teslimat_id,
-        f"İşlem {t['islem_id']}" + (" (montajlı)" if aktif_mi(t["montaj"]) else ""))])
+        f"İşlem {t['islem_id']}" + (" (montajlı)" if aktif_mi(t["montaj"]) else "")))
+    p.yaz(repo)

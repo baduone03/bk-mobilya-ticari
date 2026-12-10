@@ -118,7 +118,10 @@ Genel:
 - Para hesapları `Decimal` ile yapılır, 2 haneye yuvarlanır (ROUND_HALF_UP). Sheets'e sayı olarak yazılır.
 - Kayıt asla silinmez. Hata düzeltme = iptal + ters kayıt (bkz. İptal).
 - Her yazma işlemi `log` sekmesine bir satır ekler.
-- Bir işlemin tüm satırları önce bellekte hazırlanır, doğrulanır, sonra sekme başına tek `append_rows` çağrısıyla yazılır. Çift tıklamaya karşı `st.session_state` ile gönderim kilidi + `st.form` kullan.
+- Bir işlemin tüm satırları (başlık, hareketler, taksit/varyant güncellemeleri, log) önce bellekte `YazmaPaketi` ile hazırlanır, doğrulanır, sonra `repo.uygula(...)` ile TEK atomik yazımla gönderilir (Sheets'te tek `spreadsheets.batchUpdate`: ya hepsi yazılır ya hiçbiri). Sekme sekme ayrı `append_rows` ile işlem yazma.
+- İşlem kimliği arayüzde kayıttan ÖNCE üretilir, `st.session_state`'te tutulur ve yeniden denemede aynısı gönderilir. `@islem_servisi` aynı kimlik zaten kayıtlıysa yeniden yazmaz, mevcut sonucu döner. Bağlantı koptuğunda/yanıt kaybolduğunda `SheetsRepo` aynı kimlikle yazımın düşüp düşmediğini okuyarak kontrol eder; bilinmiyorsa `BelirsizKayitHatasi` verir ve ekran "İşlemin durumunu kontrol et" düğmesi gösterir.
+- Oku-doğrula-yaz adımları (`@islem_servisi`, `@kilitli`) `repo.kilit()` altında çalışır; kilidin içindeki okumalar önbelleği atlar. Kilit süreç içidir: Streamlit Cloud'daki tek uygulama sürecindeki tüm oturumları korur, aynı anda elle çalıştırılan betikleri (init_sheets vb.) veya birden fazla süreci KORUMAZ.
+- Kayıt düğmeleri `views/ortak.kayit_dugmesi` ile yapılır: gönderim sırasında "Kaydediliyor…" ve pasif, başarıda işlem no ekranda kalır.
 
 SATIŞ:
 1. Satırlar: varyant, adet, birim fiyat (varsayılan = satis_fiyat, değiştirilebilir). İndirim tutar olarak girilir.
@@ -152,7 +155,7 @@ MÜŞTERİYE İADE (IADE): alacaklı (bakiyesi eksi) müşteriye para iadesi. Ka
 STOK DÜZELTME (sayım): fark kadar `stok_hareketleri`, açıklama zorunlu.
 
 İPTAL:
-- `islemler.iptal = 1`, `islemler.iptal_ref` = iptal kimliği (`IPT-...`); tüm bağlı stok/kasa hareketlerinin işareti ters çevrilmiş kopyaları, cari hareketlerinin borç/alacak yeri değiştirilmiş kopyaları yeni hareket olarak AYNI `islem_id` ile eklenir (stok ters kaydının tipi `IPTAL`, kasa/cari açıklaması "İptal (IPT-...)" ile başlar); bağlı taksitler ve bekleyen teslimatlar IPTAL olur. Tüm işlem tipleri (ACILIS, VIRMAN, IADE dahil) iptal edilebilir. Tahsilat iptalinde `tahsilat_dagitimlari` okunur, eksi işaretli kopyaları yazılır ve taksitlerin `odenen` değeri dağılım toplamından yeniden hesaplanır. Ödemesi alınmış taksiti olan satış iptal edilmeden önce uyarı gösterilir. İptal stoğu eksiye düşürecekse (eksi stok izni kapalıyken) engellenir. İptal sebebi zorunludur ve log'a yazılır.
+- `islemler.iptal = 1`, `islemler.iptal_ref` = iptal kimliği (`IPT-...`); tüm bağlı stok/kasa hareketlerinin işareti ters çevrilmiş kopyaları, cari hareketlerinin borç/alacak yeri değiştirilmiş kopyaları yeni hareket olarak AYNI `islem_id` ile eklenir (stok ters kaydının tipi `IPTAL`, kasa/cari açıklaması "İptal (IPT-...)" ile başlar); bağlı taksitler ve bekleyen teslimatlar IPTAL olur. Tüm işlem tipleri (ACILIS, VIRMAN, IADE dahil) iptal edilebilir. Tahsilat iptalinde `tahsilat_dagitimlari` okunur, eksi işaretli kopyaları yazılır ve taksitlerin `odenen` değeri dağılım toplamından yeniden hesaplanır. Ödemesi alınmış taksiti olan satış iptal edilmeden önce uyarı gösterilir. İptal stoğu eksiye düşürecekse (eksi stok izni kapalıyken) engellenir. İptal sebebi zorunludur ve log'a yazılır. İptal tek atomik yazımdır; yarıda kalmış eski bir iptal yeniden çalıştırılırsa ters kayıtlar asıl hareketlerle tek tek eşleştirilir (çoklu küme), yalnızca EKSİK olanlar eklenir ve önceki `IPT-` kimliği yeniden kullanılır — tek bir ters kayıt iptalin bittiğine kanıt sayılmaz.
 
 AYARLAR: `ayarlar` sekmesinde anahtar/değer. Sekmede olmayan anahtar için `schema.AYAR_VARSAYILANLARI` kullanılır; `init_sheets.py` eksik anahtarları varsayılanla ekler, mevcutlara dokunmaz.
 
@@ -164,17 +167,17 @@ WHATSAPP HATIRLATMA: `https://wa.me/90XXXXXXXXXX?text=...` linki üretilir (mesa
 
 ## 6. Ekranlar (st.navigation ile kenar menüsü)
 
-1. **Ana Sayfa**: bugünkü satış ve tahsilat toplamı; kasa bakiyeleri (Nakit/Banka/POS); geciken taksitler (sayı + toplam); bugün ve bu hafta vadesi gelenler; kritik seviyenin altındaki varyantlar; bu haftaki teslimatlar.
-2. **İşlem Gir**: sekmeler Satış / Alış / Tahsilat / Ödeme / Gider / Müşteriye iade. Varyant seçim kutusunda "Ürün – Renk – Ebat (Stok: N)" gösterilir. Satışta taksit seçilince ödeme planı önizlemesi kaydetmeden önce tablo olarak görünür.
+1. **Ana Sayfa**: ilk ekranda "Satış gir", "Tahsil et", "Geciken taksitler" hızlı düğmeleri; kasa bakiyeleri tek açılır özet içinde; bugünkü satış ve tahsilat toplamı; kasa bakiyeleri (Nakit/Banka/POS); geciken taksitler (sayı + toplam); bugün ve bu hafta vadesi gelenler; kritik seviyenin altındaki varyantlar; bu haftaki teslimatlar.
+2. **İşlem Gir**: üstte işlem seçici (Satış / Tahsilat / Gider / Alış / Ödeme / İade); yalnızca seçilen ekran çizilir. Satış üç adımdır: Ürün ve sepet → Ödeme → Özet ve kaydet; geri dönünce sepet ve girilen değerler (`sat_` önekli anahtarlar) korunur, toplam ve düğmeler alttaki yapışkan çubuktadır. Son giderler listesinde iptal edilenler "İptal edildi" olarak işaretlenir. Varyant seçim kutusunda "Ürün – Renk – Ebat (Stok: N)" gösterilir. Satışta taksit seçilince ödeme planı önizlemesi kaydetmeden önce tablo olarak görünür.
 3. **Stok**: ürün ve varyant listesi, arama/filtre, stok adedi, alış/satış fiyatı, kritik uyarısı (renkli). Ürün ekle, varyant ekle (renk + ebat), fiyat güncelle, pasifleştir, sayım düzeltme.
 4. **Taksitler**: filtreler (Geciken / Bugün / Bu hafta / Tümü); her satırda müşteri, vade, kalan, "Tahsil et" ve "WhatsApp" butonları. Müşteri bazlı ödeme planı.
-5. **Cariler**: müşteri/tedarikçi listesi ve bakiyesi; cari ekle/düzenle; hesap ekstresi (tarih aralıklı).
+5. **Cariler**: müşteri/tedarikçi listesi ve bakiyesi; toplamlar cari tipine göre ayrı (müşteri alacağı, müşteri avansı, tedarikçiye borç, tedarikçi avansı); cari ekle/düzenle; hesap ekstresi (tarih aralıklı).
 6. **Kasa**: hesap bazında hareketler, tarih filtresi, gün sonu özeti, virman, açılış bakiyesi.
 7. **Teslimat**: bekleyen teslimat/montaj listesi tarih sırasıyla, "Teslim edildi" işareti.
-8. **Raporlar**: aylık satış, brüt kâr (satış − birim_maliyet×adet), giderler, net; en çok satan varyantlar; taksit tahsilat oranı; Excel olarak indir (tüm sekmeler tek dosya, openpyxl).
+8. **Raporlar**: aylık satış, brüt kâr (satış − birim_maliyet×adet), giderler, net; en çok satan varyantlar; taksit tahsilat oranı; Excel olarak indir (tüm sekmeler tek dosya, openpyxl). Kullanıcı metinleri metin hücresi olarak yazılır, asla formül olmaz; tutar/adet kolonları sayı kalır.
 9. **Ayarlar**: gider kategorileri, eksi stok izni, WhatsApp mesaj şablonu, işlem geçmişi (log) görüntüleme, işlem iptali.
 
-Arayüz kuralları: geniş düzen (`layout="wide"`), telefonda da kullanılabilir olmalı; tarihler gg.aa.yyyy; tutarlar "1.234,56 ₺"; her kayıttan sonra `st.toast` ile onay; hatalar Türkçe ve anlaşılır.
+Arayüz kuralları: geniş düzen (`layout="wide"`), telefonda (390 px) da kullanılabilir olmalı; taksit/teslimat kartlarında müşteri, vade/tarih, kalan/durum önde, işlem no ve notlar açılır bölümde; tarihler gg.aa.yyyy; tutarlar "1.234,56 ₺"; her kayıttan sonra `st.toast` ile onay; hatalar Türkçe ve anlaşılır.
 
 ## 7. Güvenlik ve gizlilik (ZORUNLU)
 
@@ -203,7 +206,8 @@ Arayüz kuralları: geniş düzen (`layout="wide"`), telefonda da kullanılabili
   [gcp]
   service_account_json = '''{ ... }'''
   ```
-- Okuma: sekme başına `get_all_records()`; sonuç `st.cache_data(ttl=60)` ile önbelleğe alınır; her yazmadan sonra önbellek temizlenir.
+- Okuma: sekme başına `get_all_records()`; sonuç `st.cache_data(ttl=60)` ile önbelleğe alınır; önbellek anahtarında yazım sayacı vardır, her yazmadan sonra önbellek temizlenir.
+- İşlem yazımı: `uygula` → tek `batchUpdate` (appendCells + updateCells, metin `stringValue`, sayı `numberValue`; formül yorumlanmaz).
 - Kota hatası (429) alınırsa üstel bekleme ile en fazla 3 deneme.
 - `MemoryRepo`: aynı arayüz, sözlük tabanlı; testlerde ve `APP_MODE=demo` ile yerel denemede kullanılır.
 - `scripts/init_sheets.py`: eksik sekmeleri oluşturur, başlıkları yazar, "Perakende Müşteri" carisini ekler. Mevcut veriye dokunmaz (idempotent).
@@ -219,7 +223,7 @@ Her fazın sonunda: `pytest` geçer, `streamlit run app.py` hatasız açılır, 
 - **Faz 4 – Ana Sayfa, Kasa, Teslimat**.
 - **Faz 5 – Raporlar, Excel indir, İptal/ters kayıt, Ayarlar, log ekranı**.
 
-Zorunlu testler (en az): taksit bölme ve kuruş farkı; ay sonu vadeleri (31 Ocak → 28/29 Şubat); yetersiz stokta satış engeli; tahsilatın en eski taksitten dağıtılması; iptalin tüm bakiyeleri sıfırlaması; telefon normalizasyonu.
+Zorunlu testler (en az): taksit bölme ve kuruş farkı; ay sonu vadeleri (31 Ocak → 28/29 Şubat); yetersiz stokta satış engeli; tahsilatın en eski taksitten dağıtılması; iptalin tüm bakiyeleri sıfırlaması; telefon normalizasyonu; atomik yazım, kopan bağlantı/kaybolan yanıt sonrası güvenli yeniden deneme, yarım iptalin tamamlanması, eşzamanlı satış/tahsilat (`tests/test_guvenilirlik.py`).
 
 ## 10. Yapma listesi
 

@@ -15,11 +15,11 @@ R, K = repo(), kullanici()
 TIP_AD = {"MUSTERI": "Müşteri", "TEDARIKCI": "Tedarikçi"}
 
 
-def durum(bakiye) -> str:
+def durum(bakiye, tip: str) -> str:
     if bakiye > 0:
-        return "Bize borçlu"
+        return "Bize borçlu" if tip == "MUSTERI" else "Tedarikçide avansımız"
     if bakiye < 0:
-        return "Biz borçluyuz"
+        return "Müşteri avansı (biz borçluyuz)" if tip == "MUSTERI" else "Biz borçluyuz"
     return "—"
 
 
@@ -38,16 +38,19 @@ with tab_liste:
     gosterilen = [c for c in cariler
                   if (tip_kod is None or c.tip == tip_kod) and (not arama or arama in c.ad.casefold())]
 
+    oz = cari.bakiye_ozeti(cariler)
     m1, m2 = st.columns(2)
-    m1.metric("Müşterilerden alacağımız", tl(sum((c.bakiye for c in cariler if c.bakiye > 0), 0)))
-    m2.metric("Tedarikçilere borcumuz", tl(-sum((c.bakiye for c in cariler if c.bakiye < 0), 0)))
+    metrik(m1, "Müşterilerden alacağımız", tl(oz.musteri_alacagimiz),
+           f"Müşteri avansları (bizim borcumuz): {tl(oz.musteri_avanslari)}")
+    metrik(m2, "Tedarikçilere borcumuz", tl(oz.tedarikci_borcumuz),
+           f"Tedarikçideki avanslarımız: {tl(oz.tedarikci_avanslari)}")
 
     if not gosterilen:
         st.info("Kayıt yok.")
     else:
         st.dataframe(pd.DataFrame([{
             "Ad": c.ad, "Tip": TIP_AD.get(c.tip, c.tip), "Telefon": telefon.gosterim(c.telefon),
-            "Adres": c.adres, "Bakiye": tl(abs(c.bakiye)), "Durum": durum(c.bakiye),
+            "Adres": c.adres, "Bakiye": tl(abs(c.bakiye)), "Durum": durum(c.bakiye, c.tip),
         } for c in gosterilen]), hide_index=True)
 
 # ---------------------------------------------------------------------------
@@ -106,7 +109,7 @@ with tab_ekstre:
         m1.metric("Devreden", tl(e.devir))
         m2.metric("Borç", tl(e.toplam_borc))
         m3.metric("Alacak", tl(e.toplam_alacak))
-        metrik(m4, "Bakiye", tl(abs(e.son_bakiye)), durum(e.son_bakiye))
+        metrik(m4, "Bakiye", tl(abs(e.son_bakiye)), durum(e.son_bakiye, emap[eid].tip))
         if not e.satirlar:
             st.info("Bu tarih aralığında hareket yok.")
         else:

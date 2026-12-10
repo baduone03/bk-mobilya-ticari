@@ -9,7 +9,9 @@
   ve dağılımın eksi işaretli kopyaları yazılır (her taksitte odenen = Σ dağılım kalır).
 - Kayıt SİLİNMEZ.
 
-Yarıda kalan iptal tekrar çalıştırılırsa ters kayıtlar ikinci kez yazılmaz.
+Tüm iptal yazımı tek atomik istektir. Eski sürümlerde yarım kalmış bir iptal yeniden
+denendiğinde ters kayıtlar asıl hareketlerle tek tek eşlenir: yalnızca eksik olanlar
+yazılır, var olanlar tekrar oluşmaz.
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ from core.repo import Repo
 from services import ayarlar, stok
 from services import taksit as taksit_srv
 from services.ortak import (
-    SIFIR, IsKuraliHatasi, YazmaPaketi, aktif_mi, log_satiri, metin, tamsayi,
+    SIFIR, IsKuraliHatasi, YazmaPaketi, aktif_mi, kilitli, log_satiri, metin, tamsayi,
 )
 from utils.para import tl, yuvarla
 from utils.tarih import iso_zaman
@@ -49,13 +51,63 @@ def _bagli(repo: Repo, sekme: str, islem_id: str) -> list[dict]:
     return [k for k in repo.read(sekme) if str(k["islem_id"]) == islem_id]
 
 
-def _ters_kayit_var(stok_h, kasa_h, cari_h) -> bool:
-    return (any(metin(h["tip"]) == STOK_IPTAL_TIPI for h in stok_h)
-            or any(metin(h["aciklama"]).startswith(IPTAL_ONEKI) for h in kasa_h + cari_h))
+def _ters_mi(sekme: str, h: dict) -> bool:
+    if sekme == schema.STOK_HAREKETLERI:
+        return metin(h["tip"]) == STOK_IPTAL_TIPI
+    return metin(h["aciklama"]).startswith(IPTAL_ONEKI)
+
+
+def _iptal_ref_bul(hareketler: list[dict]) -> str | None:
+    """Önceki (yarım kalmış) denemenin iptal kimliği: 'İptal (IPT-...)' açıklamasından."""
+    for h in hareketler:
+        a = metin(h.get("aciklama"))
+        if a.startswith(f"{IPTAL_ONEKI} (") and ")" in a:
+            return a[len(IPTAL_ONEKI) + 2:a.index(")")]
+    return None
+
+
+def _eksik_tersler(sekme: str, hareketler: list[dict]) -> list[dict]:
+    """Ters kaydı henüz yazılmamış asıl hareketler.
+
+    Ters kayıtlar asıl hareketlerle çok-küme olarak eşlenir (stok: varyant + miktar,
+    kasa: hesap + tutar, cari: cari + borç/alacak yer değiştirmiş, dağılım: taksit +
+    tutar). Her ters kayıt yalnızca bir asıl hareketi karşılar; böylece yarım kalan bir
+    iptal yeniden denendiğinde yalnızca eksik olanlar yazılır, hiçbiri iki kez yazılmaz.
+    """
+    def anahtar(h, ters: bool):
+        if sekme == schema.STOK_HAREKETLERI:
+            m = tamsayi(h["miktar"], "miktar")
+            return (str(h["varyant_id"]), -m if ters else m)
+        if sekme == schema.KASA_HAREKETLERI:
+            t = yuvarla(h["tutar"])
+            return (metin(h["hesap"]), -t if ters else t)
+        if sekme == schema.CARI_HAREKETLERI:
+            b, a = yuvarla(h["borc"]), yuvarla(h["alacak"])
+            return (str(h["cari_id"]), a, b) if ters else (str(h["cari_id"]), b, a)
+        t = yuvarla(h["tutar"])  # tahsilat_dagitimlari
+        return (str(h["taksit_id"]), -t if ters else t)
+
+    if sekme == schema.TAHSILAT_DAGITIMLARI:
+        asil = [h for h in hareketler if yuvarla(h["tutar"]) > 0]
+        tersler = [h for h in hareketler if yuvarla(h["tutar"]) < 0]
+    else:
+        asil = [h for h in hareketler if not _ters_mi(sekme, h)]
+        tersler = [h for h in hareketler if _ters_mi(sekme, h)]
+    karsilanan: dict = defaultdict(int)
+    for h in tersler:
+        karsilanan[anahtar(h, ters=True)] += 1
+    eksik = []
+    for h in asil:
+        k = anahtar(h, ters=False)
+        if karsilanan[k] > 0:
+            karsilanan[k] -= 1
+        else:
+            eksik.append(h)
+    return eksik
 
 
 def _stok_etkisi(stok_h: list[dict]) -> dict[str, int]:
-    """İptal sonrası her varyantın stoğuna eklenecek miktar."""
+    """İptal sonrası her varyantın stoğuna eklenecek miktar (yalnız eksik tersler)."""
     etki: dict[str, int] = defaultdict(int)
     for h in stok_h:
         etki[str(h["varyant_id"])] -= tamsayi(h["miktar"], "miktar")
@@ -116,7 +168,7 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
             o.uyarilar.append(f"{n} taksitin ödenen tutarı geri alınacak.")
 
     # Stoktan düşen iptaller (alış, artı sayım) eksi stoğa yol açabilir
-    etki = _stok_etkisi(stok_h)
+    etki = _stok_etkisi(_eksik_tersler(schema.STOK_HAREKETLERI, stok_h))
     if any(v < 0 for v in etki.values()) and not ayarlar.oku(repo).eksi_stok_izni:
         mevcut = stok.stok_adetleri(repo)
         eksi = [vid for vid, v in etki.items() if mevcut.get(vid, 0) + v < 0]
@@ -129,8 +181,14 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
 # ---------------------------------------------------------------------------
 # İptal
 # ---------------------------------------------------------------------------
+@kilitli
 def iptal_et(repo: Repo, kullanici: str, islem_id: str, sebep: str) -> str:
-    """İşlemi iptal eder; iptal kimliğini (IPT-...) döner."""
+    """İşlemi iptal eder; iptal kimliğini (IPT-...) döner.
+
+    Ters kayıtlar, taksit/teslimat durumları ve `islemler.iptal` işareti TEK atomik
+    yazımda kaydedilir. Eski sürümlerden kalmış yarım bir iptal varsa yalnızca eksik
+    ters kayıtlar yazılır (önceki iptal kimliği kullanılır).
+    """
     sebep = metin(sebep)
     if not sebep:
         raise IsKuraliHatasi("İptal sebebi yazın.")
@@ -139,52 +197,47 @@ def iptal_et(repo: Repo, kullanici: str, islem_id: str, sebep: str) -> str:
         raise IsKuraliHatasi(o.engel)
     i = o.islem
     iid, tip = str(i["islem_id"]), metin(i["tip"])
-    iptal_ref = yeni_id("iptal")
     zaman = iso_zaman()
+
+    hareketler = {sekme: _bagli(repo, sekme, iid) for sekme in (
+        schema.STOK_HAREKETLERI, schema.KASA_HAREKETLERI, schema.CARI_HAREKETLERI)}
+    dagitimlar = _bagli(repo, schema.TAHSILAT_DAGITIMLARI, iid) if tip == "TAHSILAT" else []
+    iptal_ref = (_iptal_ref_bul(hareketler[schema.KASA_HAREKETLERI]
+                                + hareketler[schema.CARI_HAREKETLERI]) or yeni_id("iptal"))
     not_ = f"{IPTAL_ONEKI} ({iptal_ref})"
 
-    stok_h = _bagli(repo, schema.STOK_HAREKETLERI, iid)
-    kasa_h = _bagli(repo, schema.KASA_HAREKETLERI, iid)
-    cari_h = _bagli(repo, schema.CARI_HAREKETLERI, iid)
-    dagitimlar = _bagli(repo, schema.TAHSILAT_DAGITIMLARI, iid) if tip == "TAHSILAT" else []
-
     p = YazmaPaketi()
-    if not _ters_kayit_var(stok_h, kasa_h, cari_h):
-        for h in stok_h:
-            p.ekle(schema.STOK_HAREKETLERI, {
-                "hareket_id": yeni_id("stok_hareket"), "tarih": zaman,
-                "varyant_id": h["varyant_id"], "miktar": -tamsayi(h["miktar"], "miktar"),
-                "islem_id": iid, "tip": STOK_IPTAL_TIPI,
-            })
-        for h in kasa_h:
-            p.ekle(schema.KASA_HAREKETLERI, {
-                "hareket_id": yeni_id("kasa_hareket"), "tarih": zaman, "hesap": h["hesap"],
-                "tutar": -yuvarla(h["tutar"]), "islem_id": iid,
-                "aciklama": f"{not_}: {metin(h['aciklama'])}",
-            })
-        for h in cari_h:
-            p.ekle(schema.CARI_HAREKETLERI, {
-                "hareket_id": yeni_id("cari_hareket"), "tarih": zaman, "cari_id": h["cari_id"],
-                "borc": yuvarla(h["alacak"]), "alacak": yuvarla(h["borc"]), "islem_id": iid,
-                "aciklama": f"{not_}: {metin(h['aciklama'])}",
-            })
-        for d in dagitimlar:
-            p.ekle(schema.TAHSILAT_DAGITIMLARI, {
-                "dagitim_id": yeni_id("dagitim"), "islem_id": iid,
-                "taksit_id": d["taksit_id"], "tutar": -yuvarla(d["tutar"]),
-            })
-    p.ekle(schema.LOG, log_satiri(
-        kullanici, "IPTAL", iid,
-        f"{TIP_AD.get(tip, tip)} {tl(i['toplam'])} iptal edildi ({iptal_ref}). Sebep: {sebep}"))
-    p.yaz(repo)
+    for h in _eksik_tersler(schema.STOK_HAREKETLERI, hareketler[schema.STOK_HAREKETLERI]):
+        p.ekle(schema.STOK_HAREKETLERI, {
+            "hareket_id": yeni_id("stok_hareket"), "tarih": zaman,
+            "varyant_id": h["varyant_id"], "miktar": -tamsayi(h["miktar"], "miktar"),
+            "islem_id": iid, "tip": STOK_IPTAL_TIPI,
+        })
+    for h in _eksik_tersler(schema.KASA_HAREKETLERI, hareketler[schema.KASA_HAREKETLERI]):
+        p.ekle(schema.KASA_HAREKETLERI, {
+            "hareket_id": yeni_id("kasa_hareket"), "tarih": zaman, "hesap": h["hesap"],
+            "tutar": -yuvarla(h["tutar"]), "islem_id": iid,
+            "aciklama": f"{not_}: {metin(h['aciklama'])}",
+        })
+    for h in _eksik_tersler(schema.CARI_HAREKETLERI, hareketler[schema.CARI_HAREKETLERI]):
+        p.ekle(schema.CARI_HAREKETLERI, {
+            "hareket_id": yeni_id("cari_hareket"), "tarih": zaman, "cari_id": h["cari_id"],
+            "borc": yuvarla(h["alacak"]), "alacak": yuvarla(h["borc"]), "islem_id": iid,
+            "aciklama": f"{not_}: {metin(h['aciklama'])}",
+        })
+    yeni_dagitim = []
+    for d in _eksik_tersler(schema.TAHSILAT_DAGITIMLARI, dagitimlar):
+        k = {"dagitim_id": yeni_id("dagitim"), "islem_id": iid,
+             "taksit_id": d["taksit_id"], "tutar": -yuvarla(d["tutar"])}
+        yeni_dagitim.append(k)
+        p.ekle(schema.TAHSILAT_DAGITIMLARI, k)
 
-    # Taksit geri alma (tahsilat) / iptal (satış)
+    # Taksit geri alma (tahsilat): odenen = o taksitin tüm dağılımlarının toplamı
+    # (bu yazımdaki ters satırlar dahil). Azaltma değil yeniden hesap: tekrar güvenli.
     if tip == "TAHSILAT":
-        # odenen = o taksite ait tüm dağılım satırlarının toplamı (ters satırlar dahil).
-        # Azaltma yerine yeniden hesaplandığı için tekrar çalıştırmak güvenlidir.
         etkilenen = {str(d["taksit_id"]) for d in dagitimlar}
         toplamlar: dict[str, Decimal] = defaultdict(lambda: SIFIR)
-        for d in repo.read(schema.TAHSILAT_DAGITIMLARI):
+        for d in repo.read(schema.TAHSILAT_DAGITIMLARI) + yeni_dagitim:
             if str(d["taksit_id"]) in etkilenen:
                 toplamlar[str(d["taksit_id"])] += yuvarla(d["tutar"])
         for tid in sorted(etkilenen):
@@ -197,17 +250,22 @@ def iptal_et(repo: Repo, kullanici: str, islem_id: str, sebep: str) -> str:
                 degisiklik["durum"] = taksit_srv.durum_hesapla(yuvarla(t["tutar"]), yeni)
             if yeni == 0:
                 degisiklik["son_odeme_tarihi"] = ""
-            repo.update(schema.TAKSITLER, tid, degisiklik)
+            p.guncelle(schema.TAKSITLER, tid, degisiklik)
     if tip == "SATIS":
         for t in _bagli(repo, schema.TAKSITLER, iid):
             if metin(t["durum"]) != "IPTAL":
-                repo.update(schema.TAKSITLER, str(t["taksit_id"]), {"durum": "IPTAL"})
+                p.guncelle(schema.TAKSITLER, str(t["taksit_id"]), {"durum": "IPTAL"})
         for t in _bagli(repo, schema.TESLIMATLAR, iid):
             if metin(t["durum"]) == "BEKLIYOR":
-                repo.update(schema.TESLIMATLAR, str(t["teslimat_id"]), {"durum": "IPTAL"})
+                p.guncelle(schema.TESLIMATLAR, str(t["teslimat_id"]), {"durum": "IPTAL"})
 
-    # En son işlem işaretlenir: yarıda kalırsa iptal tekrar denenebilir.
-    repo.update(schema.ISLEMLER, iid, {"iptal": 1, "iptal_ref": iptal_ref})
+    p.guncelle(schema.ISLEMLER, iid, {"iptal": 1, "iptal_ref": iptal_ref})
+    p.ekle(schema.LOG, log_satiri(
+        kullanici, "IPTAL", iid,
+        f"{TIP_AD.get(tip, tip)} {tl(i['toplam'])} iptal edildi ({iptal_ref}). Sebep: {sebep}"))
+    # Yanıt kaybolursa: işlem bu iptal kimliğiyle işaretlenmiş mi?
+    p.kontrol = lambda r: metin((r.find(schema.ISLEMLER, iid) or {}).get("iptal_ref")) == iptal_ref
+    p.yaz(repo)
     return iptal_ref
 
 

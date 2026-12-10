@@ -1,11 +1,14 @@
 """Servislerin ortak yardımcıları (Streamlit'ten bağımsız)."""
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import Any, Callable
 
 from core import schema
-from core.repo import Repo, RepoHatasi
+from core.ids import ONEKLER, yeni_id
+from core.repo import Repo, RepoHatasi  # noqa: F401  (RepoHatasi dışarıya da sunulur)
 from utils.para import yuvarla
 from utils.tarih import iso_zaman
 
@@ -58,45 +61,104 @@ def tamsayi(deger, alan: str, *, en_az: int | None = None) -> int:
 # ---------------------------------------------------------------------------
 SIFIR = Decimal("0.00")
 
-# Yazma sırası: önce işlem başlığı (yarıda kalırsa iptal edilebilir görünsün),
+# Yazma sırası (atomik yazımda yalnızca okunabilirlik için): önce işlem başlığı,
 # sonra bağlı kayıtlar, en son log.
 _YAZMA_SIRASI = (
     schema.ISLEMLER, schema.ISLEM_SATIRLARI, schema.STOK_HAREKETLERI,
     schema.KASA_HAREKETLERI, schema.CARI_HAREKETLERI, schema.TAKSITLER,
-    schema.TAHSILAT_DAGITIMLARI, schema.TESLIMATLAR, schema.LOG,
+    schema.TAHSILAT_DAGITIMLARI, schema.TESLIMATLAR,
 )
 
 
 @dataclass
 class YazmaPaketi:
-    """Bir işlemin tüm satırları önce burada toplanır, sonra sekme başına
-    TEK `append_rows` çağrısıyla yazılır."""
+    """Bir işlemin tüm eklemeleri ve güncellemeleri önce burada toplanır, sonra
+    `Repo.uygula` ile TEK atomik yazımda gönderilir (ya hepsi ya hiçbiri).
+
+    kontrol: yanıt kaybolursa yazımın olup olmadığını taze okumayla söyler.
+    Verilmezse ilk eklenen kimlikli kaydın (ör. işlem başlığı) varlığına bakılır.
+    """
 
     satirlar: dict[str, list[dict]] = field(default_factory=dict)
+    guncellemeler: list[tuple[str, str, dict]] = field(default_factory=list)
+    kontrol: Callable[[Repo], bool] | None = None
 
     def ekle(self, sekme: str, kayit: dict) -> None:
         schema.kolonlar(sekme)
         self.satirlar.setdefault(sekme, []).append(kayit)
 
+    def guncelle(self, sekme: str, kayit_id: str, degisiklikler: dict) -> None:
+        schema.kolonlar(sekme)
+        self.guncellemeler.append((sekme, str(kayit_id), dict(degisiklikler)))
+
+    def _anahtar_kayit(self) -> tuple[str, str] | None:
+        for sekme in (*_YAZMA_SIRASI, *self.satirlar):
+            kolon = schema.ID_KOLONU.get(sekme)
+            if kolon and self.satirlar.get(sekme):
+                return sekme, str(self.satirlar[sekme][0][kolon])
+        return None
+
+    def kimlik(self) -> str:
+        a = self._anahtar_kayit()
+        return a[1] if a else ""
+
     def yaz(self, repo: Repo) -> None:
-        yazilan: list[str] = []
-        for sekme in _YAZMA_SIRASI:
-            if not self.satirlar.get(sekme):
-                continue
-            try:
-                repo.append_rows(sekme, self.satirlar[sekme])
-            except RepoHatasi as e:
-                if not yazilan:
-                    raise  # hiçbir şey yazılmadı; işlem hiç oluşmadı
-                islem_id = next((str(k.get("islem_id")) for k in self.satirlar.get(schema.ISLEMLER, [])
-                                 if k.get("islem_id")), "")
-                raise RepoHatasi(
-                    f"{e} İŞLEM YARIM KALDI"
-                    + (f" ({islem_id})" if islem_id else "")
-                    + ": bazı kayıtlar yazıldı, bazıları yazılamadı. Tekrar girmeden önce "
-                      "Ayarlar → İşlem iptali'nden bu işlemi iptal edin, sonra yeniden girin."
-                ) from e
-            yazilan.append(sekme)
+        sirali = {s: self.satirlar[s] for s in (*_YAZMA_SIRASI, schema.LOG, *self.satirlar)
+                  if self.satirlar.get(s)}
+        kontrol = self.kontrol
+        if kontrol is None and (a := self._anahtar_kayit()):
+            sekme, kid = a
+            kontrol = lambda r: r.find(sekme, kid) is not None  # noqa: E731
+        repo.uygula(sirali, self.guncellemeler, kontrol=kontrol, kimlik=self.kimlik())
+
+
+# ---------------------------------------------------------------------------
+# İşlem servisleri: kilit + aynı kimlikle güvenli yeniden deneme
+# ---------------------------------------------------------------------------
+def kayitli_islem(repo: Repo, islem_id: str) -> dict | None:
+    return repo.find(schema.ISLEMLER, metin(islem_id)) if metin(islem_id) else None
+
+
+def islem_servisi(tur: str, *, mevcut: Callable[[Repo, dict], Any] | None = None):
+    """İşlem yazan servis fonksiyonları için süsleyici.
+
+    - Fonksiyon süreç içi işlem kilidi altında çalışır: güncel veri okunur, doğrulanır
+      ve yazılır; aynı anda gelen ikinci işlem birincinin sonucunu görür.
+    - `islem_id` verilirse kayıt bu kimlikle yapılır. Bu kimlikte bir işlem zaten
+      varsa (önceki deneme yazılmış ama yanıtı kaybolmuşsa) YENİDEN YAZILMAZ;
+      mevcut kaydın sonucu döner. Böylece yeniden deneme çift kayıt üretmez.
+    """
+    onek = ONEKLER[tur]
+
+    def suslu(fn):
+        @functools.wraps(fn)
+        def sarmal(repo: Repo, kullanici: str, *args, islem_id: str | None = None, **kw):
+            kimlik = metin(islem_id)
+            if kimlik and not kimlik.startswith(f"{onek}-"):
+                raise IsKuraliHatasi("İşlem kimliği bu işlem türüne ait değil.")
+            with repo.kilit():
+                if kimlik:
+                    onceki = kayitli_islem(repo, kimlik)
+                    if onceki is not None:
+                        return mevcut(repo, onceki) if mevcut else str(onceki["islem_id"])
+                return fn(repo, kullanici, *args, islem_id=kimlik or yeni_id(tur), **kw)
+        return sarmal
+    return suslu
+
+
+def kilitli(fn):
+    """Kimlikli işlem açmayan yazma servisleri (ürün, cari, ayar...) için süreç içi kilit."""
+    @functools.wraps(fn)
+    def sarmal(repo: Repo, *args, **kw):
+        with repo.kilit():
+            return fn(repo, *args, **kw)
+    return sarmal
+
+
+def islem_durumu(repo: Repo, islem_id: str) -> dict | None:
+    """Kimliği verilen işlem kaydedilmiş mi? Güncel veriyle bakar (önbellek değil)."""
+    with repo.kilit():
+        return kayitli_islem(repo, islem_id)
 
 
 def tutar(deger, alan: str, *, sifir_olabilir: bool = False) -> Decimal:

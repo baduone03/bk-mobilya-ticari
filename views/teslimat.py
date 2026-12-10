@@ -4,7 +4,7 @@ import streamlit as st
 from services import teslimat
 from utils import telefon
 from utils.tarih import bugun, gosterim
-from views.ortak import bekleyen_bildirimi_goster, kaydet, kullanici, repo
+from views.ortak import bekleyen_bildirimi_goster, genis_dugme, kaydet, kullanici, repo
 
 bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
@@ -27,17 +27,18 @@ with tab_bekleyen:
         st.info("Bekleyen teslimat yok.")
     for t in liste:
         with st.container(border=True):
-            c1, c2, c3 = st.columns([2, 4, 1.5], vertical_alignment="center")
-            durum = (f":red[{(g - t.planlanan_tarih).days} gün gecikti]" if t.gecikmis(g)
-                     else ("**Bugün**" if t.planlanan_tarih == g else ""))
-            c1.markdown(f"**{gosterim(t.planlanan_tarih)}**  \n{durum}")
-            ek = " · 🔧 Montaj" if t.montaj else ""
-            tel = telefon.gosterim(t.telefon)
-            c2.markdown(f"**{t.cari_ad}**{(' · ' + tel) if tel else ''}{ek}  \n{t.adres}"
-                        + (f"  \n_{t.notlar}_" if t.notlar else ""))
-            if c3.button("Teslim edildi", key=f"tes_{t.teslimat_id}", type="primary"):
+            durum = (f":red[**{(g - t.planlanan_tarih).days} gün gecikti**]" if t.gecikmis(g)
+                     else ("**Bugün**" if t.planlanan_tarih == g else "Bekliyor"))
+            # İlk bakışta: müşteri, tarih, durum
+            st.markdown(f"**{t.cari_ad}**  \n{gosterim(t.planlanan_tarih)} · {durum}"
+                        + (" · 🔧 Montaj" if t.montaj else ""))
+            if genis_dugme("✔ Teslim edildi", key=f"tes_{t.teslimat_id}", type="primary"):
                 kaydet(f"teslim_{t.teslimat_id}", lambda t=t: teslimat.teslim_edildi(R, K, t.teslimat_id),
                        basari=f"Teslim edildi: {t.cari_ad} ({gosterim(t.planlanan_tarih)})")
+            with st.expander("Ayrıntılar (adres, telefon, not)"):
+                tel = telefon.gosterim(t.telefon)
+                st.markdown(f"Adres: {t.adres or '—'}  \nTelefon: {tel or '—'}  \n"
+                            f"İşlem no: `{t.islem_id}`" + (f"  \nNot: _{t.notlar}_" if t.notlar else ""))
 
 with tab_gecmis:
     diger = [t for t in teslimat.teslimatlar(R) if not t.bekliyor]

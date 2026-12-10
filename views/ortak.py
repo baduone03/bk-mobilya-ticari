@@ -11,8 +11,9 @@ from typing import Any, Callable
 
 import streamlit as st
 
-from core.repo import Repo, RepoHatasi
-from services.ortak import IsKuraliHatasi
+from core.ids import ONEKLER, yeni_id
+from core.repo import BelirsizKayitHatasi, Repo, RepoHatasi
+from services.ortak import IsKuraliHatasi, islem_durumu
 from utils.para import yuvarla
 
 _log = logging.getLogger("bk_mobilya")
@@ -91,16 +92,207 @@ def metrik(kap, etiket: str, deger, alt: str | None = None) -> None:
         kap.caption(alt)
 
 
-def tutar_girisi(etiket: str, *, key: str, deger=0, yardim: str | None = None) -> Decimal:
-    """TL tutarı girişi (st.number_input); Decimal olarak 2 haneye yuvarlanmış döner."""
-    v = st.number_input(
-        f"{etiket} (₺)", min_value=0.0, value=float(yuvarla(deger)), step=1.0,
-        format="%.2f", key=key, help=yardim,
-    )
+def tutar_girisi(etiket: str, *, key: str, deger=0, yardim: str | None = None,
+                 kalici: bool = False) -> Decimal:
+    """TL tutarı girişi (st.number_input); Decimal olarak 2 haneye yuvarlanmış döner.
+
+    kalici=True: değer oturumda tutulur (adımlar arası gidip gelince korunur);
+    `deger` yalnızca ilk açılışta kullanılır.
+    """
+    if kalici:
+        st.session_state.setdefault(key, float(yuvarla(deger)))
+        v = st.number_input(f"{etiket} (₺)", min_value=0.0, step=1.0, format="%.2f",
+                            key=key, help=yardim)
+    else:
+        v = st.number_input(
+            f"{etiket} (₺)", min_value=0.0, value=float(yuvarla(deger)), step=1.0,
+            format="%.2f", key=key, help=yardim,
+        )
     return yuvarla(v)
 
 
 def adet_girisi(etiket: str, *, key: str, deger: int = 0, en_az: int = 0,
-                yardim: str | None = None) -> int:
+                yardim: str | None = None, kalici: bool = False) -> int:
+    if kalici:
+        st.session_state.setdefault(key, int(deger))
+        return int(st.number_input(etiket, min_value=en_az, step=1, format="%d", key=key,
+                                   help=yardim))
     return int(st.number_input(etiket, min_value=en_az, value=int(deger), step=1,
                                format="%d", key=key, help=yardim))
+
+
+_STIL = """
+<style>
+/* Telefonda daha az boşluk: önemli düğmeler ilk ekrana sığsın */
+@media (max-width: 640px) {
+  .block-container, [data-testid="stMainBlockContainer"] {
+    padding-top: 3.2rem !important; padding-left: .8rem !important; padding-right: .8rem !important;
+  }
+  h1 { font-size: 1.55rem !important; padding-bottom: .25rem !important; }
+  [data-testid="stMetricValue"] { font-size: 1.35rem !important; }
+}
+/* Toplam + Kaydet çubuğu ekranın altına yapışır */
+[class*="st-key-alt_cubuk"] {
+  position: sticky; bottom: 0; z-index: 50;
+  background: var(--background-color, #ffffff);
+  border-top: 1px solid #e6dccf; padding: .5rem 0 .6rem 0;
+}
+/* Ana sayfa hızlı düğmeleri: büyük dokunma alanı */
+[class*="st-key-hizli"] button { min-height: 3.1rem; font-size: 1.05rem; }
+</style>
+"""
+
+
+def stil_yukle() -> None:
+    st.markdown(_STIL, unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------------------
+# Kalıcı form durumu (adımlı satış vb.)
+# ---------------------------------------------------------------------------
+KALICI_ONEKLER = ("sat_",)
+
+
+def kalici_durumu_koru() -> None:
+    """Ekranda o an çizilmeyen widget'ların değerlerini korur.
+
+    Streamlit, bir çalıştırmada çizilmeyen widget'ın değerini siler. Satış adımları
+    arasında geri dönünce girilen değerler kaybolmasın diye app.py her çalıştırmada
+    bu önekli anahtarları yeniden atar.
+    """
+    for k in list(st.session_state.keys()):
+        if isinstance(k, str) and k.startswith(KALICI_ONEKLER):
+            st.session_state[k] = st.session_state[k]
+
+
+def kalici_temizle(*onekler: str) -> None:
+    for k in list(st.session_state.keys()):
+        if isinstance(k, str) and k.startswith(onekler):
+            del st.session_state[k]
+
+
+def genis(fn, *args, **kw):
+    """Tam genişlik öğe (düğme, popover, link) — telefonda kolay basılır; eski sürümlerle uyumlu."""
+    try:
+        return fn(*args, width="stretch", **kw)
+    except TypeError:
+        return fn(*args, use_container_width=True, **kw)
+
+
+def genis_dugme(etiket: str, **kw) -> bool:
+    return genis(st.button, etiket, **kw)
+
+
+# ---------------------------------------------------------------------------
+# Kayıt akışı: "Kaydediliyor…", işlem numaralı sonuç, durum sorgulama
+# ---------------------------------------------------------------------------
+def _k(anahtar: str, ad: str) -> str:
+    return f"_kayit_{ad}_{anahtar}"
+
+
+def bekleyen_kimlik(anahtar: str, tur: str) -> str:
+    """Bu form için kaydedilecek işlemin kimliği: kayıt başarıyla bitene kadar aynı kalır.
+    Böylece kesintiden sonra tekrar basmak aynı kimlikle gider ve çift kayıt oluşmaz."""
+    k = _k(anahtar, "kimlik")
+    if not st.session_state.get(k, "").startswith(ONEKLER[tur] + "-"):
+        st.session_state[k] = yeni_id(tur)
+    return st.session_state[k]
+
+
+def kayit_sonucu_goster(anahtar: str) -> None:
+    """Son başarılı kaydın mesajını (işlem numarasıyla) kapatılana kadar gösterir."""
+    mesaj = st.session_state.get(_k(anahtar, "sonuc"))
+    if mesaj:
+        c1, c2 = st.columns([5, 1], vertical_alignment="center")
+        c1.success(mesaj, icon="✅")
+        if c2.button("Tamam", key=_k(anahtar, "tamam")):
+            st.session_state.pop(_k(anahtar, "sonuc"), None)
+            st.rerun()
+
+
+def kayit_dugmesi(anahtar: str, etiket: str, islem: Callable[[str | None], Any], *,
+                  basari: Callable[[Any], str], tur: str | None = None,
+                  hazir: bool = True, temizle: Callable[[], None] | None = None,
+                  durum_sorgu: Callable[[str | None], str | None] | None = None,
+                  form: bool = False, uyari: Callable[[Any], str | None] | None = None) -> None:
+    """Kaydet düğmesi ve kaydın tüm durumları.
+
+    - Basılınca düğme "Kaydediliyor…" olur ve devre dışı kalır (tekrar basılamaz).
+    - tur verilirse işlem kimliği önceden üretilir ve `islem(kimlik)` ile gönderilir.
+    - Başarıda işlem numaralı mesaj ekranda kalır (kayit_sonucu_goster), form temizlenir.
+    - Bağlantı koparsa "İşlemin durumunu kontrol et" düğmesi aynı kimlikle sorgular.
+    durum_sorgu(kimlik): kayıt yapılmışsa sonuç mesajı, değilse None döner.
+    """
+    gonder = _k(anahtar, "gonder")
+    belirsiz = _k(anahtar, "belirsiz")
+    hata = _k(anahtar, "hata")
+    kimlik = bekleyen_kimlik(anahtar, tur) if tur else None
+
+    def _sorgu(k):
+        if durum_sorgu is not None:
+            return durum_sorgu(k)
+        i = islem_durumu(repo(), k) if k else None
+        return f"Kayıt bulundu: {k}" if i else None
+
+    if st.session_state.get(hata):
+        st.error(st.session_state.pop(hata))
+    if st.session_state.get(belirsiz):
+        st.warning("Bağlantı koptu; son kaydın yapılıp yapılmadığı doğrulanamadı. "
+                   + (f"İşlem numarası: **{kimlik}**. " if kimlik else "")
+                   + "Tekrar kaydetmeden önce durumu kontrol edin.", icon="⚠️")
+        if st.button("İşlemin durumunu kontrol et", key=_k(anahtar, "sorgu"), type="secondary"):
+            try:
+                mesaj = _sorgu(kimlik)
+            except RepoHatasi as e:
+                st.error(f"Durum sorgulanamadı: {e}")
+            else:
+                st.session_state.pop(belirsiz, None)
+                if mesaj:
+                    st.session_state[_k(anahtar, "sonuc")] = mesaj
+                    st.session_state.pop(_k(anahtar, "kimlik"), None)
+                    if temizle:
+                        temizle()
+                else:
+                    st.session_state[hata] = ("Kayıt yapılmamış. Bilgileri kontrol edip tekrar "
+                                              "kaydedebilirsiniz (aynı işlem numarasıyla gider, "
+                                              "çift kayıt oluşmaz).")
+                st.rerun()
+
+    calisiyor = bool(st.session_state.get(gonder))
+    dugme = st.form_submit_button if form else st.button
+    ek = {} if form else {"key": _k(anahtar, "dugme")}
+    try:
+        dugme("Kaydediliyor…" if calisiyor else etiket, type="primary",
+              disabled=calisiyor or not hazir, width="stretch",
+              on_click=lambda: st.session_state.__setitem__(gonder, True), **ek)
+    except TypeError:  # eski sürüm: width yok
+        dugme("Kaydediliyor…" if calisiyor else etiket, type="primary",
+              disabled=calisiyor or not hazir, use_container_width=True,
+              on_click=lambda: st.session_state.__setitem__(gonder, True), **ek)
+    if not calisiyor:
+        return
+
+    st.session_state.pop(gonder, None)  # tek sefer: tekrar çalıştırmada yeniden gönderilmez
+    try:
+        with st.spinner("Kaydediliyor…"):
+            sonuc = islem(kimlik)
+    except BelirsizKayitHatasi:
+        st.session_state[belirsiz] = True
+        st.rerun()
+    except (IsKuraliHatasi, RepoHatasi) as e:
+        st.session_state[hata] = str(e)
+        st.rerun()
+    except Exception:
+        _log.exception("Beklenmeyen hata (%s)", anahtar)
+        st.session_state[belirsiz] = True
+        st.rerun()
+    mesaj = basari(sonuc)
+    st.session_state[_k(anahtar, "sonuc")] = mesaj
+    st.session_state["_bildirim"] = mesaj
+    ek_uyari = uyari(sonuc) if uyari else None
+    if ek_uyari:
+        st.session_state["_uyari"] = ek_uyari
+    st.session_state.pop(_k(anahtar, "kimlik"), None)
+    if temizle:
+        temizle()
+    st.rerun()

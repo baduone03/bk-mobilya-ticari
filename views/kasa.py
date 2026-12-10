@@ -7,7 +7,9 @@ from core import schema
 from services import kasa, rapor
 from utils.para import tl
 from utils.tarih import bugun, gosterim
-from views.ortak import bekleyen_bildirimi_goster, kaydet, kullanici, repo, tutar_girisi
+from views.ortak import (
+    bekleyen_bildirimi_goster, kayit_dugmesi, kayit_sonucu_goster, kullanici, repo, tutar_girisi,
+)
 
 bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
@@ -77,6 +79,7 @@ with tab_gunsonu:
         st.info(f"{gosterim(gun)} günü kasa hareketi yok.")
 
 with tab_virman:
+    kayit_sonucu_goster("virman")
     st.caption("Hesaplar arası aktarım (ör. POS → Banka, Nakit → Banka). Toplam kasa değişmez; "
                "raporlarda gelir veya gider sayılmaz.")
     c1, c2, c3 = st.columns(3)
@@ -92,16 +95,14 @@ with tab_virman:
     v_uyari = kasa.bakiye_uyarisi(R, v_kaynak, v_tutar) if v_tutar > 0 else None
     if v_uyari:
         st.warning(v_uyari)
-    if st.button("Virmanı kaydet", type="primary", key="virman_kaydet"):
-        def _virman():
-            sonuc = kasa.virman(R, K, kaynak=v_kaynak, hedef=v_hedef, tutar=v_tutar,
-                                aciklama=v_aciklama)
-            st.session_state["virman_no"] = vno + 1
-            return sonuc
-
-        kaydet("virman", _virman,
-               basari=f"Virman kaydedildi: {HESAP_AD[v_kaynak]} → {HESAP_AD[v_hedef]} {tl(v_tutar)}",
-               imza=(v_kaynak, v_hedef, str(v_tutar)))
+    kayit_dugmesi(
+        "virman", "Virmanı kaydet",
+        lambda kimlik: kasa.virman(R, K, kaynak=v_kaynak, hedef=v_hedef, tutar=v_tutar,
+                                   aciklama=v_aciklama, islem_id=kimlik),
+        tur="VIRMAN", hazir=v_tutar > 0,
+        basari=lambda iid: (f"Virman kaydedildi — İşlem no: {iid} — "
+                            f"{HESAP_AD[v_kaynak]} → {HESAP_AD[v_hedef]} {tl(v_tutar)}"),
+        temizle=lambda: st.session_state.__setitem__("virman_no", vno + 1))
 
 with tab_acilis:
     st.caption("Programa geçmeden önce hesaplarda bulunan para. Her hesap için bir kez girilir; "
@@ -117,17 +118,20 @@ with tab_acilis:
     if not girilmemis:
         st.info("Tüm hesapların açılış bakiyesi girilmiş.")
     else:
-        with st.form("acilis_kaydet"):
-            c1, c2, c3 = st.columns(3)
-            a_hesap = c1.selectbox("Hesap *", girilmemis, format_func=HESAP_AD.get)
-            with c2:
-                a_tutar = tutar_girisi("Açılış bakiyesi *", key="acilis_tutar")
-            a_tarih = c3.date_input("Tarih *", value=g, max_value=g, format="DD.MM.YYYY",
-                                    help="Bakiyenin geçerli olduğu gün (o günün başına yazılır).")
-            a_aciklama = st.text_input("Açıklama")
-            if st.form_submit_button("Açılış bakiyesini kaydet", type="primary"):
-                kaydet("acilis",
-                       lambda: kasa.acilis_bakiyesi(R, K, hesap=a_hesap, tutar=a_tutar,
-                                                    tarih=a_tarih, aciklama=a_aciklama),
-                       basari=f"Açılış bakiyesi kaydedildi: {HESAP_AD[a_hesap]} {tl(a_tutar)}",
-                       imza=(a_hesap, str(a_tutar)))
+        kayit_sonucu_goster("acilis")
+        ano = st.session_state.get("acilis_no", 0)
+        c1, c2, c3 = st.columns(3)
+        a_hesap = c1.selectbox("Hesap *", girilmemis, format_func=HESAP_AD.get, key=f"acilis_hesap_{ano}")
+        with c2:
+            a_tutar = tutar_girisi("Açılış bakiyesi *", key=f"acilis_tutar_{ano}")
+        a_tarih = c3.date_input("Tarih *", value=g, max_value=g, format="DD.MM.YYYY",
+                                key=f"acilis_tarih_{ano}",
+                                help="Bakiyenin geçerli olduğu gün (o günün başına yazılır).")
+        a_aciklama = st.text_input("Açıklama", key=f"acilis_aciklama_{ano}")
+        kayit_dugmesi(
+            "acilis", "Açılış bakiyesini kaydet",
+            lambda kimlik: kasa.acilis_bakiyesi(R, K, hesap=a_hesap, tutar=a_tutar, tarih=a_tarih,
+                                                aciklama=a_aciklama, islem_id=kimlik),
+            tur="ACILIS", hazir=a_tutar > 0,
+            basari=lambda iid: f"Açılış bakiyesi kaydedildi — İşlem no: {iid} — {HESAP_AD[a_hesap]} {tl(a_tutar)}",
+            temizle=lambda: st.session_state.__setitem__("acilis_no", ano + 1))

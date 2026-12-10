@@ -12,6 +12,9 @@ st.set_page_config(page_title="BK Mobilya", page_icon="🪑", layout="wide")
 
 from core.auth import giris_kontrolu  # noqa: E402
 from core.repo import RepoHatasi, demo_modu, get_repo  # noqa: E402
+from views.ortak import kalici_durumu_koru, stil_yukle  # noqa: E402
+
+stil_yukle()
 
 # 1) Yetki kontrolü: her sayfadan ÖNCE çalışır.
 kullanici = giris_kontrolu()
@@ -29,6 +32,9 @@ except RepoHatasi as e:
 except Exception:
     st.error("Veri tablosuna bağlanılamadı. Ayarları (secrets) kontrol edin.")
     st.stop()
+
+# Adımlı formların (satış) değerleri sayfa/adım değişince kaybolmasın
+kalici_durumu_koru()
 
 # 3) Kenar menüsü
 with st.sidebar:

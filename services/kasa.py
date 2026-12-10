@@ -15,7 +15,9 @@ from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
 from services import rapor
-from services.ortak import IsKuraliHatasi, YazmaPaketi, aktif_mi, kasa_hesabi, log_satiri, metin
+from services.ortak import (
+    IsKuraliHatasi, YazmaPaketi, aktif_mi, islem_servisi, kasa_hesabi, log_satiri, metin,
+)
 from services.ortak import tutar as tutar_dogrula
 from utils.para import tl, yuvarla
 from utils.tarih import TZ, bugun, iso_zaman
@@ -32,8 +34,9 @@ def gecerli_acilislar(repo: Repo) -> dict[str, dict]:
     return sonuc
 
 
+@islem_servisi("ACILIS")
 def acilis_bakiyesi(repo: Repo, kullanici: str, *, hesap: str, tutar, tarih: date | None = None,
-                    aciklama: str = "") -> str:
+                    aciklama: str = "", islem_id: str) -> str:
     """Hesaba başlangıç bakiyesi girer. tarih verilirse o günün başına (00:00) yazılır;
     böylece aynı günün diğer hareketlerinden önce sıralanır."""
     hesap = kasa_hesabi(hesap)
@@ -48,7 +51,6 @@ def acilis_bakiyesi(repo: Repo, kullanici: str, *, hesap: str, tutar, tarih: dat
             f"({tl(mevcut['toplam'])}, {mevcut['islem_id']}). Değiştirmek için önce "
             "Ayarlar > İşlem iptali ekranından o kaydı iptal edin.")
     zaman = iso_zaman(datetime.combine(gun, time(0, 0), tzinfo=TZ)) if tarih else iso_zaman()
-    islem_id = yeni_id("ACILIS")
 
     p = YazmaPaketi()
     p.ekle(schema.ISLEMLER, {
@@ -65,15 +67,15 @@ def acilis_bakiyesi(repo: Repo, kullanici: str, *, hesap: str, tutar, tarih: dat
     return islem_id
 
 
+@islem_servisi("VIRMAN")
 def virman(repo: Repo, kullanici: str, *, kaynak: str, hedef: str, tutar,
-           aciklama: str = "", zaman: datetime | None = None) -> str:
+           aciklama: str = "", zaman: datetime | None = None, islem_id: str) -> str:
     """Kaynak hesaptan hedef hesaba para aktarır (ör. POS → Banka, Nakit → Banka)."""
     kaynak, hedef = kasa_hesabi(kaynak), kasa_hesabi(hedef)
     if kaynak == hedef:
         raise IsKuraliHatasi("Kaynak ve hedef hesap aynı olamaz.")
     miktar = tutar_dogrula(tutar, "Tutar")
     tarih = iso_zaman(zaman) if zaman else iso_zaman()
-    islem_id = yeni_id("VIRMAN")
     yon = f"{HESAP_AD[kaynak]} → {HESAP_AD[hedef]}"
 
     p = YazmaPaketi()

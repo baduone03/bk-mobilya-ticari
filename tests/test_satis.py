@@ -151,14 +151,15 @@ def test_perakende_teslimatta_adres_zorunlu(repo):
     assert repo.read(schema.ISLEMLER)[-1]["tip"] != "SATIS"  # hiçbir şey yazılmadı
 
 
-def test_sekme_basina_tek_append(repo, monkeypatch):
+def test_tek_atomik_yazim(repo, monkeypatch):
+    """Satışın tüm satırları tek `uygula` çağrısında, sekme başına bir listeyle gider."""
     _, a, b = katalog(repo)
     cagrilar = []
-    asil = repo.append_rows
-    monkeypatch.setattr(repo, "append_rows", lambda s, k: (cagrilar.append(s), asil(s, k)))
+    asil = repo.uygula
+    monkeypatch.setattr(repo, "uygula", lambda e, g=(), **kw: (cagrilar.append((list(e), g)), asil(e, g, **kw)))
     satis.pesin_satis(repo, K, odeme_hesabi="NAKIT", satirlar=[
         {"varyant_id": a, "adet": 1, "birim_fiyat": 1500},
         {"varyant_id": b, "adet": 1, "birim_fiyat": 650},
     ])
-    assert cagrilar == [schema.ISLEMLER, schema.ISLEM_SATIRLARI, schema.STOK_HAREKETLERI,
-                        schema.KASA_HAREKETLERI, schema.LOG]
+    assert cagrilar == [([schema.ISLEMLER, schema.ISLEM_SATIRLARI, schema.STOK_HAREKETLERI,
+                          schema.KASA_HAREKETLERI, schema.LOG], [])]

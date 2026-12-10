@@ -16,9 +16,17 @@ def _a1(hucre):
     return int(m.group(2)), kol
 
 
+class BaglantiHatasi(ConnectionError):
+    """requests.ConnectionError benzeri: durum kodu yok."""
+
+
+_sayac = iter(range(1000, 100000))
+
+
 class FakeWorksheet:
     def __init__(self, title, satirlar=None):
         self.title = title
+        self.id = next(_sayac)
         self.satirlar = [list(s) for s in (satirlar or [])]
         self.cagri = {"get_values": 0, "append_rows": 0}
         self.kota_hatasi = 0  # sonraki N çağrıda 429 fırlat
@@ -62,11 +70,54 @@ class FakeWorksheet:
             satir[c - 1] = g["values"][0][0]
 
 
+def _hucre_degeri(h):
+    d = h.get("userEnteredValue", {})
+    if "numberValue" in d:
+        return d["numberValue"]
+    if "stringValue" in d:
+        return d["stringValue"]
+    assert not d, d
+    return ""
+
+
 class FakeSpreadsheet:
     id = "sahte-tablo"
 
     def __init__(self, sayfalar=None):
         self.sayfalar = {ws.title: ws for ws in (sayfalar or [])}
+        # batch_update arıza enjeksiyonu: "once" = yazmadan bağlantı hatası,
+        # "sonra" = yazıp yanıtı kaybet. Liste sırayla tüketilir.
+        self.arizalar: list[str] = []
+        self.batch_cagri = 0
+
+    def batch_update(self, govde):
+        self.batch_cagri += 1
+        ariza = self.arizalar.pop(0) if self.arizalar else None
+        if ariza == "once":
+            raise BaglantiHatasi("bağlantı koptu (istek ulaşmadı)")
+        idden = {ws.id: ws for ws in self.sayfalar.values()}
+        # atomik: önce kopyada uygula, sonra hepsini birden yerine koy
+        kopya = {i: [list(r) for r in ws.satirlar] for i, ws in idden.items()}
+        for istek in govde["requests"]:
+            if "appendCells" in istek:
+                a = istek["appendCells"]
+                assert a["fields"] == "userEnteredValue"
+                for row in a["rows"]:
+                    kopya[a["sheetId"]].append([_hucre_degeri(h) for h in row["values"]])
+            elif "updateCells" in istek:
+                u = istek["updateCells"]
+                st = u["start"]
+                satir = kopya[st["sheetId"]][st["rowIndex"]]
+                c = st["columnIndex"]
+                satir.extend([""] * (c + 1 - len(satir)))
+                satir[c] = _hucre_degeri(u["rows"][0]["values"][0])
+            else:
+                raise AssertionError(istek)
+        for i, ws in idden.items():
+            ws.satirlar = kopya[i]
+        if ariza == "sonra":
+            raise BaglantiHatasi("yanıt kayboldu (yazım yapıldı)")
+        return {}
 
     def worksheets(self):
         return list(self.sayfalar.values())

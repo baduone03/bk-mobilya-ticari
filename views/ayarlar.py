@@ -7,7 +7,10 @@ from core import schema
 from services import ayarlar, iptal
 from utils.para import tl
 from utils.tarih import bugun, gosterim, tarih_coz
-from views.ortak import bekleyen_bildirimi_goster, kaydet, kullanici, repo
+from services.ortak import aktif_mi, islem_durumu
+from views.ortak import (
+    bekleyen_bildirimi_goster, kaydet, kayit_dugmesi, kayit_sonucu_goster, kullanici, repo,
+)
 
 bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
@@ -65,6 +68,7 @@ with tab_genel:
 with tab_iptal:
     st.caption("Kayıtlar silinmez: iptal, işlemin tüm stok/kasa/cari hareketlerini ters kayıtla "
                "geri alır ve işlemi 'iptal' olarak işaretler. Bu işlem geri alınamaz.")
+    kayit_sonucu_goster("iptal")
     islemler = iptal.iptal_edilebilir_islemler(R)
     cariler = {str(c["cari_id"]): str(c["ad"]) for c in R.read(schema.CARILER)}
     c1, c2, c3 = st.columns([1, 1, 2])
@@ -122,19 +126,25 @@ with tab_iptal:
                 if o.engel:
                     st.error(o.engel)
                 else:
-                    with st.form(f"iptal_{secili}"):
-                        sebep = st.text_input("İptal sebebi *")
-                        onay = st.checkbox("Bu işlemi iptal etmek istediğimi onaylıyorum")
-                        if st.form_submit_button("İşlemi iptal et", type="primary"):
-                            if not onay:
-                                st.error("Devam etmek için onay kutusunu işaretleyin.")
-                            else:
-                                def _iptal():
-                                    ref = iptal.iptal_et(R, K, secili, sebep)
-                                    st.session_state.pop("iptal_secim", None)
-                                    return ref
-                                kaydet("iptal", _iptal,
-                                       basari=lambda ref: f"İşlem iptal edildi: {secili} ({ref})")
+                    sebep = st.text_input("İptal sebebi *", key=f"iptal_sebep_{secili}")
+                    onay = st.checkbox("Bu işlemi iptal etmek istediğimi onaylıyorum",
+                                       key=f"iptal_onay_{secili}")
+
+                    def _iptal(_kimlik, secili=secili, sebep=sebep):
+                        return iptal.iptal_et(R, K, secili, sebep)
+
+                    def _iptal_durumu(_kimlik, secili=secili):
+                        i = islem_durumu(R, secili)
+                        return (f"İşlem iptal edilmiş: {secili} ({i['iptal_ref']})"
+                                if i and aktif_mi(i["iptal"]) else None)
+
+                    kayit_dugmesi(
+                        "iptal", "İşlemi iptal et", _iptal, hazir=onay and bool(sebep.strip()),
+                        basari=lambda ref, secili=secili: f"İşlem iptal edildi: {secili} — İptal no: {ref}",
+                        durum_sorgu=_iptal_durumu,
+                        temizle=lambda: st.session_state.pop("iptal_secim", None))
+                    if not onay or not sebep.strip():
+                        st.caption("İptal için sebep yazın ve onay kutusunu işaretleyin.")
 
 # ---------------------------------------------------------------------------
 # İşlem geçmişi (log)

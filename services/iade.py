@@ -12,7 +12,9 @@ from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
 from services import cari
-from services.ortak import SIFIR, IsKuraliHatasi, YazmaPaketi, kasa_hesabi, log_satiri, metin
+from services.ortak import (
+    SIFIR, IsKuraliHatasi, YazmaPaketi, islem_servisi, kasa_hesabi, log_satiri, metin,
+)
 from services.ortak import tutar as tutar_dogrula
 from utils.para import tl, yuvarla
 from utils.tarih import iso_zaman
@@ -34,8 +36,9 @@ def asim_uyarisi(repo: Repo, cari_id: str, tutar) -> str | None:
     return None
 
 
+@islem_servisi("IADE")
 def iade(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
-         aciklama: str = "", zaman: datetime | None = None) -> str:
+         aciklama: str = "", zaman: datetime | None = None, islem_id: str) -> str:
     if not metin(cari_id):
         raise IsKuraliHatasi("Müşteri seçin.")
     c = repo.find(schema.CARILER, metin(cari_id))
@@ -49,7 +52,6 @@ def iade(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
     if uyari:
         raise IsKuraliHatasi(uyari)
     tarih = iso_zaman(zaman) if zaman else iso_zaman()
-    islem_id = yeni_id("IADE")
 
     p = YazmaPaketi()
     p.ekle(schema.ISLEMLER, {
