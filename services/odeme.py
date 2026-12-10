@@ -6,14 +6,15 @@ from datetime import datetime
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
-from services.ortak import IsKuraliHatasi, YazmaPaketi, kasa_hesabi, log_satiri, metin
+from services.ortak import IsKuraliHatasi, YazmaPaketi, islem_servisi, kasa_hesabi, log_satiri, metin
 from services.ortak import tutar as tutar_dogrula
 from utils.para import tl
 from utils.tarih import iso_zaman
 
 
+@islem_servisi("ODEME")
 def odeme(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
-          aciklama: str = "", zaman: datetime | None = None) -> str:
+          aciklama: str = "", zaman: datetime | None = None, islem_id: str) -> str:
     if not metin(cari_id):
         raise IsKuraliHatasi("Tedarikçi seçin.")
     c = repo.find(schema.CARILER, metin(cari_id))
@@ -24,7 +25,6 @@ def odeme(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
     miktar = tutar_dogrula(tutar, "Tutar")
     hesap = kasa_hesabi(odeme_hesabi)
     tarih = iso_zaman(zaman) if zaman else iso_zaman()
-    islem_id = yeni_id("ODEME")
 
     p = YazmaPaketi()
     p.ekle(schema.ISLEMLER, {

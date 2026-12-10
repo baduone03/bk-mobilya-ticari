@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from core import schema
 from core.repo import Repo, RepoHatasi
-from services.ortak import IsKuraliHatasi, aktif_mi, log_satiri, metin
+from services.ortak import IsKuraliHatasi, YazmaPaketi, aktif_mi, kilitli, log_satiri, metin
 
 ORNEK_ALANLAR = {"ad": "Ayşe Yılmaz", "sira": 2, "taksit_sayisi": 6,
                  "vade": "31.01.2027", "kalan": "3.333,33 ₺"}
@@ -55,12 +55,17 @@ def oku(repo: Repo) -> Ayarlar:
                    gider_kategorileri=kategoriler, whatsapp_sablonu=sablon)
 
 
+@kilitli
 def _yaz(repo: Repo, kullanici: str, anahtar: str, deger: str, log_detay: str) -> None:
+    p = YazmaPaketi()
     if repo.find(schema.AYARLAR, anahtar) is None:
-        repo.append_rows(schema.AYARLAR, [{"anahtar": anahtar, "deger": deger}])
+        p.ekle(schema.AYARLAR, {"anahtar": anahtar, "deger": deger})
     else:
-        repo.update(schema.AYARLAR, anahtar, {"deger": deger})
-    repo.append_rows(schema.LOG, [log_satiri(kullanici, "AYAR", anahtar, log_detay)])
+        p.guncelle(schema.AYARLAR, anahtar, {"deger": deger})
+    p.ekle(schema.LOG, log_satiri(kullanici, "AYAR", anahtar, log_detay))
+    # Güncellemede kimlikli ekleme yok; değerin yazılıp yazılmadığına bakılır
+    p.kontrol = lambda r: metin((r.find(schema.AYARLAR, anahtar) or {}).get("deger")) == deger
+    p.yaz(repo)
 
 
 def eksi_stok_izni_ayarla(repo: Repo, kullanici: str, izin: bool) -> None:

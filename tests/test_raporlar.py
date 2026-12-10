@@ -86,3 +86,36 @@ def test_excel_tum_sekmeler(repo):
         assert ws.max_row == len(repo.read(sekme)) + 1
     assert wb["cariler"]["D3"].value == "05321234567"  # telefon metin olarak kalır
     assert stok  # modül kullanımda
+
+
+def test_excel_kullanici_metni_formul_olmaz_sayilar_sayi_kalir(repo):
+    import io
+    import zipfile
+
+    import openpyxl
+
+    from services import cari as cari_srv, gider as gider_srv
+    m = cari_srv.cari_ekle(repo, "t", tip="MUSTERI", ad='=HYPERLINK("http://kotu","tıkla")',
+                           telefon="05321234567", adres="+90 Atakum", notlar="@SUM(A1:A9)")
+    gider_srv.gider(repo, "t", kategori="Kira", tutar="1234.50", odeme_hesabi="NAKIT",
+                    aciklama="=1+1")
+    b = rapor.excel_disa_aktar(repo)
+    with zipfile.ZipFile(io.BytesIO(b)) as z:
+        for ad in z.namelist():
+            if ad.startswith("xl/worksheets/"):
+                assert "<f>" not in z.read(ad).decode(), ad   # hiç formül hücresi yok
+    wb = openpyxl.load_workbook(io.BytesIO(b))
+    ws = wb["cariler"]
+    kol = [c.value for c in ws[1]]
+    satir = next(r for r in ws.iter_rows(min_row=2) if r[0].value == m)
+    hucre = {k: c for k, c in zip(kol, satir)}
+    assert hucre["ad"].value.startswith("=HYPERLINK") and hucre["ad"].data_type == "s"
+    assert hucre["notlar"].data_type == "s" and hucre["adres"].data_type == "s"
+    assert hucre["telefon"].value == "05321234567" and hucre["telefon"].data_type == "s"
+    ws = wb["islemler"]
+    kol = [c.value for c in ws[1]]
+    hucre = {k: c for k, c in zip(kol, ws[2])}
+    assert hucre["aciklama"].value == "=1+1" and hucre["aciklama"].data_type == "s"
+    assert hucre["toplam"].value == 1234.5 and hucre["toplam"].data_type == "n"
+    assert hucre["iptal"].value == 0 and hucre["iptal"].data_type == "n"
+    assert hucre["tarih"].data_type == "s"

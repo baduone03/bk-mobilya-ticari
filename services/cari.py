@@ -13,7 +13,7 @@ from decimal import Decimal
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
-from services.ortak import IsKuraliHatasi, log_satiri, metin, zorunlu
+from services.ortak import IsKuraliHatasi, YazmaPaketi, kilitli, log_satiri, metin, zorunlu
 from utils import telefon
 from utils.para import yuvarla
 from utils.tarih import iso_zaman, tarih_coz
@@ -67,6 +67,27 @@ class CariSatiri:
     @property
     def etiket(self) -> str:
         return cari_etiketi(self.ad, self.telefon)
+
+
+@dataclass
+class BakiyeOzeti:
+    """Cari tipine göre ayrılmış toplamlar (hepsi pozitif tutar)."""
+    musteri_alacagimiz: Decimal      # müşteriler bize borçlu (bakiye > 0)
+    musteri_avanslari: Decimal       # müşteriye borçluyuz: fazla ödeme/avans (bakiye < 0)
+    tedarikci_borcumuz: Decimal      # tedarikçiye borçluyuz (bakiye < 0)
+    tedarikci_avanslari: Decimal     # tedarikçiye fazla ödedik (bakiye > 0)
+
+
+def bakiye_ozeti(satirlar: list["CariSatiri"]) -> BakiyeOzeti:
+    """Bakiyeler cari TİPİNE göre ayrı toplanır: müşteri avansı tedarikçi borcuna,
+    tedarikçi avansı müşteri alacağına karışmaz."""
+    def topla(tip: str, pozitif: bool) -> Decimal:
+        return yuvarla(sum((abs(c.bakiye) for c in satirlar
+                            if c.tip == tip and (c.bakiye > 0 if pozitif else c.bakiye < 0)),
+                           Decimal(0)))
+    return BakiyeOzeti(
+        musteri_alacagimiz=topla("MUSTERI", True), musteri_avanslari=topla("MUSTERI", False),
+        tedarikci_borcumuz=topla("TEDARIKCI", False), tedarikci_avanslari=topla("TEDARIKCI", True))
 
 
 def cari_etiketi(ad, tel) -> str:
@@ -184,6 +205,7 @@ def ayni_ad_uyarisi(repo: Repo, tip: str, ad: str, haric: str | None = None) -> 
             "Seçim listelerinde telefonun son 4 hanesiyle ayırt edebilirsiniz.")
 
 
+@kilitli
 def cari_ekle(repo: Repo, kullanici: str, *, tip: str, ad: str, telefon: str = "",
               adres: str = "", notlar: str = "") -> str:
     tip = _tip(tip)
@@ -191,15 +213,18 @@ def cari_ekle(repo: Repo, kullanici: str, *, tip: str, ad: str, telefon: str = "
     tel = _tel(telefon)
     _cift_kayit_kontrolu(repo, tip, ad, tel)
     cari_id = yeni_id("cari")
-    repo.append_rows(schema.CARILER, [{
+    p = YazmaPaketi()
+    p.ekle(schema.CARILER, {
         "cari_id": cari_id, "tip": tip, "ad": ad, "telefon": tel,
         "adres": metin(adres), "notlar": metin(notlar), "olusturma": iso_zaman(),
-    }])
+    })
     # Log'a telefon/adres YAZILMAZ.
-    repo.append_rows(schema.LOG, [log_satiri(kullanici, "CARI_EKLE", cari_id, f"{tip}: {ad}")])
+    p.ekle(schema.LOG, log_satiri(kullanici, "CARI_EKLE", cari_id, f"{tip}: {ad}"))
+    p.yaz(repo)
     return cari_id
 
 
+@kilitli
 def cari_guncelle(repo: Repo, kullanici: str, cari_id: str, *, ad: str,
                   telefon: str = "", adres: str = "", notlar: str = "") -> None:
     """Tip değiştirilemez (hareketlerin anlamı değişirdi)."""
@@ -211,7 +236,9 @@ def cari_guncelle(repo: Repo, kullanici: str, cari_id: str, *, ad: str,
     ad = zorunlu(ad, "Ad")
     tel = _tel(telefon)
     _cift_kayit_kontrolu(repo, metin(mevcut["tip"]), ad, tel, haric=cari_id)
-    repo.update(schema.CARILER, cari_id, {
+    p = YazmaPaketi()
+    p.guncelle(schema.CARILER, cari_id, {
         "ad": ad, "telefon": tel, "adres": metin(adres), "notlar": metin(notlar),
     })
-    repo.append_rows(schema.LOG, [log_satiri(kullanici, "CARI_GUNCELLE", cari_id, ad)])
+    p.ekle(schema.LOG, log_satiri(kullanici, "CARI_GUNCELLE", cari_id, ad))
+    p.yaz(repo)

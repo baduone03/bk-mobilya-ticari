@@ -320,21 +320,64 @@ def taksit_tahsilat_orani(repo: Repo, baslangic: date | None = None, bitis: date
 # ---------------------------------------------------------------------------
 # Excel dışa aktarma
 # ---------------------------------------------------------------------------
+def _excel_sayi(deger):
+    """Sayısal kolon değeri: sayıya çevrilebiliyorsa sayı, değilse None."""
+    if isinstance(deger, bool):
+        return int(deger)
+    if isinstance(deger, (int, float, Decimal)):
+        f = float(deger)
+    else:
+        s = str(deger).strip()
+        if not s:
+            return None
+        try:
+            f = float(s.replace(",", "."))
+        except ValueError:
+            return None
+    return int(f) if f == int(f) else f
+
+
 def excel_disa_aktar(repo: Repo) -> bytes:
-    """Tüm sekmeler tek .xlsx dosyasında (sekme başına bir sayfa, başlıklar şema sırasıyla)."""
+    """Tüm sekmeler tek .xlsx dosyasında (sekme başına bir sayfa, başlıklar şema sırasıyla).
+
+    Para/adet kolonları (schema.SAYISAL_KOLONLAR) sayı hücresi olarak yazılır. Diğer
+    tüm değerler (müşteri adı, açıklama, telefon, tarih...) METİN hücresi olarak yazılır:
+    "=..." ile başlayan bir kullanıcı metni Excel'de formüle dönüşmez.
+    """
     import io
 
-    import pandas as pd
+    from openpyxl import Workbook
+    from openpyxl.utils import get_column_letter
 
+    wb = Workbook()
+    wb.remove(wb.active)
+    for sekme, kolonlar in schema.SEKMELER.items():
+        ws = wb.create_sheet(title=sekme[:31])
+        # Okuma hatası yutulmaz: eksik yedek sessizce indirilmesin.
+        kayitlar = repo.read(sekme)
+        genislik = [len(k) for k in kolonlar]
+        for j, kolon in enumerate(kolonlar, start=1):
+            h = ws.cell(row=1, column=j, value=kolon)
+            h.data_type = "s"
+        for i, kayit in enumerate(kayitlar, start=2):
+            for j, kolon in enumerate(kolonlar, start=1):
+                ham = kayit.get(kolon, "")
+                sayi = _excel_sayi(ham) if kolon in schema.SAYISAL_KOLONLAR else None
+                if sayi is not None:
+                    ws.cell(row=i, column=j, value=sayi)
+                    continue
+                metin_ = "" if ham is None else str(ham)
+                if metin_ == "":
+                    continue
+                c = ws.cell(row=i, column=j)
+                c.value = metin_
+                c.data_type = "s"          # formül olarak yorumlanmasın
+                c.number_format = "@"
+                if i <= 201:
+                    genislik[j - 1] = max(genislik[j - 1], len(metin_))
+        for j, g in enumerate(genislik, start=1):
+            ws.column_dimensions[get_column_letter(j)].width = min(g + 2, 50)
+        ws.freeze_panes = "A2"
     tampon = io.BytesIO()
-    with pd.ExcelWriter(tampon, engine="openpyxl") as yazici:
-        for sekme, kolonlar in schema.SEKMELER.items():
-            # Okuma hatası yutulmaz: eksik yedek sessizce indirilmesin.
-            df = pd.DataFrame(repo.read(sekme), columns=kolonlar)
-            df.to_excel(yazici, sheet_name=sekme[:31], index=False)
-            ws = yazici.sheets[sekme[:31]]
-            for i, kolon in enumerate(kolonlar, start=1):
-                genislik = max([len(kolon)] + [len(str(x)) for x in df[kolon].head(200)]) + 2
-                ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = min(genislik, 50)
-            ws.freeze_panes = "A2"
+    wb.save(tampon)
     return tampon.getvalue()

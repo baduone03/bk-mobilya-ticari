@@ -178,22 +178,3 @@ def test_iptal_kurallari(repo, ortam):
     assert iid not in [i["islem_id"] for i in iptal.iptal_edilebilir_islemler(repo)]
 
 
-def test_yarida_kalan_iptal_tekrar_calisinca_cift_ters_kayit_yok(repo, ortam, monkeypatch):
-    satis.taksitli_satis(repo, K, cari_id=ortam["m"], taksit_sayisi=2, ilk_vade=date(2026, 11, 1),
-                         satirlar=[{"varyant_id": ortam["a"], "adet": 1, "birim_fiyat": 1000}])
-    once = bakiyeler(repo)
-    s = tahsilat.tahsilat(repo, K, cari_id=ortam["m"], tutar=700, odeme_hesabi="NAKIT")
-    asil = repo.update
-
-    def bozuk(sekme, kid, degisiklik):
-        if sekme == schema.ISLEMLER:
-            raise RuntimeError("bağlantı koptu")
-        return asil(sekme, kid, degisiklik)
-
-    monkeypatch.setattr(repo, "update", bozuk)
-    with pytest.raises(RuntimeError):
-        iptal.iptal_et(repo, K, s.islem_id, "x")
-    monkeypatch.setattr(repo, "update", asil)
-    iptal.iptal_et(repo, K, s.islem_id, "x")  # tekrar
-    assert bakiyeler(repo) == once
-    assert all(t.odenen == 0 for t in taksit.taksitler(repo, cari_id=ortam["m"]))

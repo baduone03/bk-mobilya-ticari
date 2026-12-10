@@ -24,7 +24,7 @@ from core.ids import yeni_id
 from core.repo import Repo
 from services import taksit as taksit_srv
 from services.ortak import (
-    SIFIR, IsKuraliHatasi, YazmaPaketi, kasa_hesabi, log_satiri, metin,
+    SIFIR, IsKuraliHatasi, YazmaPaketi, islem_servisi, kasa_hesabi, log_satiri, metin,
 )
 from services.ortak import tutar as tutar_dogrula
 from utils.para import tl, yuvarla
@@ -101,11 +101,22 @@ def dagitimlar(repo: Repo, islem_id: str) -> list[dict]:
 class TahsilatSonucu:
     islem_id: str
     dagitim: Dagitim
+    taksit_sayisi: int = 0
+    zaten_kayitli: bool = False  # aynı kimlikle önceki deneme yazılmıştı
 
 
+def _mevcut_tahsilat(repo: Repo, islem: dict) -> TahsilatSonucu:
+    iid = str(islem["islem_id"])
+    return TahsilatSonucu(islem_id=iid, dagitim=Dagitim(), zaten_kayitli=True,
+                          taksit_sayisi=len(dagitimlar(repo, iid)))
+
+
+@islem_servisi("TAHSILAT", mevcut=_mevcut_tahsilat)
 def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
              taksit_id: str | None = None, aciklama: str = "",
-             zaman: datetime | None = None) -> TahsilatSonucu:
+             zaman: datetime | None = None, islem_id: str) -> TahsilatSonucu:
+    """Kilit altında çalışır: açık taksitler güncel okunur, dağıtılır ve kasa, cari,
+    dağılım ve taksit güncellemeleri TEK atomik yazımda kaydedilir."""
     musteri = _musteri(repo, cari_id)
     miktar = tutar_dogrula(tutar, "Tutar")
     hesap = kasa_hesabi(odeme_hesabi)
@@ -113,7 +124,6 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
                               miktar, taksit_id or None)
     an = zaman or simdi()
     tarih = iso_zaman(an)
-    islem_id = yeni_id("TAHSILAT")
 
     p = YazmaPaketi()
     p.ekle(schema.ISLEMLER, {
@@ -140,11 +150,11 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
     if dagitim.dagitilmayan > 0:
         detay += f", {tl(dagitim.dagitilmayan)} avans"
     p.ekle(schema.LOG, log_satiri(kullanici, "TAHSILAT", islem_id, detay))
-    p.yaz(repo)
-
     for u in dagitim.uygulamalar:
-        repo.update(schema.TAKSITLER, u.taksit.taksit_id, {
+        p.guncelle(schema.TAKSITLER, u.taksit.taksit_id, {
             "odenen": u.yeni_odenen, "durum": u.yeni_durum,
             "son_odeme_tarihi": iso_tarih(an.date()),
         })
-    return TahsilatSonucu(islem_id=islem_id, dagitim=dagitim)
+    p.yaz(repo)
+    return TahsilatSonucu(islem_id=islem_id, dagitim=dagitim,
+                          taksit_sayisi=len(dagitim.uygulamalar))

@@ -12,8 +12,10 @@ from __future__ import annotations
 import copy
 import json
 import os
+import threading
 import time
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Callable, Iterable
@@ -24,6 +26,24 @@ from utils.tarih import iso_tarih, iso_zaman, simdi
 
 class RepoHatasi(Exception):
     """Veri katmanı hatası (mesajı Türkçe ve kullanıcıya gösterilebilir)."""
+
+
+class BelirsizKayitHatasi(RepoHatasi):
+    """Yazım isteği gönderildi ama sonucu doğrulanamadı (bağlantı koptu).
+
+    Kayıt yapılmış da olabilir, yapılmamış da. Aynı işlem kimliğiyle durum
+    sorgulanmalı; aynı kimlikle tekrar kaydetmek çift kayıt üretmez.
+    """
+
+    def __init__(self, mesaj: str, kimlik: str = ""):
+        super().__init__(mesaj)
+        self.kimlik = kimlik
+
+
+# Tek süreç içindeki tüm oturumların "oku → doğrula → yaz" adımlarını sıraya koyar.
+# Streamlit Community Cloud bir uygulamayı tek süreçte çalıştırır; birden çok süreç
+# (ör. elle çalıştırılan betik) aynı anda yazarsa bu kilit onları kapsamaz.
+_ISLEM_KILIDI = threading.RLock()
 
 
 def demo_modu() -> bool:
@@ -97,6 +117,23 @@ class Repo(ABC):
         Başlık şemadan farklıysa RepoHatasi fırlatır.
         """
 
+    @abstractmethod
+    def uygula(self, eklemeler: dict[str, list[dict]],
+               guncellemeler: list[tuple[str, str, dict]] = (), *,
+               kontrol: Callable[["Repo"], bool] | None = None,
+               kimlik: str = "") -> None:
+        """Eklemeleri ve güncellemeleri TEK atomik yazımda uygular: ya hepsi ya hiçbiri.
+
+        kontrol: yanıt kaybolursa yazımın gerçekleşip gerçekleşmediğini (taze okumayla)
+        söyleyen fonksiyon; True ise yazım başarılı sayılır, tekrar gönderilmez.
+        """
+
+    @contextmanager
+    def kilit(self):
+        """Süreç içi işlem kilidi; içindeki okumalar önbelleği atlar (güncel veri)."""
+        with _ISLEM_KILIDI:
+            yield self
+
     def find(self, sekme: str, kayit_id: str) -> dict | None:
         kolon = _id_kolonu(sekme)
         for kayit in self.read(sekme):
@@ -111,6 +148,7 @@ class Repo(ABC):
 class MemoryRepo(Repo):
     def __init__(self, tum_sekmeler: bool = True):
         self._veri: dict[str, list[dict]] = {}
+        self._ic_kilit = threading.RLock()
         if tum_sekmeler:
             for sekme in schema.SEKMELER:
                 self._veri[sekme] = []
@@ -124,25 +162,43 @@ class MemoryRepo(Repo):
         return self._veri[sekme]
 
     def read(self, sekme: str) -> list[dict]:
-        return copy.deepcopy(self._sekme(sekme))
+        with self._ic_kilit:
+            return copy.deepcopy(self._sekme(sekme))
+
+    def uygula(self, eklemeler, guncellemeler=(), *, kontrol=None, kimlik="") -> None:
+        with self._ic_kilit:
+            # 1) Her şey doğrulanır ve hazırlanır (veriye dokunmadan)
+            hazir_ekle = {}
+            for sekme, kayitlar in eklemeler.items():
+                self._sekme(sekme)
+                kolonlar = schema.kolonlar(sekme)
+                hazir_ekle[sekme] = [dict(zip(kolonlar, satir_hazirla(sekme, k))) for k in kayitlar]
+            hazir_gun = []
+            for sekme, kayit_id, degisiklikler in guncellemeler:
+                kolon = _id_kolonu(sekme)
+                if kolon in degisiklikler:
+                    raise RepoHatasi("Kayıt kimliği değiştirilemez.")
+                satir_hazirla(sekme, degisiklikler)
+                yeni_mi = any(str(k[kolon]) == str(kayit_id) for k in hazir_ekle.get(sekme, []))
+                hedef = next((k for k in self._sekme(sekme) if str(k[kolon]) == str(kayit_id)), None)
+                if hedef is None and not yeni_mi:
+                    raise RepoHatasi(f"'{sekme}' içinde {kayit_id} bulunamadı.")
+                hazir_gun.append((sekme, kolon, str(kayit_id), degisiklikler))
+            # 2) Hepsi birden uygulanır
+            for sekme, satirlar in hazir_ekle.items():
+                self._veri[sekme].extend(satirlar)
+            for sekme, kolon, kayit_id, degisiklikler in hazir_gun:
+                for k in self._veri[sekme]:
+                    if str(k[kolon]) == kayit_id:
+                        for a, v in degisiklikler.items():
+                            k[a] = hucre_degeri(v)
+                        break
 
     def append_rows(self, sekme: str, kayitlar: list[dict]) -> None:
-        hedef = self._sekme(sekme)
-        kolonlar = schema.kolonlar(sekme)
-        hazir = [dict(zip(kolonlar, satir_hazirla(sekme, k))) for k in kayitlar]
-        hedef.extend(hazir)  # doğrulama bitti, hepsi birden eklenir
+        self.uygula({sekme: list(kayitlar)})
 
     def update(self, sekme: str, kayit_id: str, degisiklikler: dict) -> None:
-        kolon = _id_kolonu(sekme)
-        if kolon in degisiklikler:
-            raise RepoHatasi("Kayıt kimliği değiştirilemez.")
-        satir_hazirla(sekme, degisiklikler)  # kolon doğrulaması
-        for kayit in self._sekme(sekme):
-            if str(kayit[kolon]) == str(kayit_id):
-                for k, v in degisiklikler.items():
-                    kayit[k] = hucre_degeri(v)
-                return
-        raise RepoHatasi(f"'{sekme}' içinde {kayit_id} bulunamadı.")
+        self.uygula({}, [(sekme, kayit_id, degisiklikler)])
 
     def sekme_hazirla(self, sekme: str) -> str:
         schema.kolonlar(sekme)
@@ -162,6 +218,13 @@ _KOTA_DENEME = 6
 def _kota_hatasi_mi(hata: Exception) -> bool:
     yanit = getattr(hata, "response", None)
     return getattr(yanit, "status_code", None) == 429 or getattr(hata, "code", None) == 429
+
+
+def _kesin_red_mi(hata: Exception) -> bool:
+    """4xx (429 hariç) hataları: istek işlenmeden reddedildi, yazım olmadı."""
+    yanit = getattr(hata, "response", None)
+    kod = getattr(yanit, "status_code", None) or getattr(hata, "code", None)
+    return isinstance(kod, int) and 400 <= kod < 500 and kod != 429
 
 
 def kota_ile_dene(islem: Callable[[], Any], bekle: Callable[[float], None] = time.sleep):
@@ -188,8 +251,10 @@ def _onbellekli_oku_fn():
     if _onbellekli_okuma is None:
         import streamlit as st
 
-        @st.cache_data(ttl=60, show_spinner=False)
-        def _oku(spreadsheet_id: str, sekme: str, _repo: "SheetsRepo") -> list[dict]:
+        @st.cache_data(ttl=60, show_spinner=False, max_entries=200)
+        def _oku(spreadsheet_id: str, sekme: str, surum: int, _repo: "SheetsRepo") -> list[dict]:
+            # surum her yazımda artar: yazımdan önce başlayıp sonra biten bir okuma
+            # eski veriyi yeni sürümün anahtarına kaydedemez.
             return _repo._oku_ham(sekme)
 
         _onbellekli_okuma = _oku
@@ -208,6 +273,8 @@ class SheetsRepo(Repo):
         self._onbellek = onbellek
         self._bekle = bekle
         self._sayfalar: dict[str, Any] | None = None
+        self._surum = 0
+        self._yerel = threading.local()  # kilit içindeki taze okuma anlık görüntüsü
 
     # --- bağlantı ---------------------------------------------------------
     @classmethod
@@ -245,8 +312,26 @@ class SheetsRepo(Repo):
         return ws
 
     def _onbellegi_temizle(self) -> None:
+        self._surum += 1
+        anlik = getattr(self._yerel, "anlik", None)
+        if anlik is not None:
+            anlik.clear()
         if self._onbellek and _onbellekli_okuma is not None:
             _onbellekli_okuma.clear()
+
+    @contextmanager
+    def kilit(self):
+        """Kilit içinde her sekme Sheets'ten taze okunur (önbellek atlanır) ve
+        kilit süresince bir kez okunur; her yazımda anlık görüntü sıfırlanır."""
+        with _ISLEM_KILIDI:
+            onceki = getattr(self._yerel, "anlik", None)
+            if onceki is None:
+                self._yerel.anlik = {}
+            try:
+                yield self
+            finally:
+                if onceki is None:
+                    self._yerel.anlik = None
 
     # --- okuma ------------------------------------------------------------
     def _oku_ham(self, sekme: str) -> list[dict]:
@@ -272,8 +357,16 @@ class SheetsRepo(Repo):
         return sonuc
 
     def read(self, sekme: str) -> list[dict]:
+        anlik = getattr(self._yerel, "anlik", None)
+        if anlik is not None:  # kilit içinde: taze okuma
+            if sekme not in anlik:
+                anlik[sekme] = self._oku_ham(sekme)
+            return copy.deepcopy(anlik[sekme])
         if self._onbellek:
-            return _onbellekli_oku_fn()(self._ss.id, sekme, self)
+            return copy.deepcopy(_onbellekli_oku_fn()(self._ss.id, sekme, self._surum, self))
+        return self._oku_ham(sekme)
+
+    def taze_oku(self, sekme: str) -> list[dict]:
         return self._oku_ham(sekme)
 
     # --- yazma ------------------------------------------------------------
@@ -316,6 +409,97 @@ class SheetsRepo(Repo):
         ]
         try:
             self._dene(lambda: ws.batch_update(guncellemeler, value_input_option="RAW"))
+        finally:
+            self._onbellegi_temizle()
+
+    @staticmethod
+    def _hucre(deger) -> dict:
+        """Hücre değeri: metin her zaman metin olarak yazılır (formül olarak yorumlanmaz)."""
+        v = hucre_degeri(deger)
+        if v == "":
+            return {}
+        if isinstance(v, (int, float)):
+            return {"userEnteredValue": {"numberValue": v}}
+        return {"userEnteredValue": {"stringValue": str(v)}}
+
+    def _istekler(self, eklemeler, guncellemeler) -> list[dict]:
+        istekler: list[dict] = []
+        for sekme, kayitlar in eklemeler.items():
+            if not kayitlar:
+                continue
+            satirlar = [satir_hazirla(sekme, k) for k in kayitlar]  # önce hepsi doğrulanır
+            ws = self._sayfa(sekme)
+            istekler.append({"appendCells": {
+                "sheetId": ws.id, "fields": "userEnteredValue",
+                "rows": [{"values": [self._hucre(v) for v in satir]} for satir in satirlar],
+            }})
+        satir_nolari: dict[str, list[str]] = {}
+        for sekme, kayit_id, degisiklikler in guncellemeler:
+            kolon = _id_kolonu(sekme)
+            if kolon in degisiklikler:
+                raise RepoHatasi("Kayıt kimliği değiştirilemez.")
+            satir_hazirla(sekme, degisiklikler)
+            ws = self._sayfa(sekme)
+            if sekme not in satir_nolari:
+                # Satırlar hiç silinmediği için satır numarası yazıma kadar değişmez.
+                satir_nolari[sekme] = [str(v) for v in self._dene(
+                    lambda: ws.col_values(1, value_render_option="UNFORMATTED_VALUE"))]
+            try:
+                satir_no = satir_nolari[sekme].index(str(kayit_id)) + 1
+            except ValueError:
+                raise RepoHatasi(f"'{sekme}' içinde {kayit_id} bulunamadı.") from None
+            if satir_no == 1:
+                raise RepoHatasi("Başlık satırı güncellenemez.")
+            kolonlar = schema.kolonlar(sekme)
+            for k, v in degisiklikler.items():
+                istekler.append({"updateCells": {
+                    "start": {"sheetId": ws.id, "rowIndex": satir_no - 1,
+                              "columnIndex": kolonlar.index(k)},
+                    "rows": [{"values": [self._hucre(v)]}], "fields": "userEnteredValue",
+                }})
+        return istekler
+
+    def _kontrol_et(self, kontrol) -> bool | None:
+        """Yazım gerçekleşti mi? Taze okumayla; okunamazsa None."""
+        if kontrol is None:
+            return None
+        try:
+            with self.kilit():
+                anlik = self._yerel.anlik
+                anlik.clear()
+                return bool(kontrol(self))
+        except Exception:
+            return None
+
+    def uygula(self, eklemeler, guncellemeler=(), *, kontrol=None, kimlik="") -> None:
+        istekler = self._istekler(eklemeler, guncellemeler)
+        if not istekler:
+            return
+        govde = {"requests": istekler}
+        try:
+            for deneme in range(2):
+                try:
+                    # batchUpdate atomiktir: isteklerden biri bile uygulanamazsa hiçbiri uygulanmaz.
+                    self._dene(lambda: self._ss.batch_update(govde))
+                    return
+                except RepoHatasi:
+                    raise  # kota: yazılmadı
+                except Exception as hata:
+                    if _kesin_red_mi(hata):
+                        raise RepoHatasi(
+                            "Google Sheets kaydı reddetti; hiçbir şey yazılmadı. "
+                            f"({str(hata)[:120]})") from hata
+                    # Bağlantı koptu / zaman aşımı / sunucu hatası: yazım olmuş olabilir.
+                    self._bekle(2)
+                    durum = self._kontrol_et(kontrol)
+                    if durum is True:
+                        return  # yazılmış; tekrar gönderme
+                    if durum is None or deneme == 1:
+                        raise BelirsizKayitHatasi(
+                            "Bağlantı koptu; kaydın yapılıp yapılmadığı doğrulanamadı. "
+                            "'İşlemin durumunu kontrol et' ile sorgulayın; aynı işlemi "
+                            "tekrar kaydetmek çift kayıt oluşturmaz.", kimlik) from hata
+                    # yazılmadığı doğrulandı: aynı istek bir kez daha gönderilir
         finally:
             self._onbellegi_temizle()
 

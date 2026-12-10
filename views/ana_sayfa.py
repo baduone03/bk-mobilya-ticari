@@ -5,32 +5,58 @@ from services import cari, rapor, stok, taksit, teslimat
 from utils import telefon
 from utils.para import tl
 from utils.tarih import bugun, gosterim
-from views.ortak import bekleyen_bildirimi_goster, repo, metrik
+from views.ortak import bekleyen_bildirimi_goster, genis_dugme, metrik, repo
 
 bekleyen_bildirimi_goster()
 R = repo()
 g = bugun()
 
-st.title("🏠 Ana Sayfa")
+tum = taksit.taksitler(R)
+gec = taksit.filtrele(tum, "GECIKEN", g)
+
+st.title("🏠 BK Mobilya")
 st.caption(f"Bugün: {gosterim(g)}")
 
-# --- Bugün ve kasa ---------------------------------------------------------------
+
+# --- Hızlı işlemler: telefonda ilk ekranda -------------------------------------------
+def _git(sayfa: str, **durum) -> None:
+    for k, v in durum.items():
+        st.session_state[k] = v
+    st.switch_page(sayfa)
+
+
+try:
+    hizli = st.container(key="hizli_islemler")
+except TypeError:
+    hizli = st.container()
+with hizli:
+    h1, h2, h3 = st.columns(3)
+    with h1:
+        if genis_dugme("🛒 Satış gir", key="hizli_satis", type="primary"):
+            _git("views/islem_gir.py", islem_secim="🛒 Satış")
+    with h2:
+        if genis_dugme("💵 Tahsil et", key="hizli_tahsil", type="primary"):
+            _git("views/islem_gir.py", islem_secim="💵 Tahsilat")
+    with h3:
+        etiket = (f"⚠️ Geciken taksitler ({len(gec)} · {tl(sum((t.kalan for t in gec), 0))})"
+                  if gec else "✅ Geciken taksit yok")
+        if genis_dugme(etiket, key="hizli_geciken"):
+            _git("views/taksitler.py", taksit_filtre="GECIKEN")
+
+# --- Bugün ve kasa (tek açılır özet) ------------------------------------------------
 ozet = rapor.gunluk_ozet(R, g)
 kasa = rapor.kasa_bakiyeleri(R)
 c1, c2 = st.columns(2)
 metrik(c1, "Bugünkü satış", tl(ozet.satis_toplami), f"{ozet.satis_sayisi} işlem")
 metrik(c2, "Bugünkü tahsilat", tl(ozet.tahsilat_toplami), f"{ozet.tahsilat_sayisi} işlem")
-k1, k2, k3, k4 = st.columns(4)
-k1.metric("Nakit", tl(kasa["NAKIT"]))
-k2.metric("Banka", tl(kasa["BANKA"]))
-k3.metric("POS", tl(kasa["POS"]))
-k4.metric("Kasa toplamı", tl(sum(kasa.values())))
+with st.expander(f"💰 Kasa toplamı: {tl(sum(kasa.values()))}"):
+    st.markdown("  \n".join(f"{ad}: **{tl(kasa[h])}**"
+                            for h, ad in (("NAKIT", "Nakit"), ("BANKA", "Banka"), ("POS", "POS"))))
+    st.page_link("views/kasa.py", label="Kasa ekranına git →", icon="💰")
 
 st.divider()
 
 # --- Taksitler ---------------------------------------------------------------------
-tum = taksit.taksitler(R)
-gec = taksit.filtrele(tum, "GECIKEN", g)
 bugunku = taksit.filtrele(tum, "BUGUN", g)
 hafta = taksit.filtrele(tum, "BU_HAFTA", g)
 
@@ -51,10 +77,10 @@ def taksit_tablosu(liste):
 
 
 if gec:
-    with st.expander(f"⚠️ Geciken taksitler ({len(gec)})", expanded=True):
+    with st.expander(f"⚠️ Geciken taksitler ({len(gec)})", expanded=False):
         taksit_tablosu(gec)
 if hafta:
-    with st.expander(f"Bugün ve bu hafta vadesi gelenler ({len(hafta)})", expanded=True):
+    with st.expander(f"Bugün ve bu hafta vadesi gelenler ({len(hafta)})", expanded=False):
         taksit_tablosu(hafta)
 if not gec and not hafta:
     st.success("Geciken veya bu hafta vadesi gelen taksit yok.")

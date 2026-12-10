@@ -12,7 +12,8 @@ from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
 from services.ortak import (
-    IsKuraliHatasi, aktif_mi, log_satiri, metin, tamsayi, zorunlu,
+    IsKuraliHatasi, YazmaPaketi, aktif_mi, islem_servisi, kilitli, log_satiri, metin, tamsayi,
+    zorunlu,
 )
 from utils.para import tl, yuvarla
 from utils.tarih import iso_zaman
@@ -131,20 +132,24 @@ def _varyant_bul(repo: Repo, varyant_id: str) -> dict:
 # ---------------------------------------------------------------------------
 # Ürün
 # ---------------------------------------------------------------------------
+@kilitli
 def urun_ekle(repo: Repo, kullanici: str, *, ad: str, kategori: str = "",
               aciklama: str = "") -> str:
     ad = zorunlu(ad, "Ürün adı")
     if any(metin(u["ad"]).casefold() == ad.casefold() for u in repo.read(schema.URUNLER)):
         raise IsKuraliHatasi(f"'{ad}' adında bir ürün zaten var.")
     urun_id = yeni_id("urun")
-    repo.append_rows(schema.URUNLER, [{
+    p = YazmaPaketi()
+    p.ekle(schema.URUNLER, {
         "urun_id": urun_id, "ad": ad, "kategori": metin(kategori),
         "aciklama": metin(aciklama), "aktif": 1, "olusturma": iso_zaman(),
-    }])
-    repo.append_rows(schema.LOG, [log_satiri(kullanici, "URUN_EKLE", urun_id, ad)])
+    })
+    p.ekle(schema.LOG, log_satiri(kullanici, "URUN_EKLE", urun_id, ad))
+    p.yaz(repo)
     return urun_id
 
 
+@kilitli
 def urun_guncelle(repo: Repo, kullanici: str, urun_id: str, *, ad: str,
                   kategori: str = "", aciklama: str = "") -> None:
     _urun_bul(repo, urun_id)
@@ -152,21 +157,26 @@ def urun_guncelle(repo: Repo, kullanici: str, urun_id: str, *, ad: str,
     if any(metin(u["ad"]).casefold() == ad.casefold() and str(u["urun_id"]) != urun_id
            for u in repo.read(schema.URUNLER)):
         raise IsKuraliHatasi(f"'{ad}' adında başka bir ürün var.")
-    repo.update(schema.URUNLER, urun_id,
-                {"ad": ad, "kategori": metin(kategori), "aciklama": metin(aciklama)})
-    repo.append_rows(schema.LOG, [log_satiri(kullanici, "URUN_GUNCELLE", urun_id, ad)])
+    p = YazmaPaketi()
+    p.guncelle(schema.URUNLER, urun_id,
+               {"ad": ad, "kategori": metin(kategori), "aciklama": metin(aciklama)})
+    p.ekle(schema.LOG, log_satiri(kullanici, "URUN_GUNCELLE", urun_id, ad))
+    p.yaz(repo)
 
 
 def urun_aktiflik(repo: Repo, kullanici: str, urun_id: str, aktif: bool) -> None:
     _urun_bul(repo, urun_id)
-    repo.update(schema.URUNLER, urun_id, {"aktif": int(aktif)})
+    p = YazmaPaketi()
+    p.guncelle(schema.URUNLER, urun_id, {"aktif": int(aktif)})
     eylem = "URUN_AKTIFLESTIR" if aktif else "URUN_PASIFLESTIR"
-    repo.append_rows(schema.LOG, [log_satiri(kullanici, eylem, urun_id)])
+    p.ekle(schema.LOG, log_satiri(kullanici, eylem, urun_id))
+    p.yaz(repo)
 
 
 # ---------------------------------------------------------------------------
 # Varyant
 # ---------------------------------------------------------------------------
+@kilitli
 def varyant_ekle(repo: Repo, kullanici: str, *, urun_id: str, renk: str = "",
                  ebat: str = "", alis_fiyat=0, satis_fiyat=0, kritik_seviye=0,
                  acilis_stogu=0) -> str:
@@ -186,19 +196,22 @@ def varyant_ekle(repo: Repo, kullanici: str, *, urun_id: str, renk: str = "",
             raise IsKuraliHatasi("Bu ürün için aynı renk ve ebatta bir varyant zaten var.")
 
     varyant_id = yeni_id("varyant")
-    repo.append_rows(schema.VARYANTLAR, [{
+    p = YazmaPaketi()
+    p.ekle(schema.VARYANTLAR, {
         "varyant_id": varyant_id, "urun_id": urun_id, "renk": renk, "ebat": ebat,
         "alis_fiyat": alis, "satis_fiyat": satis, "kritik_seviye": kritik, "aktif": 1,
-    }])
-    repo.append_rows(schema.LOG, [log_satiri(
+    })
+    p.ekle(schema.LOG, log_satiri(
         kullanici, "VARYANT_EKLE", varyant_id,
-        f"{urun['ad']} {renk} {ebat}".strip())])
-    if acilis:
-        sayim_duzelt(repo, kullanici, varyant_id=varyant_id, sayilan=acilis,
-                     aciklama="Açılış stoğu")
+        f"{urun['ad']} {renk} {ebat}".strip()))
+    if acilis:  # açılış stoğu aynı atomik yazımda sayım kaydıyla girilir
+        _sayim_kayitlari(p, kullanici, varyant_id=varyant_id, mevcut=0, sayilan=acilis,
+                         aciklama="Açılış stoğu", islem_id=yeni_id("STOK_DUZELTME"))
+    p.yaz(repo)
     return varyant_id
 
 
+@kilitli
 def varyant_fiyat_guncelle(repo: Repo, kullanici: str, varyant_id: str, *,
                            alis_fiyat, satis_fiyat, kritik_seviye=None) -> None:
     v = _varyant_bul(repo, varyant_id)
@@ -208,24 +221,29 @@ def varyant_fiyat_guncelle(repo: Repo, kullanici: str, varyant_id: str, *,
     }
     if kritik_seviye is not None:
         degisiklik["kritik_seviye"] = tamsayi(kritik_seviye, "Kritik seviye", en_az=0)
-    repo.update(schema.VARYANTLAR, varyant_id, degisiklik)
     detay = (f"alış {tl(v['alis_fiyat'])} → {tl(degisiklik['alis_fiyat'])}, "
              f"satış {tl(v['satis_fiyat'])} → {tl(degisiklik['satis_fiyat'])}")
-    repo.append_rows(schema.LOG, [log_satiri(kullanici, "FIYAT_GUNCELLE", varyant_id, detay)])
+    p = YazmaPaketi()
+    p.guncelle(schema.VARYANTLAR, varyant_id, degisiklik)
+    p.ekle(schema.LOG, log_satiri(kullanici, "FIYAT_GUNCELLE", varyant_id, detay))
+    p.yaz(repo)
 
 
 def varyant_aktiflik(repo: Repo, kullanici: str, varyant_id: str, aktif: bool) -> None:
     _varyant_bul(repo, varyant_id)
-    repo.update(schema.VARYANTLAR, varyant_id, {"aktif": int(aktif)})
+    p = YazmaPaketi()
+    p.guncelle(schema.VARYANTLAR, varyant_id, {"aktif": int(aktif)})
     eylem = "VARYANT_AKTIFLESTIR" if aktif else "VARYANT_PASIFLESTIR"
-    repo.append_rows(schema.LOG, [log_satiri(kullanici, eylem, varyant_id)])
+    p.ekle(schema.LOG, log_satiri(kullanici, eylem, varyant_id))
+    p.yaz(repo)
 
 
 # ---------------------------------------------------------------------------
 # Sayım düzeltme
 # ---------------------------------------------------------------------------
+@islem_servisi("STOK_DUZELTME")
 def sayim_duzelt(repo: Repo, kullanici: str, *, varyant_id: str, sayilan,
-                 aciklama: str) -> str:
+                 aciklama: str, islem_id: str) -> str:
     """Sayılan adede göre fark kadar stok hareketi yazar. İşlem kimliğini döner.
 
     `islemler` sekmesine STOK_DUZELTME kaydı da açılır (iptal edilebilsin diye).
@@ -238,8 +256,17 @@ def sayim_duzelt(repo: Repo, kullanici: str, *, varyant_id: str, sayilan,
     if fark == 0:
         raise IsKuraliHatasi(f"Fark yok: sistemdeki stok zaten {mevcut}.")
 
+    p = YazmaPaketi()
+    _sayim_kayitlari(p, kullanici, varyant_id=varyant_id, mevcut=mevcut, sayilan=sayilan,
+                     aciklama=aciklama, islem_id=islem_id)
+    p.yaz(repo)
+    return islem_id
+
+
+def _sayim_kayitlari(p: YazmaPaketi, kullanici: str, *, varyant_id: str, mevcut: int,
+                     sayilan: int, aciklama: str, islem_id: str) -> None:
+    fark = sayilan - mevcut
     zaman = iso_zaman()
-    islem_id = yeni_id("STOK_DUZELTME")
     islem = {
         "islem_id": islem_id, "tarih": zaman, "tip": "STOK_DUZELTME",
         "ara_toplam": 0, "indirim": 0, "toplam": 0, "pesinat": 0,
@@ -251,10 +278,9 @@ def sayim_duzelt(repo: Repo, kullanici: str, *, varyant_id: str, sayilan,
         "varyant_id": varyant_id, "miktar": fark, "islem_id": islem_id,
         "tip": "STOK_DUZELTME",
     }
-    repo.append_rows(schema.ISLEMLER, [islem])
-    repo.append_rows(schema.STOK_HAREKETLERI, [hareket])
-    repo.append_rows(schema.LOG, [log_satiri(
+    p.ekle(schema.ISLEMLER, islem)
+    p.ekle(schema.STOK_HAREKETLERI, hareket)
+    p.ekle(schema.LOG, log_satiri(
         kullanici, "STOK_DUZELTME", islem_id,
-        f"{varyant_id}: {mevcut} → {sayilan} (fark {fark:+d})")])
-    return islem_id
+        f"{varyant_id}: {mevcut} → {sayilan} (fark {fark:+d})"))
 

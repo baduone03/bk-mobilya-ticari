@@ -128,3 +128,27 @@ def test_ekstre_tarih_araligi_ve_devir(repo):
     assert bos.satirlar == [] and bos.son_bakiye == Decimal("740.00")
     with pytest.raises(IsKuraliHatasi):
         cari.ekstre(repo, m, date(2026, 12, 5), date(2026, 12, 1))
+
+
+def test_bakiye_ozeti_cari_tipine_gore_ayri(repo):
+    from decimal import Decimal as D
+    from datetime import date
+    from services import odeme, satis, stok, tahsilat
+    u = stok.urun_ekle(repo, "t", ad="Masa")
+    v = stok.varyant_ekle(repo, "t", urun_id=u, satis_fiyat=500, acilis_stogu=5)
+    borclu = cari.cari_ekle(repo, "t", tip="MUSTERI", ad="Borçlu", telefon="05320000001")
+    avansli = cari.cari_ekle(repo, "t", tip="MUSTERI", ad="Avanslı", telefon="05320000002")
+    ted = cari.cari_ekle(repo, "t", tip="TEDARIKCI", ad="Tedarikçi")
+    ted2 = cari.cari_ekle(repo, "t", tip="TEDARIKCI", ad="Tedarikçi 2")
+    satis.acik_hesap_satis(repo, "t", cari_id=borclu, vade=date(2027, 1, 1),
+                           satirlar=[{"varyant_id": v, "adet": 1, "birim_fiyat": 500}])
+    tahsilat.tahsilat(repo, "t", cari_id=avansli, tutar=110, odeme_hesabi="NAKIT")  # 110 TL avans
+    repo.append_rows("cari_hareketleri", [{"hareket_id": "CRH-T1", "tarih": "2026-12-01",
+                                           "cari_id": ted, "borc": 0, "alacak": 900,
+                                           "islem_id": "", "aciklama": "test"}])
+    odeme.odeme(repo, "t", cari_id=ted2, tutar=50, odeme_hesabi="NAKIT")  # tedarikçide avans
+    oz = cari.bakiye_ozeti(cari.cari_listesi(repo))
+    assert oz.musteri_alacagimiz == D(500)
+    assert oz.musteri_avanslari == D(110)
+    assert oz.tedarikci_borcumuz == D(900)      # 110 TL müşteri avansı buraya karışmaz
+    assert oz.tedarikci_avanslari == D(50)      # tedarikçi avansı müşteri alacağına karışmaz
