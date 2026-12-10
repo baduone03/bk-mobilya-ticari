@@ -142,7 +142,7 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
                       cari_hareketi=len(cari_h), taksit=len(taksitler),
                       teslimat=sum(metin(t["durum"]) == "BEKLIYOR" for t in teslimatlar))
 
-    if tip == "SATIS":
+    if tip in ("SATIS", "DEVIR"):
         odenen = yuvarla(sum((yuvarla(t["odenen"]) for t in taksitler), SIFIR))
         if odenen > 0:
             taksit_idler = {str(t["taksit_id"]) for t in taksitler}
@@ -150,11 +150,11 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
                 str(d["islem_id"]) for d in repo.read(schema.TAHSILAT_DAGITIMLARI)
                 if str(d["taksit_id"]) in taksit_idler and yuvarla(d["tutar"]) > 0})
             o.uyarilar.append(
-                f"Bu satışın taksitlerine {tl(odenen)} ödeme alınmış"
+                f"Bu işlemin taksitlerine {tl(odenen)} ödeme alınmış"
                 + (f" (tahsilat: {', '.join(tahsilatlar)})" if tahsilatlar else "")
-                + ". Satış iptal edilince bu tutar müşterinin hesabında avans olarak kalır; "
+                + f". {TIP_AD.get(tip, tip)} iptal edilince bu tutar müşterinin hesabında avans olarak kalır; "
                   "para geri verilirse İşlem Gir > Müşteriye iade ile kaydedin.")
-        if any(metin(t["durum"]) == "TESLIM_EDILDI" for t in teslimatlar):
+        if tip == "SATIS" and any(metin(t["durum"]) == "TESLIM_EDILDI" for t in teslimatlar):
             o.uyarilar.append("Ürün teslim edilmiş görünüyor; iptalde stok geri eklenecek.")
     if tip == "ALIS":
         o.uyarilar.append("Varyantların alış fiyatı bu alıştan önceki değere otomatik dönmez; "
@@ -251,7 +251,7 @@ def iptal_et(repo: Repo, kullanici: str, islem_id: str, sebep: str) -> str:
             if yeni == 0:
                 degisiklik["son_odeme_tarihi"] = ""
             p.guncelle(schema.TAKSITLER, tid, degisiklik)
-    if tip == "SATIS":
+    if tip in ("SATIS", "DEVIR"):
         for t in _bagli(repo, schema.TAKSITLER, iid):
             if metin(t["durum"]) != "IPTAL":
                 p.guncelle(schema.TAKSITLER, str(t["taksit_id"]), {"durum": "IPTAL"})

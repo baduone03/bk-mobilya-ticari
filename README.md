@@ -6,11 +6,12 @@ stok, kasa, cari bakiyeler ve taksitler otomatik güncellenir.
 
 - **Yasal fatura kesmez**; fatura GİB portalından ayrıca kesilir.
 - Maliyet: sıfır (Streamlit Community Cloud + Google Sheets, ücretsiz katmanlar).
+- **İlk kurulum için adım adım kılavuz: [`KURULUM.md`](KURULUM.md)** (yalnızca tarayıcı yeterli).
 - Ayrıntılı şartname ve iş kuralları: [`CLAUDE.md`](CLAUDE.md).
 
 ## Ekranlar
 
-Ana Sayfa · İşlem Gir (Satış / Alış / Tahsilat / Ödeme / Gider) · Stok · Taksitler ·
+Ana Sayfa · İşlem Gir (Satış / Tahsilat / Gider / Alış / Ödeme / İade / Devir) · Stok · Taksitler ·
 Cariler · Kasa · Teslimat · Raporlar (Excel indir) · Ayarlar (iptal, işlem geçmişi)
 
 ---
