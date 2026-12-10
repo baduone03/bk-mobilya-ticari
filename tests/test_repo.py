@@ -183,3 +183,67 @@ def test_eski_tabloya_yeni_sekme_eklenir_veriye_dokunulmaz():
     assert rapor[schema.TAHSILAT_DAGITIMLARI] == "olusturuldu"
     assert all(rapor[s] == "mevcut" for s in eski)
     assert len(r.read(schema.TAKSITLER)) == 1
+
+
+# ---------------------------------------------------------------------------
+# Hız: API istek sayısı
+# ---------------------------------------------------------------------------
+def _hazir_tablo():
+    r = sheets_repo()
+    semayi_hazirla(r)
+    ss = r._ss
+    ss.cagri = {k: 0 for k in ss.cagri}
+    for ws in ss.sayfalar.values():
+        ws.cagri["get_values"] = 0
+    return ss
+
+
+def test_acilista_hazir_tablo_iki_istekle_kontrol_edilir():
+    ss = _hazir_tablo()
+    r = SheetsRepo(ss, bekle=lambda s: None)
+    rapor = r.sekmeleri_hazirla(list(schema.SEKMELER))
+    assert all(v == "mevcut" for v in rapor.values())
+    assert ss.cagri == {"worksheets": 1, "values_batch_get": 1}
+    assert sum(ws.cagri["get_values"] for ws in ss.sayfalar.values()) == 0
+
+
+def test_hizli_kontrol_eksik_sekmeyi_yine_olusturur():
+    ss = _hazir_tablo()
+    del ss.sayfalar[schema.TESLIMATLAR]
+    rapor = SheetsRepo(ss, bekle=lambda s: None).sekmeleri_hazirla(list(schema.SEKMELER))
+    assert rapor[schema.TESLIMATLAR] == "olusturuldu"
+    assert ss.sayfalar[schema.TESLIMATLAR].satirlar[0] == schema.kolonlar(schema.TESLIMATLAR)
+
+
+def test_kilit_icinde_tum_sekmeler_tek_istekte_okunur():
+    ss = _hazir_tablo()
+    r = SheetsRepo(ss, bekle=lambda s: None)
+    with r.kilit():
+        for s in schema.SEKMELER:
+            r.read(s)
+        r.read(schema.CARILER)
+    assert ss.cagri["values_batch_get"] == 1
+    assert sum(ws.cagri["get_values"] for ws in ss.sayfalar.values()) == 0
+
+
+def test_onbellekli_okuma_tek_istek_ve_yazimdan_sonra_yenilenir():
+    from core import repo as repo_mod
+    ss = _hazir_tablo()
+    r = SheetsRepo(ss, onbellek=True, bekle=lambda s: None)
+    repo_mod._onbellekli_oku_fn().clear()
+    for s in schema.SEKMELER:
+        r.read(s)
+    assert ss.cagri["values_batch_get"] == 1
+    r.append_rows(schema.LOG, [{"zaman": "2026-12-11 10:00:00", "eylem": "TEST"}])
+    assert len(r.read(schema.LOG)) == 1          # yazımdan sonra taze veri
+    assert ss.cagri["values_batch_get"] == 2
+
+
+def test_toplu_okumada_eksik_sekme_yalniz_o_sekmede_hata():
+    ss = _hazir_tablo()
+    del ss.sayfalar[schema.TESLIMATLAR]
+    r = SheetsRepo(ss, bekle=lambda s: None)
+    with r.kilit():
+        assert r.read(schema.CARILER)
+        with pytest.raises(RepoHatasi, match="bulunamadı"):
+            r.read(schema.TESLIMATLAR)

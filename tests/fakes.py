@@ -89,6 +89,7 @@ class FakeSpreadsheet:
         # "sonra" = yazıp yanıtı kaybet. Liste sırayla tüketilir.
         self.arizalar: list[str] = []
         self.batch_cagri = 0
+        self.cagri = {"worksheets": 0, "values_batch_get": 0}
 
     def batch_update(self, govde):
         self.batch_cagri += 1
@@ -120,7 +121,23 @@ class FakeSpreadsheet:
         return {}
 
     def worksheets(self):
+        self.cagri["worksheets"] += 1
         return list(self.sayfalar.values())
+
+    def values_batch_get(self, araliklar, params=None):
+        """gspread Spreadsheet.values_batch_get benzeri: "'sekme'" veya "'sekme'!1:1"."""
+        self.cagri["values_batch_get"] += 1
+        yanit = []
+        for a in araliklar:
+            m = re.fullmatch(r"'([^']+)'(?:!1:1)?", a)
+            ws = self.sayfalar[m.group(1)]   # olmayan sekme: gerçek API gibi istek hata verir
+            ws._kota()
+            satirlar = ws.satirlar[:1] if a.endswith("!1:1") else ws.satirlar
+            ar = {"range": a}
+            if satirlar:
+                ar["values"] = [list(x) for x in satirlar]
+            yanit.append(ar)
+        return {"valueRanges": yanit}
 
     def add_worksheet(self, title, rows, cols):
         ws = FakeWorksheet(title)
