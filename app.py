@@ -5,10 +5,35 @@ Yerel deneme (girişsiz, bellek içi sahte veri):
     APP_MODE=demo DEMO_VERI=1 streamlit run app.py   # sahte örnek veriyle
 """
 import os
+import sys
+from pathlib import Path
 
 import streamlit as st
 
 st.set_page_config(page_title="BK Mobilya", page_icon="🪑", layout="wide")
+
+# Streamlit Cloud yeni kodu çalışan sürecin üstüne çeker; app.py yeniden okunur ama
+# daha önce yüklenmiş core/services/views/utils modülleri bellekte ESKİ haliyle kalır
+# (ImportError veya sessizce eski+yeni kodun karışması). Kod dosyaları değiştiyse
+# projenin modüllerini ve önbellekleri atıp yeniden yükle.
+_KOK = Path(__file__).resolve().parent
+_PAKETLER = ("core", "services", "views", "utils")
+
+
+def _kod_surumu() -> str:
+    return str(max((p.stat().st_mtime_ns for d in _PAKETLER for p in (_KOK / d).glob("*.py")),
+                   default=0))
+
+
+_surum = _kod_surumu()
+if os.environ.get("BK_KOD_SURUMU") != _surum:
+    for _ad, _mod in list(sys.modules.items()):
+        _dosya = getattr(_mod, "__file__", None) or ""
+        if _ad.split(".")[0] in _PAKETLER and _dosya.startswith(str(_KOK)):
+            del sys.modules[_ad]
+    st.cache_resource.clear()  # eski sınıftan üretilmiş SheetsRepo örneği kalmasın
+    st.cache_data.clear()
+os.environ["BK_KOD_SURUMU"] = _surum
 
 from core.auth import giris_kontrolu  # noqa: E402
 from core.repo import RepoHatasi, demo_modu, get_repo  # noqa: E402
