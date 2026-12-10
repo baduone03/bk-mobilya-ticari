@@ -1,0 +1,431 @@
+"""Cari hesap dökümü: bir müşteri/tedarikçiyle yapılan TÜM işlemlerin ayrıntılı dökümü.
+
+Hesap ekstresinden (services.cari.ekstre) farkı:
+- Peşin satış/alış gibi cari bakiyesini etkilemeyen işlemler de görünür.
+- Her işlemin ürün satırları (ürün, renk, ebat, adet, birim fiyat), indirimi, ödeme
+  hesapları (Nakit/Banka/POS), taksit planı ve hangi taksitlere ödeme yapıldığı yer alır.
+- Yazdırılabilir HTML (telefondan "Yazdır → PDF") ve Excel olarak dışa aktarılır.
+
+Bu belge bilgi amaçlıdır; yasal fatura yerine geçmez (fatura GİB portalından kesilir).
+Kullanıcı metinleri HTML'de kaçışlanır, Excel'de metin hücresi olarak yazılır.
+"""
+from __future__ import annotations
+
+import html
+import io
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+
+from core import schema
+from core.repo import Repo
+from services import stok
+from services.iptal import IPTAL_ONEKI
+from services.ortak import SIFIR, IsKuraliHatasi, aktif_mi, metin, tamsayi
+from utils.para import tl, yuvarla
+from utils.tarih import bugun, gosterim, iso_zaman, tarih_coz
+
+HESAP_AD = {"NAKIT": "Nakit", "BANKA": "Banka", "POS": "POS (kart)"}
+TIP_AD = dict(schema.ISLEM_TIP_ADLARI)
+CARI_TIP_AD = {"MUSTERI": "Müşteri", "TEDARIKCI": "Tedarikçi"}
+UYARI = "Bu belge bilgi amaçlı hesap dökümüdür; fatura yerine geçmez."
+
+
+@dataclass
+class UrunSatiri:
+    urun: str
+    adet: int
+    birim_fiyat: Decimal
+
+    @property
+    def tutar(self) -> Decimal:
+        return yuvarla(self.birim_fiyat * self.adet)
+
+
+@dataclass
+class TaksitDurumu:
+    sira: int
+    taksit_sayisi: int
+    vade: date | None
+    tutar: Decimal
+    odenen: Decimal
+    durum: str
+
+    @property
+    def kalan(self) -> Decimal:
+        return max(yuvarla(self.tutar - self.odenen), SIFIR) if self.durum != "IPTAL" else SIFIR
+
+
+@dataclass
+class DokumIslemi:
+    islem_id: str
+    tarih: str
+    tip: str
+    tip_ad: str
+    odeme_sekli: str
+    aciklama: str
+    toplam: Decimal
+    ara_toplam: Decimal
+    indirim: Decimal
+    urunler: list[UrunSatiri] = field(default_factory=list)
+    odemeler: dict[str, Decimal] = field(default_factory=dict)   # hesap -> tutar (+giriş/−çıkış)
+    taksitler: list[TaksitDurumu] = field(default_factory=list)
+    dagitim: list[str] = field(default_factory=list)              # tahsilatın uygulandığı taksitler
+    borc: Decimal = SIFIR       # carinin hesabına etkisi (iptal ters kayıtları hariç)
+    alacak: Decimal = SIFIR
+    bakiye: Decimal = SIFIR     # bu işlemden sonraki cari bakiye
+    iptal: bool = False
+    iptal_ref: str = ""
+
+
+@dataclass
+class Dokum:
+    cari_id: str
+    cari_ad: str
+    cari_tip: str
+    telefon: str
+    adres: str
+    baslangic: date | None
+    bitis: date | None
+    devir: Decimal
+    islemler: list[DokumIslemi]
+    son_bakiye: Decimal
+    alisveris_toplami: Decimal          # müşteride satış, tedarikçide alış (iptaller hariç)
+    odeme_toplamlari: dict[str, Decimal]  # hesap -> net kasa etkisi (iptaller hariç)
+    acik_taksitler: list[TaksitDurumu]
+    duzenleme: str
+
+    @property
+    def bakiye_metni(self) -> str:
+        return bakiye_metni(self.son_bakiye, self.cari_tip)
+
+
+def bakiye_metni(bakiye: Decimal, tip: str) -> str:
+    if bakiye == 0:
+        return "Hesap kapalı (borç/alacak yok)"
+    if tip == "MUSTERI":
+        return (f"Müşterinin borcu: {tl(bakiye)}" if bakiye > 0
+                else f"Müşterinin alacağı (avans): {tl(-bakiye)}")
+    return (f"Tedarikçideki avansımız: {tl(bakiye)}" if bakiye > 0
+            else f"Tedarikçiye borcumuz: {tl(-bakiye)}")
+
+
+def _odeme_sekli(tip: str, taksit_sayisi: int, odemeler: dict[str, Decimal]) -> str:
+    hesaplar = ", ".join(HESAP_AD.get(h, h) for h in odemeler) or "—"
+    if tip == "SATIS":
+        if taksit_sayisi > 1:
+            return f"Taksitli ({taksit_sayisi} taksit)"
+        if taksit_sayisi == 1:
+            return "Açık hesap (veresiye)"
+        return f"Peşin — {hesaplar}"
+    if tip == "ALIS":
+        return f"Peşin — {hesaplar}" if odemeler else "Veresiye (cariye borç)"
+    if tip == "DEVIR":
+        return f"Devir — {taksit_sayisi} taksit" if taksit_sayisi else "Devir"
+    if odemeler:
+        return hesaplar
+    return "—"
+
+
+def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
+                bitis: date | None = None, *, iptalleri_goster: bool = True) -> Dokum:
+    """Carinin [baslangic, bitis] aralığındaki işlemleri; öncesi 'devir' bakiyesi olur."""
+    c = repo.find(schema.CARILER, metin(cari_id)) if metin(cari_id) else None
+    if c is None:
+        raise IsKuraliHatasi("Cari bulunamadı.")
+    if baslangic and bitis and baslangic > bitis:
+        raise IsKuraliHatasi("Başlangıç tarihi bitiş tarihinden sonra olamaz.")
+    cid = str(c["cari_id"])
+
+    islemler = sorted((i for i in repo.read(schema.ISLEMLER) if str(i["cari_id"]) == cid),
+                      key=lambda i: (str(i["tarih"]), str(i["islem_id"])))
+    idler = {str(i["islem_id"]) for i in islemler}
+
+    def grupla(sekme: str) -> dict[str, list[dict]]:
+        g: dict[str, list[dict]] = defaultdict(list)
+        for k in repo.read(sekme):
+            if str(k["islem_id"]) in idler:
+                g[str(k["islem_id"])].append(k)
+        return g
+
+    satirlar, kasa, cari_h = (grupla(schema.ISLEM_SATIRLARI), grupla(schema.KASA_HAREKETLERI),
+                              grupla(schema.CARI_HAREKETLERI))
+    taksit_kayit = grupla(schema.TAKSITLER)
+    dagitimlar = grupla(schema.TAHSILAT_DAGITIMLARI)
+    varyant_ad = {v.varyant_id: " – ".join(x for x in (v.urun_ad, v.renk, v.ebat) if x)
+                  for v in stok.varyant_listesi(repo)}
+    taksit_bilgi = {str(t["taksit_id"]): t for t in repo.read(schema.TAKSITLER)}
+    taksit_adet = defaultdict(int)
+    for t in taksit_bilgi.values():
+        taksit_adet[str(t["islem_id"])] += 1
+
+    def taksit_durumu(t: dict) -> TaksitDurumu:
+        return TaksitDurumu(
+            sira=tamsayi(t["sira"], "sıra"), taksit_sayisi=taksit_adet[str(t["islem_id"])],
+            vade=tarih_coz(t["vade"]), tutar=yuvarla(t["tutar"]), odenen=yuvarla(t["odenen"]),
+            durum=metin(t["durum"]))
+
+    devir = SIFIR
+    bakiye = SIFIR
+    sonuc: list[DokumIslemi] = []
+    odeme_toplam: dict[str, Decimal] = defaultdict(lambda: SIFIR)
+    alisveris = SIFIR
+    ilk = True
+    for i in islemler:
+        iid, tip = str(i["islem_id"]), metin(i["tip"])
+        iptal = aktif_mi(i["iptal"])
+        # Carinin hesabına net etki: iptal edilmişse ters kayıtlarla birlikte 0'dır.
+        net = yuvarla(sum((yuvarla(h["borc"]) - yuvarla(h["alacak"]) for h in cari_h[iid]), SIFIR))
+        gun = tarih_coz(i["tarih"])
+        if baslangic and gun and gun < baslangic:
+            devir += net
+            continue
+        if bitis and gun and gun > bitis:
+            continue
+        if ilk:
+            bakiye, ilk = devir, False
+        bakiye += net
+        asil_cari = [h for h in cari_h[iid] if not metin(h["aciklama"]).startswith(IPTAL_ONEKI)]
+        odemeler: dict[str, Decimal] = defaultdict(lambda: SIFIR)
+        for h in kasa[iid]:
+            if not metin(h["aciklama"]).startswith(IPTAL_ONEKI):
+                odemeler[metin(h["hesap"])] += yuvarla(h["tutar"])
+        odemeler = {k: yuvarla(v) for k, v in odemeler.items() if v}
+        taksitler = sorted((taksit_durumu(t) for t in taksit_kayit[iid]), key=lambda t: t.sira)
+        dagitim = []
+        for d in dagitimlar[iid]:
+            if yuvarla(d["tutar"]) <= 0:
+                continue
+            t = taksit_bilgi.get(str(d["taksit_id"]))
+            if t is not None:
+                td = taksit_durumu(t)
+                dagitim.append(f"{td.sira}/{td.taksit_sayisi}. taksit ({gosterim(td.vade)}): "
+                               f"{tl(d['tutar'])}")
+        if not iptal:
+            for h, v in odemeler.items():
+                odeme_toplam[h] += v
+            if (tip == "SATIS" and metin(c["tip"]) == "MUSTERI") or \
+                    (tip == "ALIS" and metin(c["tip"]) == "TEDARIKCI"):
+                alisveris += yuvarla(i["toplam"])
+        if iptal and not iptalleri_goster:
+            continue
+        sonuc.append(DokumIslemi(
+            islem_id=iid, tarih=str(i["tarih"]), tip=tip, tip_ad=TIP_AD.get(tip, tip),
+            odeme_sekli=_odeme_sekli(tip, len(taksitler), odemeler),
+            aciklama=metin(i.get("aciklama")) or metin(i.get("gider_kategori")),
+            toplam=yuvarla(i["toplam"]), ara_toplam=yuvarla(i["ara_toplam"]),
+            indirim=yuvarla(i["indirim"]),
+            urunler=[UrunSatiri(urun=varyant_ad.get(str(s["varyant_id"]), "(ürün bulunamadı)"),
+                                adet=tamsayi(s["adet"], "adet"),
+                                birim_fiyat=yuvarla(s["birim_fiyat"])) for s in satirlar[iid]],
+            odemeler=odemeler, taksitler=taksitler, dagitim=dagitim,
+            borc=yuvarla(sum((yuvarla(h["borc"]) for h in asil_cari), SIFIR)),
+            alacak=yuvarla(sum((yuvarla(h["alacak"]) for h in asil_cari), SIFIR)),
+            bakiye=yuvarla(bakiye), iptal=iptal, iptal_ref=metin(i.get("iptal_ref")),
+        ))
+    son = bakiye if not ilk else devir
+    acik = sorted((taksit_durumu(t) for t in taksit_bilgi.values()
+                   if str(t["cari_id"]) == cid and metin(t["durum"]) in ("BEKLIYOR", "KISMI")),
+                  key=lambda t: (t.vade or date.max, t.sira))
+    return Dokum(
+        cari_id=cid, cari_ad=metin(c["ad"]), cari_tip=metin(c["tip"]),
+        telefon=metin(c.get("telefon")), adres=metin(c.get("adres")),
+        baslangic=baslangic, bitis=bitis, devir=yuvarla(devir), islemler=sonuc,
+        son_bakiye=yuvarla(son), alisveris_toplami=yuvarla(alisveris),
+        odeme_toplamlari={k: yuvarla(v) for k, v in odeme_toplam.items() if v},
+        acik_taksitler=acik, duzenleme=iso_zaman())
+
+
+# ---------------------------------------------------------------------------
+# Yazdırılabilir HTML
+# ---------------------------------------------------------------------------
+_CSS = """
+*{box-sizing:border-box} body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+color:#222;margin:0;padding:16px;font-size:13px;line-height:1.4}
+.ust{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;border-bottom:2px solid #8b5a2b;
+padding-bottom:8px;margin-bottom:12px} h1{font-size:20px;margin:0;color:#8b5a2b} h2{font-size:15px;margin:18px 0 6px}
+.kutu{border:1px solid #ddd;border-radius:6px;padding:8px 10px;margin-bottom:10px;page-break-inside:avoid}
+.islem-bas{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;font-weight:600}
+.iptal{opacity:.55} .iptal .islem-bas{text-decoration:line-through}
+.etiket{display:inline-block;background:#f3e9df;border-radius:4px;padding:0 6px;font-size:11px;font-weight:600}
+.etiket.kirmizi{background:#fde2e2;color:#a00}
+table{width:100%;border-collapse:collapse;margin-top:6px} th,td{padding:3px 4px;border-bottom:1px solid #eee;text-align:left}
+th{font-size:11px;color:#666;font-weight:600} td.s,th.s{text-align:right;white-space:nowrap}
+.ozet td{border:none;padding:2px 4px} .ozet td:first-child{width:50%} .buyuk{font-size:16px;font-weight:700}
+.alt{margin-top:16px;color:#777;font-size:11px;border-top:1px solid #ddd;padding-top:6px}
+.kucuk{color:#666;font-size:12px}
+@media print{body{padding:0} .yazdir{display:none} @page{size:A4;margin:12mm}}
+.yazdir{margin:8px 0;padding:8px 14px;border:0;border-radius:6px;background:#8b5a2b;color:#fff;font-size:14px}
+"""
+
+
+def _e(s) -> str:
+    return html.escape("" if s is None else str(s))
+
+
+def dokum_html(d: Dokum, *, iletisim: bool = False, firma: str = "BK Mobilya") -> str:
+    aralik = (f"{gosterim(d.baslangic) if d.baslangic else 'İlk kayıt'} – "
+              f"{gosterim(d.bitis) if d.bitis else gosterim(bugun())}")
+    p: list[str] = [
+        "<!DOCTYPE html><html lang='tr'><head><meta charset='utf-8'>",
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>",
+        f"<title>Hesap dökümü — {_e(d.cari_ad)}</title><style>{_CSS}</style></head><body>",
+        "<div class='ust'><div>",
+        f"<h1>{_e(firma)}</h1><div class='kucuk'>Cari hesap dökümü</div></div>",
+        f"<div style='text-align:right'><div><b>{_e(d.cari_ad)}</b> "
+        f"<span class='etiket'>{_e(CARI_TIP_AD.get(d.cari_tip, d.cari_tip))}</span></div>",
+    ]
+    if iletisim:
+        if d.telefon:
+            p.append(f"<div class='kucuk'>{_e(d.telefon)}</div>")
+        if d.adres:
+            p.append(f"<div class='kucuk'>{_e(d.adres)}</div>")
+    p.append(f"<div class='kucuk'>Dönem: {_e(aralik)}<br>Düzenleme: {_e(gosterim(d.duzenleme))}</div>"
+             "</div></div>")
+    p.append("<button class='yazdir' onclick='window.print()'>🖨 Yazdır / PDF kaydet</button>")
+
+    # Özet
+    p.append("<div class='kutu'><table class='ozet'>")
+    alisveris_ad = "Toplam alışveriş (satış)" if d.cari_tip == "MUSTERI" else "Toplam alış"
+    p.append(f"<tr><td>{alisveris_ad}</td><td class='s'>{tl(d.alisveris_toplami)}</td></tr>")
+    for h, v in d.odeme_toplamlari.items():
+        yon = ("tahsil edilen" if v > 0 else "ödenen") if d.cari_tip == "MUSTERI" else \
+              ("ödenen" if v < 0 else "alınan")
+        p.append(f"<tr><td>{_e(HESAP_AD.get(h, h))} ile {yon}</td><td class='s'>{tl(abs(v))}</td></tr>")
+    if d.baslangic:
+        p.append(f"<tr><td>Dönem başı (devreden) bakiye</td><td class='s'>{tl(d.devir)}</td></tr>")
+    p.append(f"<tr><td class='buyuk'>Güncel durum</td><td class='s buyuk'>{_e(d.bakiye_metni)}</td></tr>")
+    p.append("</table></div>")
+
+    p.append("<h2>İşlemler</h2>")
+    if not d.islemler:
+        p.append("<p class='kucuk'>Bu dönemde işlem yok.</p>")
+    for i in d.islemler:
+        p.append(f"<div class='kutu{' iptal' if i.iptal else ''}'>")
+        p.append(f"<div class='islem-bas'><span>{_e(gosterim(i.tarih))} · {_e(i.tip_ad)}</span>"
+                 f"<span>{tl(i.toplam)}</span></div>")
+        bilgi = f"İşlem no: {_e(i.islem_id)} · {_e(i.odeme_sekli)}"
+        if i.iptal:
+            bilgi += f" <span class='etiket kirmizi'>İPTAL EDİLDİ {_e(i.iptal_ref)}</span>"
+        p.append(f"<div class='kucuk'>{bilgi}</div>")
+        if i.aciklama:
+            p.append(f"<div class='kucuk'>Açıklama: {_e(i.aciklama)}</div>")
+        if i.urunler:
+            p.append("<table><tr><th>Ürün</th><th class='s'>Adet</th><th class='s'>Birim fiyat</th>"
+                     "<th class='s'>Tutar</th></tr>")
+            for u in i.urunler:
+                p.append(f"<tr><td>{_e(u.urun)}</td><td class='s'>{u.adet}</td>"
+                         f"<td class='s'>{tl(u.birim_fiyat)}</td><td class='s'>{tl(u.tutar)}</td></tr>")
+            if i.indirim:
+                p.append(f"<tr><td colspan='3'>Ara toplam</td><td class='s'>{tl(i.ara_toplam)}</td></tr>"
+                         f"<tr><td colspan='3'>İndirim</td><td class='s'>−{tl(i.indirim)}</td></tr>")
+            p.append(f"<tr><td colspan='3'><b>Toplam</b></td><td class='s'><b>{tl(i.toplam)}</b></td></tr>"
+                     "</table>")
+        if i.odemeler:
+            ode = " · ".join(f"{_e(HESAP_AD.get(h, h))}: {tl(abs(v))}" for h, v in i.odemeler.items())
+            etiket = "Peşinat" if i.tip == "SATIS" and i.taksitler else "Ödeme"
+            p.append(f"<div class='kucuk'>{etiket}: {ode}</div>")
+        if i.dagitim:
+            p.append("<div class='kucuk'>Ödenen taksitler: " + _e("; ".join(i.dagitim)) + "</div>")
+        if i.taksitler:
+            p.append("<table><tr><th>Taksit</th><th>Vade</th><th class='s'>Tutar</th>"
+                     "<th class='s'>Ödenen</th><th>Durum</th></tr>")
+            for t in i.taksitler:
+                p.append(f"<tr><td>{t.sira}/{t.taksit_sayisi}</td><td>{_e(gosterim(t.vade))}</td>"
+                         f"<td class='s'>{tl(t.tutar)}</td><td class='s'>{tl(t.odenen)}</td>"
+                         f"<td>{_e(_DURUM_AD.get(t.durum, t.durum))}</td></tr>")
+            p.append("</table>")
+        if not i.iptal and (i.borc or i.alacak):
+            parca = ([f"borç {tl(i.borc)}"] if i.borc else []) + \
+                    ([f"alacak {tl(i.alacak)}"] if i.alacak else [])
+            p.append(f"<div class='kucuk'>Hesaba etkisi: {' · '.join(parca)} · "
+                     f"işlem sonrası bakiye {tl(i.bakiye)}</div>")
+        p.append("</div>")
+
+    if d.acik_taksitler:
+        p.append("<h2>Açık taksitler</h2><div class='kutu'><table><tr><th>Taksit</th><th>Vade</th>"
+                 "<th class='s'>Kalan</th><th>Durum</th></tr>")
+        g = bugun()
+        for t in d.acik_taksitler:
+            durum = "Gecikmiş" if t.vade and t.vade < g else _DURUM_AD.get(t.durum, t.durum)
+            p.append(f"<tr><td>{t.sira}/{t.taksit_sayisi}</td><td>{_e(gosterim(t.vade))}</td>"
+                     f"<td class='s'>{tl(t.kalan)}</td><td>{_e(durum)}</td></tr>")
+        toplam_kalan = yuvarla(sum((t.kalan for t in d.acik_taksitler), SIFIR))
+        p.append(f"<tr><td colspan='2'><b>Toplam kalan</b></td><td class='s'><b>{tl(toplam_kalan)}</b>"
+                 "</td><td></td></tr></table></div>")
+    p.append(f"<div class='alt'>{_e(UYARI)} Bakiye = borç − alacak; pozitif ise cari bize borçludur.</div>")
+    p.append("</body></html>")
+    return "".join(p)
+
+
+_DURUM_AD = {"BEKLIYOR": "Bekliyor", "KISMI": "Kısmi ödendi", "ODENDI": "Ödendi", "IPTAL": "İptal"}
+
+
+# ---------------------------------------------------------------------------
+# Excel
+# ---------------------------------------------------------------------------
+def dokum_excel(d: Dokum) -> bytes:
+    """Tek sayfa: her ürün satırı ayrı satır. Metinler metin hücresi (formül olmaz)."""
+    from openpyxl import Workbook
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Hesap dökümü"
+
+    def yaz(r: int, degerler: list) -> None:
+        for j, v in enumerate(degerler, start=1):
+            if v is None or v == "":
+                continue
+            if isinstance(v, (Decimal, int, float)) and not isinstance(v, bool):
+                ws.cell(row=r, column=j, value=float(v) if isinstance(v, Decimal) else v)
+            else:
+                c = ws.cell(row=r, column=j)
+                c.value = str(v)
+                c.data_type = "s"
+                c.number_format = "@"
+
+    yaz(1, ["Cari", d.cari_ad, CARI_TIP_AD.get(d.cari_tip, d.cari_tip)])
+    yaz(2, ["Dönem", gosterim(d.baslangic) if d.baslangic else "İlk kayıt",
+            gosterim(d.bitis) if d.bitis else gosterim(bugun())])
+    yaz(3, ["Güncel durum", d.bakiye_metni])
+    yaz(4, ["Not", UYARI])
+    basliklar = ["Tarih", "İşlem no", "İşlem", "Ödeme şekli", "Ürün", "Adet", "Birim fiyat",
+                 "Satır tutarı", "İndirim", "İşlem toplamı", "Nakit", "Banka", "POS",
+                 "Borç", "Alacak", "Bakiye", "Durum", "Açıklama"]
+    yaz(6, basliklar)
+    r = 7
+    for i in d.islemler:
+        durum = f"İptal ({i.iptal_ref})" if i.iptal else ""
+        ortak = [gosterim(i.tarih), i.islem_id, i.tip_ad, i.odeme_sekli]
+        son = [i.indirim or None, i.toplam, i.odemeler.get("NAKIT"), i.odemeler.get("BANKA"),
+               i.odemeler.get("POS"), i.borc or None, i.alacak or None,
+               None if i.iptal else i.bakiye, durum, i.aciklama]
+        if i.urunler:
+            for k, u in enumerate(i.urunler):
+                yaz(r, ortak + [u.urun, u.adet, u.birim_fiyat, u.tutar]
+                    + (son if k == 0 else [None] * 8 + [durum, ""]))
+                r += 1
+        else:
+            yaz(r, ortak + [None, None, None, None] + son)
+            r += 1
+    for j, g in enumerate([11, 24, 14, 22, 30, 6, 12, 12, 10, 13, 11, 11, 11, 11, 11, 12, 18, 30],
+                          start=1):
+        ws.column_dimensions[get_column_letter(j)].width = g
+    ws.freeze_panes = "A7"
+    tampon = io.BytesIO()
+    wb.save(tampon)
+    return tampon.getvalue()
+
+
+_ASCII = str.maketrans("çğıöşüÇĞİÖŞÜâîû", "cgiosuCGIOSUaiu")
+
+
+def dosya_adi(d: Dokum, uzanti: str) -> str:
+    # Yalnızca ASCII: Türkçe harf içeren ad bazı tarayıcılarda dosyayı "download" adıyla,
+    # uzantısız indirtir.
+    ad = d.cari_ad.translate(_ASCII)
+    guvenli = "-".join("".join(ch if ch.isascii() and ch.isalnum() else " " for ch in ad).split())
+    guvenli = guvenli[:40].strip("-") or "cari"
+    return f"hesap-dokumu-{guvenli}-{bugun().isoformat()}.{uzanti}"

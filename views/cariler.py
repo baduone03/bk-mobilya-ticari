@@ -2,8 +2,10 @@ from datetime import timedelta
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
-from services import cari
+from services import cari, dokum
+from services.ortak import IsKuraliHatasi
 from utils import telefon
 from utils.para import tl
 from utils.tarih import bugun, gosterim
@@ -119,3 +121,33 @@ with tab_ekstre:
                 "Bakiye": tl(s.bakiye),
             } for s in e.satirlar]), hide_index=True)
         st.caption("Bakiye = borç − alacak. Pozitif: cari bize borçlu; negatif: biz cariye borçluyuz.")
+
+    # ---- Detaylı hesap dökümü (ürünler, ödeme hesapları, taksitler; yazdırılabilir) ----
+    st.divider()
+    st.subheader("🧾 Detaylı hesap dökümü")
+    st.caption("Bu cariyle yapılan tüm işlemler: ürünler, adet ve fiyatlar, Nakit/Banka/POS "
+               "ödemeleri, taksitler ve bakiye. Peşin satışlar da dahildir. Fatura yerine geçmez.")
+    d1, d2, d3 = st.columns(3)
+    tum = d1.toggle("Tüm geçmiş", value=True, key="dokum_tum",
+                    help="Kapatılırsa yukarıdaki tarih aralığı kullanılır.")
+    iptaller = d2.toggle("İptal edilenleri göster", value=True, key="dokum_iptal")
+    iletisim = d3.toggle("Telefon/adres yazılsın", value=False, key="dokum_iletisim")
+    try:
+        d = dokum.cari_dokumu(R, eid, None if tum else bas, None if tum else bit,
+                              iptalleri_goster=iptaller)
+    except IsKuraliHatasi as hata:
+        st.error(str(hata))
+    else:
+        st.markdown(f"**{d.cari_ad}** · {len(d.islemler)} işlem · {d.bakiye_metni}")
+        sayfa = dokum.dokum_html(d, iletisim=iletisim)
+        b1, b2 = st.columns(2)
+        b1.download_button("📄 Yazdırılabilir döküm", data=sayfa.encode("utf-8"),
+                           file_name=dokum.dosya_adi(d, "html"), mime="text/html",
+                           key="dokum_html", type="primary",
+                           help="Telefonda açınca Paylaş → Yazdır ile PDF olarak kaydedebilir "
+                                "veya WhatsApp'tan gönderebilirsiniz.")
+        b2.download_button("📊 Excel", data=dokum.dokum_excel(d),
+                           file_name=dokum.dosya_adi(d, "xlsx"), key="dokum_xlsx",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        with st.expander("Önizleme"):
+            components.html(sayfa, height=640, scrolling=True)

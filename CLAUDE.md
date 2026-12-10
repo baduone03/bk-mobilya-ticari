@@ -64,6 +64,7 @@ bk-mobilya-ticari/
 │   ├── teslimat.py
 │   ├── iptal.py
 │   ├── rapor.py            # kasa, gün sonu, dönem/aylık özet, Excel
+│   ├── dokum.py            # cari hesap dökümü (yazdırılabilir HTML + Excel)
 │   ├── ayarlar.py          # ayarlar sekmesi okuma/yazma
 │   └── ortak.py            # IsKuraliHatasi, YazmaPaketi, doğrulama yardımcıları
 ├── views/                  # her ekran bir dosya, sadece arayüz
@@ -176,7 +177,7 @@ WHATSAPP HATIRLATMA: `https://wa.me/90XXXXXXXXXX?text=...` linki üretilir (mesa
 2. **İşlem Gir**: üstte işlem seçici (Satış / Tahsilat / Gider / Alış / Ödeme / İade / Devir); yalnızca seçilen ekran çizilir. Satış üç adımdır: Ürün ve sepet → Ödeme → Özet ve kaydet; geri dönünce sepet ve girilen değerler (`sat_` önekli anahtarlar) korunur, toplam ve düğmeler alttaki yapışkan çubuktadır. Son giderler listesinde iptal edilenler "İptal edildi" olarak işaretlenir. Varyant seçim kutusunda "Ürün – Renk – Ebat (Stok: N)" gösterilir. Satışta taksit seçilince ödeme planı önizlemesi kaydetmeden önce tablo olarak görünür.
 3. **Stok**: ürün ve varyant listesi, arama/filtre, stok adedi, alış/satış fiyatı, kritik uyarısı (renkli). Ürün ekle, varyant ekle (renk + ebat), fiyat güncelle, pasifleştir, sayım düzeltme.
 4. **Taksitler**: filtreler (Geciken / Bugün / Bu hafta / Tümü); her satırda müşteri, vade, kalan, "Tahsil et" ve "WhatsApp" butonları. Müşteri bazlı ödeme planı.
-5. **Cariler**: müşteri/tedarikçi listesi ve bakiyesi; toplamlar cari tipine göre ayrı (müşteri alacağı, müşteri avansı, tedarikçiye borç, tedarikçi avansı); cari ekle/düzenle; hesap ekstresi (tarih aralıklı).
+5. **Cariler**: müşteri/tedarikçi listesi ve bakiyesi; toplamlar cari tipine göre ayrı (müşteri alacağı, müşteri avansı, tedarikçiye borç, tedarikçi avansı); cari ekle/düzenle; hesap ekstresi (tarih aralıklı); detaylı hesap dökümü (`services/dokum.py`: carinin tüm işlemleri — peşin satış/alış dahil — ürün satırları, indirim, Nakit/Banka/POS ödemeleri, taksit planı ve ödenen taksitler, iptaller, bakiye; yazdırılabilir HTML ve Excel olarak indirilir, "fatura yerine geçmez" notu taşır, telefon/adres yalnızca istenirse yazılır, kullanıcı metinleri HTML'de kaçışlanır, dosya adı ASCII).
 6. **Kasa**: hesap bazında hareketler, tarih filtresi, gün sonu özeti, virman, açılış bakiyesi.
 7. **Teslimat**: bekleyen teslimat/montaj listesi tarih sırasıyla, "Teslim edildi" işareti.
 8. **Raporlar**: aylık satış, brüt kâr (satış − birim_maliyet×adet), giderler, net; en çok satan varyantlar; taksit tahsilat oranı; Excel olarak indir (tüm sekmeler tek dosya, openpyxl). Kullanıcı metinleri metin hücresi olarak yazılır, asla formül olmaz; tutar/adet kolonları sayı kalır.
