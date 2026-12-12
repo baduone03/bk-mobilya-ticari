@@ -10,3 +10,7 @@ toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false
+
+[server]
+# static/ klasörü (uygulama simgesi, manifest) /app/static/ altından sunulur
+enableStaticServing = true

@@ -10,7 +10,9 @@ from pathlib import Path
 
 import streamlit as st
 
-st.set_page_config(page_title="BK Mobilya", page_icon="🪑", layout="wide")
+_IKON = Path(__file__).resolve().parent / "static" / "icon-192.png"
+st.set_page_config(page_title="BK Mobilya", page_icon=str(_IKON) if _IKON.exists() else "🪑",
+                   layout="wide")
 
 # Streamlit Cloud yeni kodu çalışan sürecin üstüne çeker; app.py yeniden okunur ama
 # daha önce yüklenmiş core/services/views/utils modülleri bellekte ESKİ haliyle kalır

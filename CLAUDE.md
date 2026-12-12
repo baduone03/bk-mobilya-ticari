@@ -39,8 +39,9 @@ bk-mobilya-ticari/
 ├── README.md
 ├── requirements.txt
 ├── .gitignore
+├── static/                 # ana ekran simgeleri + manifest.webmanifest (enableStaticServing)
 ├── .streamlit/
-│   ├── config.toml         # tema
+│   ├── config.toml         # tema, server.enableStaticServing
 │   └── secrets.toml        # ASLA commit edilmez (gitignore)
 ├── core/
 │   ├── auth.py             # st.login, e-posta beyaz listesi
@@ -208,6 +209,8 @@ WHATSAPP HATIRLATMA: `https://wa.me/90XXXXXXXXXX?text=...` linki üretilir (mesa
 9. **Ayarlar**: gider kategorileri, eksi stok izni, WhatsApp mesaj şablonu, işlem geçmişi (log) görüntüleme, işlem iptali.
 
 Arayüz kuralları: geniş düzen (`layout="wide"`), telefonda (390 px) da kullanılabilir olmalı; taksit/teslimat kartlarında müşteri, vade/tarih, kalan/durum önde, işlem no ve notlar açılır bölümde; tarihler gg.aa.yyyy; tutarlar "1.234,56 ₺"; tutar girişleri `views/ortak.tutar_girisi` ile yapılır: metin kutusudur (number_input binlik ayıracı gösteremez), kutudan çıkınca "10.000,00" biçimine girer, Türkçe yazımı `utils/para.tutar_coz` okur, belirsiz/hatalı yazımda kutunun altında uyarı çıkar ve o çalıştırmada hiçbir kayıt yapılmaz (form içinde de); telefonda rakam klavyesi açılır (`inputmode="decimal"`); adet/taksit sayısı gibi küçük tam sayılar +/− düğmeli sayı kutusu kalır; her kayıttan sonra `st.toast` ile onay; hatalar Türkçe ve anlaşılır.
+
+Telefonda uygulama gibi kullanım ("Ana Ekrana Ekle"): `static/` klasöründeki simgeler ve `manifest.webmanifest` (`display: standalone`, ad "BK Mobilya") `/app/static/` altından sunulur; `views/ortak.stil_yukle` her sayfada (giriş ekranı dahil) `apple-touch-icon`, `manifest` ve `apple-mobile-web-app-*` etiketlerini uygulama belgesine ve — Streamlit Cloud çerçevesi aynı alan adında olduğu için — en üst belgeye ekler. Telefonda veri/önbellek TUTULMAZ, tüm veri Google Sheets'tedir. İleride ayrı bir PWA arayüzüne geçilirse `services/` ve Sheets verisi aynen kullanılır.
 
 ## 7. Güvenlik ve gizlilik (ZORUNLU)
 

@@ -128,6 +128,12 @@ Yazmadan denemek için `python scripts/seed_demo.py --kuru`.
 - **WhatsApp:** Taksitler ekranındaki buton hazır mesajla WhatsApp'ı açar; mesaj otomatik
   gönderilmez. Mesaj şablonu Ayarlar'dan değiştirilir.
 - Google Sheets'e elle veri yazmayın; başlık satırlarını değiştirmeyin.
+- **Telefona uygulama gibi ekleme:** veriler yine Google Sheets'te kalır, telefonda veri tutulmaz.
+  - iPhone: Safari'de uygulamayı açın → Paylaş → **Ana Ekrana Ekle** → Ekle. "BK Mobilya"
+    simgesiyle tam ekran açılır. İlk açılışta Google ile bir kez giriş yapılır (ana ekran
+    uygulamasının girişi Safari'den ayrıdır). Giriş ekranında takılırsa simgeyi silip tekrar
+    ekleyin ve "Web Uygulaması Olarak Aç" seçeneğini kapatın: o zaman Safari'de açılır.
+  - Android: Chrome'da açın → ⋮ → **Ana ekrana ekle / Uygulamayı yükle**.
 
 ## 4. Klasör yapısı
 
@@ -137,4 +143,5 @@ Yazmadan denemek için `python scripts/seed_demo.py --kuru`.
 - `views/` – ekranlar
 - `utils/` – para, tarih, telefon yardımcıları
 - `scripts/` – `init_sheets.py`, `seed_demo.py`
+- `static/` – telefon ana ekranı için simgeler ve `manifest.webmanifest` (`/app/static/` altından sunulur)
 - `tests/` – pytest (servisler `MemoryRepo` ile)
