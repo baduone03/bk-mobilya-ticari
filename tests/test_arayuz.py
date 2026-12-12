@@ -175,3 +175,21 @@ def test_form_icinde_hatali_tutar_kaydi_engeller(at):
     _dugme(at, "Sepete ekle").click().run()
     _hatasiz(at)
     assert [s["birim_fiyat"] for s in at.session_state["sepet_satis"]] == ["22500.00"]
+
+
+def test_cari_duzenle_islemsiz_carinin_tipini_degistirir(at):
+    R = at.session_state["repo"]
+    cid = cari.cari_ekle(R, "test", tip="MUSTERI", ad="Yanlış Tip Toptancı")
+    at.switch_page("views/cariler.py").run()
+    at.selectbox(key="cari_duzenle_sec").set_value(cid).run()
+    tip = [r for r in at.radio if r.label == "Tip *"][-1]   # Yeni cari formundaki de "Tip *"
+    assert not tip.disabled
+    tip.set_value("TEDARIKCI")
+    _dugme(at, "Değişiklikleri kaydet").click().run()
+    _hatasiz(at)
+    assert R.find(schema.CARILER, cid)["tip"] == "TEDARIKCI"
+    # İşlemi olan carinin tip seçimi kapalıdır
+    m = next(c.cari_id for c in cari.cari_listesi(R)
+             if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id) and cari.islemi_var_mi(R, c.cari_id))
+    at.selectbox(key="cari_duzenle_sec").set_value(m).run()
+    assert [r.disabled for r in at.radio if r.label == "Tip *"][-1] is True

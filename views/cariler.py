@@ -81,7 +81,18 @@ with tab_duzenle:
         cid = st.selectbox("Cari", list(cmap), key="cari_duzenle_sec",
                            format_func=lambda i: f"{cmap[i].etiket} — {TIP_AD.get(cmap[i].tip, '')}")
         c = cmap[cid]
+        tip_serbest = cari.tip_degisebilir_mi(R, cid)
         with st.form(f"cari_duzenle_{cid}"):
+            tipler = list(TIP_AD)
+            yeni_tip = st.radio(
+                "Tip *", tipler, index=tipler.index(c.tip) if c.tip in tipler else 0,
+                format_func=TIP_AD.get, horizontal=True, disabled=not tip_serbest,
+                help=("Cariye henüz işlem girilmediği için tip değiştirilebilir."
+                      if tip_serbest else
+                      "Bu cariye işlem girildiği için tip değiştirilemez."))
+            if not tip_serbest:
+                st.caption("Tip değiştirilemez: bu cariye işlem girilmiş. "
+                           "Yanlış tipte açıldıysa yeni tipte ayrı bir cari ekleyin.")
             yeni_ad = st.text_input("Ad / Unvan *", value=c.ad)
             yeni_tel = st.text_input("Telefon", value=telefon.gosterim(c.telefon))
             yeni_adres = st.text_area("Adres", value=c.adres, height=80)
@@ -89,9 +100,10 @@ with tab_duzenle:
             if st.form_submit_button("Değişiklikleri kaydet", type="primary"):
                 kaydet("cari_guncelle",
                        lambda: cari.cari_guncelle(R, K, cid, ad=yeni_ad, telefon=yeni_tel,
-                                                  adres=yeni_adres, notlar=yeni_not),
+                                                  adres=yeni_adres, notlar=yeni_not,
+                                                  tip=yeni_tip if tip_serbest else None),
                        basari="Cari güncellendi.",
-                       uyari=cari.ayni_ad_uyarisi(R, c.tip, yeni_ad, haric=cid))
+                       uyari=cari.ayni_ad_uyarisi(R, yeni_tip, yeni_ad, haric=cid))
 
 # ---------------------------------------------------------------------------
 with tab_ekstre:

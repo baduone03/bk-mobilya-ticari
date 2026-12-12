@@ -224,21 +224,52 @@ def cari_ekle(repo: Repo, kullanici: str, *, tip: str, ad: str, telefon: str = "
     return cari_id
 
 
+def islemi_var_mi(repo: Repo, cari_id: str) -> bool:
+    """Cariye bağlı herhangi bir kayıt (iptal edilmiş olsa da) var mı?
+
+    cari_id kolonu olan tüm sekmelere bakılır (islemler, cari_hareketleri, taksitler,
+    teslimatlar…). İptal edilen işlemler de sayılır: ters kayıtları cariye bağlıdır.
+    """
+    for sekme, kolonlar in schema.SEKMELER.items():
+        if sekme == schema.CARILER or "cari_id" not in kolonlar:
+            continue
+        if any(metin(r.get("cari_id")) == cari_id for r in repo.read(sekme)):
+            return True
+    return False
+
+
+def tip_degisebilir_mi(repo: Repo, cari_id: str) -> bool:
+    return not sabit_mi(cari_id) and not islemi_var_mi(repo, cari_id)
+
+
 @kilitli
 def cari_guncelle(repo: Repo, kullanici: str, cari_id: str, *, ad: str,
-                  telefon: str = "", adres: str = "", notlar: str = "") -> None:
-    """Tip değiştirilemez (hareketlerin anlamı değişirdi)."""
+                  telefon: str = "", adres: str = "", notlar: str = "",
+                  tip: str | None = None) -> None:
+    """Ad/telefon/adres/not günceller.
+
+    Tip (müşteri/tedarikçi) yalnızca cariye hiç işlem girilmemişse değiştirilebilir;
+    işlemi olan carinin tipi değişirse borç/alacak hareketlerinin anlamı bozulurdu.
+    """
     mevcut = repo.find(schema.CARILER, cari_id)
     if mevcut is None:
         raise IsKuraliHatasi("Cari bulunamadı.")
     if sabit_mi(cari_id):
         raise IsKuraliHatasi(f"'{schema.PERAKENDE_CARI_AD}' sabit caridir, düzenlenemez.")
+    eski_tip = metin(mevcut["tip"])
+    yeni_tip = eski_tip if tip is None else _tip(tip)
+    if yeni_tip != eski_tip and islemi_var_mi(repo, cari_id):
+        raise IsKuraliHatasi(
+            "Bu cariye işlem girilmiş; müşteri/tedarikçi tipi değiştirilemez. "
+            "Yeni tipte ayrı bir cari açın.")
     ad = zorunlu(ad, "Ad")
     tel = _tel(telefon)
-    _cift_kayit_kontrolu(repo, metin(mevcut["tip"]), ad, tel, haric=cari_id)
+    _cift_kayit_kontrolu(repo, yeni_tip, ad, tel, haric=cari_id)
     p = YazmaPaketi()
-    p.guncelle(schema.CARILER, cari_id, {
-        "ad": ad, "telefon": tel, "adres": metin(adres), "notlar": metin(notlar),
-    })
-    p.ekle(schema.LOG, log_satiri(kullanici, "CARI_GUNCELLE", cari_id, ad))
+    degisen = {"ad": ad, "telefon": tel, "adres": metin(adres), "notlar": metin(notlar)}
+    if yeni_tip != eski_tip:
+        degisen["tip"] = yeni_tip
+    p.guncelle(schema.CARILER, cari_id, degisen)
+    detay = ad if yeni_tip == eski_tip else f"{ad} (tip: {eski_tip} → {yeni_tip})"
+    p.ekle(schema.LOG, log_satiri(kullanici, "CARI_GUNCELLE", cari_id, detay))
     p.yaz(repo)
