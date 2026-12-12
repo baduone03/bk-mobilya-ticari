@@ -294,3 +294,32 @@ def test_gider_ve_pesin_satis_cariye_aktar(at):
     toplam = R.read(schema.ISLEMLER)[-1]["toplam"]
     assert R.read(schema.ISLEMLER)[-1]["odeme_hesabi"] == "CARI"
     assert cari.bakiye(R, t) == tb - 300 + toplam and kasa_bakiye(R) == kb
+
+
+def test_siparis_ver_ve_teslim_al(at):
+    """Siparişler: kalem ekle → kaydet → listede kalem kalem → teslim al (alışla stoğa girer)."""
+    from services import siparis
+    R = at.session_state["repo"]
+    t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
+    v = stok.varyant_listesi(R, sadece_aktif=True)[0]
+    stok_once = v.stok
+    at.switch_page("views/siparisler.py").run()
+    _hatasiz(at)
+    assert _dugme(at, "Siparişi kaydet").disabled
+    at.selectbox(key="sip_yeni_ted_0").set_value(t).run()
+    at.selectbox(key="sip_yeni_var_0").set_value(v.varyant_id).run()
+    at.number_input(key=f"sip_adet_{v.varyant_id}_0").set_value(2)
+    _dugme(at, "Kalemi ekle").click().run()
+    _hatasiz(at)
+    _dugme(at, "Siparişi kaydet").click().run()
+    _hatasiz(at)
+    s = siparis.siparisler(R, yalniz_acik=True)[0]
+    assert s.tedarikci_id == t and [(k.varyant_id, k.adet) for k in s.kalemler] == [(v.varyant_id, 2)]
+    ad = " – ".join([v.urun_ad] + [x for x in (v.renk, v.ebat) if x])
+    assert any(ad in m.value and "2 adet" in m.value for m in at.markdown)   # kalem listede
+    at.selectbox(key="sip_teslim_sec").set_value(s.siparis_id).run()
+    _hatasiz(at)
+    _dugme(at, "Teslim al ve alışı kaydet").click().run()
+    _hatasiz(at)
+    assert not siparis.siparis(R, s.siparis_id).acik
+    assert next(x.stok for x in stok.varyant_listesi(R) if x.varyant_id == v.varyant_id) == stok_once + 2

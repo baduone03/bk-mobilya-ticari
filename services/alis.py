@@ -41,6 +41,21 @@ def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
     pesin=True  → odeme_hesabi (NAKIT/BANKA/POS) zorunlu, kasa − toplam.
     pesin=False → cari alacak + toplam, odeme_hesabi = YOK.
     """
+    p, _ = alis_paketi(repo, kullanici, cari_id=cari_id, satirlar=satirlar, pesin=pesin,
+                       odeme_hesabi=odeme_hesabi, aciklama=aciklama,
+                       aktarim_cari_id=aktarim_cari_id, zaman=zaman, islem_id=islem_id)
+    p.yaz(repo)
+    return islem_id
+
+
+def alis_paketi(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
+                odeme_hesabi: str | None = None, aciklama: str = "",
+                aktarim_cari_id: str | None = None, zaman: datetime | None = None,
+                islem_id: str) -> tuple[YazmaPaketi, object]:
+    """Alışın tüm satırlarını bellekte hazırlar (yazmaz). (paket, toplam) döner.
+
+    Sipariş teslim alımı gibi alışı başka kayıtlarla aynı atomik yazımda göndermek
+    isteyen servisler kullanır; çağıran repo.kilit() altında olmalıdır."""
     tedarikci = _tedarikci(repo, cari_id)
     karsi = None
     if pesin and aktarim.aktarim_mi(odeme_hesabi):
@@ -107,5 +122,4 @@ def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
     for vid, fiyat in son_fiyat.items():
         if varyantlar[vid].alis_fiyat != fiyat:
             p.guncelle(schema.VARYANTLAR, vid, {"alis_fiyat": fiyat})
-    p.yaz(repo)
-    return islem_id
+    return p, toplam

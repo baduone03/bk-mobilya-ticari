@@ -64,6 +64,7 @@ bk-mobilya-ticari/
 │   ├── devir.py            # programdan önceki cari bakiyeleri (devir)
 │   ├── taksit.py
 │   ├── teslimat.py
+│   ├── siparis.py          # tedarikçiye sipariş: kalemler, teslim alma (alışla)
 │   ├── iptal.py
 │   ├── rapor.py            # kasa, gün sonu, dönem/aylık özet, Excel
 │   ├── dokum.py            # cari hesap dökümü (yazdırılabilir HTML + Excel)
@@ -73,6 +74,7 @@ bk-mobilya-ticari/
 │   ├── ana_sayfa.py
 │   ├── islem_gir.py
 │   ├── stok.py
+│   ├── siparisler.py       # Siparişler
 │   ├── taksitler.py
 │   ├── cariler.py
 │   ├── kasa.py
@@ -113,6 +115,9 @@ Her sekmenin 1. satırı başlıktır. Kolon adları `core/schema.py` içinde te
 | `tahsilat_dagitimlari` | dagitim_id, islem_id (tahsilat), taksit_id, tutar |
 | `kredi_kartlari` | kart_id, ad, limit, kesim_gunu, son_odeme_gunu, aktif, olusturma (kart numarası TUTULMAZ) |
 | `kart_hareketleri` | hareket_id, tarih, kart_id, tutar (+ harcama / − ödeme), islem_id, aciklama |
+| `siparisler` | siparis_id, tarih, tedarikci_id, musteri_id (boş olabilir), beklenen_tarih, aciklama, kullanici, iptal (0/1), iptal_sebebi |
+| `siparis_satirlari` | satir_id, siparis_id, varyant_id, adet, birim_fiyat (0 olabilir), notlar, iptal (0/1) |
+| `siparis_teslimleri` | teslim_id, tarih, siparis_id, satir_id, adet, islem_id (bağlı ALIŞ; yalnızca "geldi" işaretiyse boş) |
 | `ayarlar` | anahtar, deger — anahtarlar: `eksi_stok_izni` (0/1), `gider_kategorileri` (satır başına bir), `whatsapp_sablonu` |
 | `log` | zaman, kullanici, eylem, kayit_id, detay |
 
@@ -121,6 +126,7 @@ Türetilen değerler SAKLANMAZ, hesaplanır:
 - Kasa bakiyesi = `kasa_hareketleri.tutar` toplamı (hesap bazında)
 - Cari bakiye = Σborç − Σalacak (pozitif: cari bize borçlu)
 - Kart borcu = `kart_hareketleri.tutar` toplamı; kalan limit = limit − kart borcu
+- Sipariş kaleminin gelen adedi = `siparis_teslimleri.adet` toplamı (bağlı alışı iptal edilmiş teslimler sayılmaz); kalan = adet − gelen (kalem/sipariş iptalse 0)
 
 ## 5. İş kuralları
 
@@ -168,6 +174,8 @@ DEVİR (DEVIR, önek `DVR`): programdan önceki cari bakiyesinin aktarılması. 
 
 KREDİ KARTI (işletmenin ticari kartları, `services/kart.py`): kart tanımı ad + limit (+ isteğe bağlı hesap kesim günü ve son ödeme günü; ikisi birlikte girilir). Kart numarası/CVV için alan AÇMA; ad 6'dan fazla rakam içeremez. Ödeme, Gider ve peşin Alış'ta ödeme hesabı olarak aktif kart seçilebilir: `odeme_hesabi` = kart kimliği, kasa hareketi YAZILMAZ, `kart_hareketleri`'ne + tutar yazılır (cari/gider kayıtları aynen). Tutar kalan limiti aşarsa kayıt ENGELLENİR; pasif kart seçilemez. KART BORCU ÖDEMESİ (KART_ODEME, önek `KKO`): Nakit/Banka/POS'tan kasa − tutar, kart hareketi − tutar; gelir/gider sayılmaz. Kart başlangıç borcu: ACILIS, `odeme_hesabi` = kart, yalnızca kart + tutar, kart başına tek geçerli kayıt. Ekstre: son kesim tarihi (ay sonu taşmasında ayın son günü), ekstre borcu = kesime kadarki borç − kesimden sonraki ödemeler (≥0), son ödeme günü kesim gününden büyükse aynı ay, değilse ertesi ay. İptalde kart hareketlerinin işareti ters kopyası yazılır. Cari dökümünde kartla ödeme "Kredi kartı (Ad)" olarak görünür.
 
+SİPARİŞ (`services/siparis.py`, önek `SPR`): tedarikçiye verilen sipariş; tedarikçi zorunlu, "kimin için" müşteri ve beklenen tarih isteğe bağlı; kalem = varyant + adet + birim fiyat (bilinmiyorsa 0) + not. Sipariş stok, kasa ve cari bakiyesini ETKİLEMEZ. TESLİM ALMA: gelen adet kalanı aşamaz; varsayılan olarak AYNI atomik yazımda ALIŞ kaydı oluşturulur (`alis.alis_paketi`, `@islem_servisi("ALIS")`: stok +, veresiye ise tedarikçiye alacak, peşinse Nakit/Banka/POS/kart; birim fiyat zorunlu) ve `siparis_teslimleri` satırları alışın kimliğiyle yazılır. İstenirse yalnızca "geldi" işaretlenir (alış/stok yok). Alış iptal edilirse o teslim sayılmaz, kalem yeniden bekler. Kalem veya sipariş iptali `iptal = 1` + zorunlu sebep (log); gelmiş adetler kalır. Kayıt silinmez. Beklenen tarihi geçmiş açık sipariş gecikmiştir.
+
 STOK DÜZELTME (sayım): fark kadar `stok_hareketleri`, açıklama zorunlu.
 
 İPTAL:
@@ -186,6 +194,7 @@ WHATSAPP HATIRLATMA: `https://wa.me/90XXXXXXXXXX?text=...` linki üretilir (mesa
 1. **Ana Sayfa**: ilk ekranda "Satış gir", "Tahsil et", "Geciken taksitler" hızlı düğmeleri; kasa bakiyeleri tek açılır özet içinde; bugünkü satış ve tahsilat toplamı; kasa bakiyeleri (Nakit/Banka/POS); geciken taksitler (sayı + toplam); bugün ve bu hafta vadesi gelenler; kritik seviyenin altındaki varyantlar; bu haftaki teslimatlar.
 2. **İşlem Gir**: üstte işlem seçici (Satış / Tahsilat / Gider / Alış / Ödeme / İade / Devir); yalnızca seçilen ekran çizilir. Satış üç adımdır: Ürün ve sepet → Ödeme → Özet ve kaydet; geri dönünce sepet ve girilen değerler (`sat_` önekli anahtarlar) korunur, toplam ve düğmeler alttaki yapışkan çubuktadır. Son giderler listesinde iptal edilenler "İptal edildi" olarak işaretlenir. Varyant seçim kutusunda "Ürün – Renk – Ebat (Stok: N)" gösterilir. Satışta taksit seçilince ödeme planı önizlemesi kaydetmeden önce tablo olarak görünür.
 3. **Stok**: ürün ve varyant listesi, arama/filtre, stok adedi, alış/satış fiyatı, kritik uyarısı (renkli). Ürün ekle, varyant ekle (renk + ebat), fiyat güncelle, pasifleştir, sayım düzeltme.
+3a. **Siparişler**: sekmeler Kalemler (tedarikçi, kimin için, tarih, durum ile sipariş kartları; içinde kalem kalem ürün, adet, gelen/kalan; telefonda kart, istenirse tablo; filtre: bekleyenler/tümü, tedarikçi, arama; gecikme uyarısı), Yeni sipariş, Teslim al (kalem başına gelen adet ve birim fiyat, ödeme: veresiye/Nakit/Banka/POS/kart), İptal (tek kalem ya da sipariş).
 4. **Taksitler**: filtreler (Geciken / Bugün / Bu hafta / Tümü); her satırda müşteri, vade, kalan, "Tahsil et" ve "WhatsApp" butonları. Müşteri bazlı ödeme planı.
 5. **Cariler**: müşteri/tedarikçi listesi ve bakiyesi; durum müşteri ve tedarikçide aynı dille yazılır: pozitif "Bize borçlu", negatif "Biz borçluyuz" (arayüzde "avans" kelimesi KULLANILMAZ); toplamlar cari tipine göre ayrı; listede cariye dokununca geçmiş alışverişleri (iptal edilmemiş satış/alış, en yeni önce: tarih, ürünler, tutar; `dokum.alisverisler`) açılır, satıra dokununca fişi görünür; cari ekle/düzenle (tip — müşteri/tedarikçi — yalnızca cariye hiç işlem girilmemişse değiştirilebilir; iptal edilmiş işlem de sayılır, `cari.islemi_var_mi`); hesap ekstresi (tarih aralıklı; her satırda işlem türü ve içerik — alınan/satılan ürünler ve adetleri; bir satıra dokununca altında o işlemin sade fişi açılır); ekstrenin altında "Son alışveriş": carinin en son satış/alışının sade fişi (`dokum.son_alisveris` + `dokum.fis_html`). Fiş yalnızca ne alındı/satıldı, ne zaman ve bedeli (ürün, adet, birim fiyat, indirim, toplam) gösterir; işlem no, taksit, vade, bakiye ve iletişim bilgisi YAZILMAZ; yazdırılabilir HTML olarak indirilir, "fatura yerine geçmez" notu taşır, kullanıcı metinleri kaçışlanır, dosya adı ASCII. (Ayrıntılı tüm işlem dökümü `services/dokum.py` içinde servis olarak durur: `cari_dokumu`, `dokum_html`, `dokum_excel`.)
 6. **Kasa**: hesap bazında hareketler, tarih filtresi, gün sonu özeti, virman, açılış bakiyesi.
