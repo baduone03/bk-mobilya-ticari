@@ -24,6 +24,7 @@ ONEKLER = {
     "KART_ODEME": "KKO",
     "DEPO_CIKIS": "DCK",
     "DEPO_GIRIS": "DGR",
+    "CARI_VIRMAN": "CVR",
     "kart": "KRT",
     "kart_hareket": "KKH",
     "satir": "STR",

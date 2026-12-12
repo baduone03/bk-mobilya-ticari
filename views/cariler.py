@@ -4,12 +4,15 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from services import cari, dokum
+from services import cari, cari_virman, dokum
 from services.ortak import IsKuraliHatasi
 from utils import telefon
 from utils.para import tl
 from utils.tarih import bugun, gosterim
-from views.ortak import bekleyen_bildirimi_goster, kaydet, kullanici, repo, metrik
+from views.ortak import (
+    bekleyen_bildirimi_goster, kaydet, kayit_dugmesi, kayit_sonucu_goster, kullanici, metrik,
+    repo, tutar_girisi,
+)
 
 bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
@@ -46,8 +49,8 @@ def fis_goster(d, i, anahtar: str) -> None:
 
 st.title("👥 Cariler")
 cariler = cari.cari_listesi(R)
-tab_liste, tab_ekle, tab_duzenle, tab_ekstre = st.tabs(
-    ["📋 Liste", "➕ Yeni cari", "✏️ Düzenle", "📄 Hesap ekstresi"]
+tab_liste, tab_ekle, tab_duzenle, tab_ekstre, tab_virman = st.tabs(
+    ["📋 Liste", "➕ Yeni", "✏️ Düzenle", "📄 Ekstre", "🔁 Virman"]
 )
 
 # ---------------------------------------------------------------------------
@@ -233,3 +236,53 @@ with tab_ekstre:
             st.caption("Bu cariyle yapılan en son alışveriş. Tüm geçmiş: Liste sekmesinde "
                        "cariye dokunun. Fatura yerine geçmez.")
             fis_goster(sd, son, f"son_fis_{son.islem_id}")
+
+# ---------------------------------------------------------------------------
+# Cari virman: iki cari arasında bakiye aktarımı (kasaya dokunmaz)
+# ---------------------------------------------------------------------------
+with tab_virman:
+    kayit_sonucu_goster("cari_virman")
+    st.caption("Kasaya para girmeden/çıkmadan bir carinin bakiyesini başka bir cariye aktarır. "
+               "Örnek: Mağaza bize 10.000 ₺ borçlu, biz de tedarikçiye 10.000 ₺ borçluyuz → "
+               "Nereden = mağaza, Nereye = tedarikçi; ikisinin hesabı da kapanır.")
+    secilebilir = {c.cari_id: c for c in cariler if not cari.sabit_mi(c.cari_id)}
+    if len(secilebilir) < 2:
+        st.info("Virman için en az iki cari gerekir.")
+    else:
+        vv = st.session_state.get("_surum_cari_virman", 0)
+
+        def _etiket(i):
+            c = secilebilir[i]
+            tip = "Müşteri" if c.tip == "MUSTERI" else "Tedarikçi"
+            return f"{c.ad} — {tip} · {dokum.kalan_metni(c.bakiye)}"
+
+        kaynak = st.selectbox("Nereden", list(secilebilir), index=None,
+                              key=f"cv_kaynak_{vv}", format_func=_etiket,
+                              placeholder="Cari seçin…")
+        hedef = st.selectbox("Nereye",
+                             [i for i in secilebilir if i != kaynak], index=None,
+                             key=f"cv_hedef_{vv}", format_func=_etiket, placeholder="Cari seçin…")
+        cv_tutar = tutar_girisi("Tutar", key=f"cv_tutar_{vv}")
+        cv_acik = st.text_input("Açıklama *", key=f"cv_acik_{vv}",
+                                placeholder="ör. Mağaza A borcu Kayseri borcundan mahsup")
+        if kaynak and hedef and cv_tutar > 0:
+            on = cari_virman.onizleme(R, kaynak, hedef, cv_tutar)
+            with st.container(border=True):
+                st.markdown("**Kayıttan sonra:**")
+                for cid in (kaynak, hedef):
+                    once, sonra = on[cid]
+                    st.markdown(f"**{secilebilir[cid].ad}**  \n"
+                                f"{dokum.kalan_metni(once)} → **{dokum.kalan_metni(sonra)}**")
+
+        def temizle_cv():
+            st.session_state["_surum_cari_virman"] = vv + 1
+
+        kayit_dugmesi(
+            "cari_virman", f"✔ Virmanı kaydet ({tl(cv_tutar)})",
+            lambda kimlik: cari_virman.cari_virman(
+                R, K, kaynak_id=kaynak, hedef_id=hedef, tutar=cv_tutar, aciklama=cv_acik,
+                islem_id=kimlik),
+            tur="CARI_VIRMAN", hazir=bool(kaynak and hedef and cv_tutar > 0 and cv_acik.strip()),
+            temizle=temizle_cv,
+            basari=lambda iid: (f"Cari virman kaydedildi — {secilebilir[kaynak].ad} → "
+                                f"{secilebilir[hedef].ad}, {tl(cv_tutar)} — İşlem no: {iid}"))

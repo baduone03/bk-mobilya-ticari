@@ -343,3 +343,22 @@ def test_stok_depo_cikisi_ve_hareketler(at):
     _hatasiz(at)
     tablo = at.dataframe[-1].value
     assert tablo.iloc[0]["Hareket"] == "Depodan çıkış" and tablo.iloc[0]["Kalan"] == v.stok - 1
+
+
+def test_cari_virman_ekrani(at):
+    R = at.session_state["repo"]
+    m = next(c for c in cari.cari_listesi(R) if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
+    t = next(c for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
+    at.switch_page("views/cariler.py").run()
+    _hatasiz(at)
+    at.selectbox(key="cv_kaynak_0").set_value(m.cari_id).run()
+    at.selectbox(key="cv_hedef_0").set_value(t.cari_id).run()
+    at.text_input(key="cv_tutar_0").input("1000").run()
+    at.text_input(key="cv_acik_0").input("mahsup").run()
+    _hatasiz(at)
+    assert any("Kayıttan sonra" in x.value for x in at.markdown)
+    _dugme(at, "Virmanı kaydet").click().run()
+    _hatasiz(at)
+    assert cari.bakiye(R, m.cari_id) == m.bakiye - 1000
+    assert cari.bakiye(R, t.cari_id) == t.bakiye + 1000
+    assert any("Cari virman kaydedildi" in s.value for s in at.success)
