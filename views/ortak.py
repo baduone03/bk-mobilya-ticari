@@ -213,10 +213,48 @@ _RAKAM_KLAVYESI = """
 """
 
 
+# Telefonda "Ana Ekrana Ekle" ile uygulama gibi açılsın: simge, ad, manifest.
+# Dosyalar static/ klasöründen sunulur (config.toml: server.enableStaticServing).
+# Streamlit Cloud uygulamayı aynı alan adındaki bir çerçevede çalıştırdığı için etiketler
+# hem uygulama belgesine hem (erişilebiliyorsa) en üst belgeye eklenir; telefon
+# simgeyi ve adı en üst belgeden okur. Yalnızca bir kez kurulur.
+_UYGULAMA_KIMLIGI = """
+<script>
+(function () {
+  if (window.__bkUygulama) return;
+  window.__bkUygulama = true;
+  var kok = new URL("app/static/", document.baseURI).href;
+  var etiketler = [
+    ["link", "rel", "apple-touch-icon", "href", kok + "apple-touch-icon.png"],
+    ["link", "rel", "manifest", "href", kok + "manifest.webmanifest"],
+    ["meta", "name", "apple-mobile-web-app-capable", "content", "yes"],
+    ["meta", "name", "mobile-web-app-capable", "content", "yes"],
+    ["meta", "name", "apple-mobile-web-app-title", "content", "BK Mobilya"],
+    ["meta", "name", "application-name", "content", "BK Mobilya"],
+    ["meta", "name", "apple-mobile-web-app-status-bar-style", "content", "default"],
+    ["meta", "name", "theme-color", "content", "#FFFFFF"]
+  ];
+  var belgeler = [document];
+  try {
+    if (window.top !== window && window.top.document) belgeler.push(window.top.document);
+  } catch (e) { /* farklı alan adı: yalnızca kendi belgemiz */ }
+  belgeler.forEach(function (d) {
+    etiketler.forEach(function (t) {
+      var el = d.head.querySelector(t[0] + "[" + t[1] + '="' + t[2] + '"]');
+      if (!el) { el = d.createElement(t[0]); el.setAttribute(t[1], t[2]); d.head.appendChild(el); }
+      el.setAttribute(t[3], t[4]);
+    });
+  });
+})();
+</script>
+"""
+
+
 def stil_yukle() -> None:
     st.session_state[_HATALI_TUTAR] = set()     # her çalıştırmanın başında
     st.markdown(_STIL, unsafe_allow_html=True)
     st.html(_RAKAM_KLAVYESI, unsafe_allow_javascript=True)
+    st.html(_UYGULAMA_KIMLIGI, unsafe_allow_javascript=True)
 
 
 # ---------------------------------------------------------------------------
