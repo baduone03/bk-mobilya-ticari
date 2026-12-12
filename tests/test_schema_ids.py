@@ -13,6 +13,7 @@ def test_tum_sekmeler_claude_md_ile_ayni():
         "urunler", "varyantlar", "cariler", "islemler", "islem_satirlari",
         "stok_hareketleri", "kasa_hareketleri", "cari_hareketleri",
         "taksitler", "teslimatlar", "tahsilat_dagitimlari", "ayarlar", "log",
+        "kredi_kartlari", "kart_hareketleri",
     }
 
 
