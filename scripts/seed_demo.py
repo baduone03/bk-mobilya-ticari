@@ -24,7 +24,7 @@ if str(KOK) not in sys.path:
 
 from core import schema  # noqa: E402
 from core.repo import MemoryRepo, Repo, SheetsRepo, semayi_hazirla  # noqa: E402
-from services import alis, cari, gider, satis, stok, tahsilat  # noqa: E402
+from services import alis, cari, gider, montaj, satis, stok, tahsilat  # noqa: E402
 from utils.tarih import bugun  # noqa: E402
 
 KULLANICI = "demo-veri"
@@ -72,6 +72,27 @@ def demo_veri_yukle(repo: Repo) -> dict[str, int]:
                            satirlar=[{"varyant_id": v["koltuk_krem"], "adet": 1, "birim_fiyat": 19900}])
     tahsilat.tahsilat(repo, k, cari_id=m1, tutar=5000, odeme_hesabi="BANKA")
     gider.gider(repo, k, kategori="Elektrik", tutar=1850, odeme_hesabi="BANKA")
+
+    # Montaj örneği: sandalye = 1 demir iskelet + 1 sünger + 1 kumaş (malzemeler alışla gelir)
+    sandalye = stok.urun_ekle(repo, k, ad="Sandalye Örnek", kategori="Sandalye")
+    iskelet = stok.urun_ekle(repo, k, ad="Demir İskelet", kategori="Malzeme")
+    sunger = stok.urun_ekle(repo, k, ad="Sünger", kategori="Malzeme")
+    kumas = stok.urun_ekle(repo, k, ad="Kumaş", kategori="Malzeme")
+    m = {
+        "sandalye": stok.varyant_ekle(repo, k, urun_id=sandalye, renk="Lila",
+                                      satis_fiyat=1450, kritik_seviye=4),
+        "iskelet": stok.varyant_ekle(repo, k, urun_id=iskelet, renk="Siyah", kritik_seviye=10),
+        "sunger": stok.varyant_ekle(repo, k, urun_id=sunger, renk="Lila", kritik_seviye=10),
+        "kumas": stok.varyant_ekle(repo, k, urun_id=kumas, renk="Lila", kritik_seviye=10),
+    }
+    alis.alis(repo, k, cari_id=t1, pesin=False, aciklama="Kayseri malzeme", satirlar=[
+        {"varyant_id": m["iskelet"], "adet": 20, "birim_fiyat": 420},
+        {"varyant_id": m["sunger"], "adet": 16, "birim_fiyat": 85},
+        {"varyant_id": m["kumas"], "adet": 24, "birim_fiyat": 110}])
+    montaj.recete_kaydet(repo, k, varyant_id=m["sandalye"], iscilik=75, bilesenler=[
+        {"varyant_id": m["iskelet"], "miktar": 1}, {"varyant_id": m["sunger"], "miktar": 1},
+        {"varyant_id": m["kumas"], "miktar": 1}])
+    montaj.montaj(repo, k, varyant_id=m["sandalye"], adet=6, aciklama="Örnek montaj")
     return {s: len(repo.read(s)) for s in schema.SEKMELER}
 
 

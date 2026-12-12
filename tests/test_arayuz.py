@@ -39,8 +39,13 @@ def _dugme(a, metin):
     return next(b for b in a.button if metin in b.label)
 
 
+def _satilik(R):
+    """Satış fiyatı olan ilk ürün (demo verisindeki malzemeler satılmaz)."""
+    return next(v for v in stok.varyant_listesi(R, sadece_aktif=True) if v.satis_fiyat > 0)
+
+
 def _sepete_ekle(a, R):
-    vid = stok.varyant_listesi(R, sadece_aktif=True)[0].varyant_id
+    vid = _satilik(R).varyant_id
     a.selectbox(key="sepet_satis_varyant").set_value(vid).run()
     _dugme(a, "Sepete ekle").click().run()
     _hatasiz(a)
@@ -162,7 +167,7 @@ def test_form_icinde_hatali_tutar_kaydi_engeller(at):
     """Sepet formunda hatalı fiyat 0 TL'lik satır eklemez; düzeltince eklenir."""
     R = at.session_state["repo"]
     at.switch_page("views/islem_gir.py").run()
-    vid = stok.varyant_listesi(R, sadece_aktif=True)[0].varyant_id
+    vid = _satilik(R).varyant_id
     at.selectbox(key="sepet_satis_varyant").set_value(vid).run()
     kutu = f"sepet_satis_fiyat_{vid}"
     assert "," in at.text_input(key=kutu).value              # varsayılan fiyat biçimli
@@ -323,3 +328,29 @@ def test_siparis_ver_ve_teslim_al(at):
     _hatasiz(at)
     assert not siparis.siparis(R, s.siparis_id).acik
     assert next(x.stok for x in stok.varyant_listesi(R) if x.varyant_id == v.varyant_id) == stok_once + 2
+
+
+def test_recete_ve_montaj_ekrani(at):
+    """Reçete gir → montaj kaydet: malzeme stoktan düşer, ürün stoğa girer."""
+    from services import montaj
+    R = at.session_state["repo"]
+    vs = stok.varyant_listesi(R, sadece_aktif=True)
+    urun, malzeme = vs[0], vs[1]
+    stok_once = {v.varyant_id: v.stok for v in vs}
+    at.switch_page("views/montaj.py").run()
+    _hatasiz(at)
+    at.selectbox(key="rct_urun").set_value(urun.varyant_id).run()
+    at.selectbox(key=f"rct_bilesen_{urun.varyant_id}_0").set_value(malzeme.varyant_id)
+    _dugme(at, "Malzemeyi ekle").click().run()
+    _hatasiz(at)
+    _dugme(at, "Reçeteyi kaydet").click().run()
+    _hatasiz(at)
+    r = montaj.recete(R, urun.varyant_id)
+    assert [(b.varyant_id, b.miktar) for b in r.bilesenler] == [(malzeme.varyant_id, 1)]
+    at.selectbox(key="mnt_urun_0").set_value(urun.varyant_id).run()
+    _hatasiz(at)
+    _dugme(at, "Montajı kaydet").click().run()
+    _hatasiz(at)
+    yeni = {v.varyant_id: v.stok for v in stok.varyant_listesi(R)}
+    assert yeni[urun.varyant_id] == stok_once[urun.varyant_id] + 1
+    assert yeni[malzeme.varyant_id] == stok_once[malzeme.varyant_id] - 1
