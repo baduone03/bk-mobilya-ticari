@@ -118,7 +118,7 @@ Her sekmenin 1. satırı başlıktır. Kolon adları `core/schema.py` içinde te
 | `siparisler` | siparis_id, tarih, tedarikci_id, musteri_id (boş olabilir), beklenen_tarih, aciklama, kullanici, iptal (0/1), iptal_sebebi |
 | `siparis_satirlari` | satir_id, siparis_id, varyant_id, adet, birim_fiyat (0 olabilir), notlar, iptal (0/1) |
 | `siparis_teslimleri` | teslim_id, tarih, siparis_id, satir_id, adet, islem_id (bağlı ALIŞ; yalnızca "geldi" işaretiyse boş) |
-| `ayarlar` | anahtar, deger — anahtarlar: `eksi_stok_izni` (0/1), `gider_kategorileri` (satır başına bir), `whatsapp_sablonu` |
+| `ayarlar` | anahtar, deger — anahtarlar: `eksi_stok_izni` (0/1), `gider_kategorileri` (satır başına bir; varsayılan Kira, Elektrik, Nakliye, Yakıt, Araç bakım, Maaş, Diğer), `whatsapp_sablonu` |
 | `log` | zaman, kullanici, eylem, kayit_id, detay |
 
 Türetilen değerler SAKLANMAZ, hesaplanır:

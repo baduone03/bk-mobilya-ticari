@@ -109,7 +109,8 @@ ODEME_HESAPLARI = KASA_HESAPLARI + ("YOK", CARI_AKTARIM)
 KART_ONEKI = "KRT-"
 TAKSIT_DURUMLARI = ("BEKLIYOR", "KISMI", "ODENDI", "IPTAL")
 TESLIMAT_DURUMLARI = ("BEKLIYOR", "TESLIM_EDILDI", "IPTAL")
-VARSAYILAN_GIDER_KATEGORILERI = ("Kira", "Elektrik", "Nakliye", "Maaş", "Diğer")
+VARSAYILAN_GIDER_KATEGORILERI = ("Kira", "Elektrik", "Nakliye", "Yakıt", "Araç bakım", "Maaş",
+                                 "Diğer")
 
 # WhatsApp hatırlatma şablonu. Alanlar: {ad} {sira} {taksit_sayisi} {vade} {kalan}
 VARSAYILAN_WHATSAPP_SABLONU = (
