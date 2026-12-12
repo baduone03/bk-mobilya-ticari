@@ -58,6 +58,7 @@ bk-mobilya-ticari/
 │   ├── odeme.py
 │   ├── gider.py
 │   ├── kasa.py             # açılış bakiyesi, virman
+│   ├── kart.py             # işletmenin kredi kartları: limit, kart borcu ödemesi
 │   ├── iade.py             # müşteriye iade
 │   ├── devir.py            # programdan önceki cari bakiyeleri (devir)
 │   ├── taksit.py
@@ -74,6 +75,7 @@ bk-mobilya-ticari/
 │   ├── taksitler.py
 │   ├── cariler.py
 │   ├── kasa.py
+│   ├── kartlar.py          # Kredi Kartları
 │   ├── teslimat.py
 │   ├── raporlar.py
 │   ├── ayarlar.py
@@ -100,7 +102,7 @@ Her sekmenin 1. satırı başlıktır. Kolon adları `core/schema.py` içinde te
 | `urunler` | urun_id, ad, kategori, aciklama, aktif, olusturma |
 | `varyantlar` | varyant_id, urun_id, renk, ebat, alis_fiyat, satis_fiyat, kritik_seviye, aktif |
 | `cariler` | cari_id, tip (MUSTERI/TEDARIKCI), ad, telefon, adres, notlar, olusturma |
-| `islemler` | islem_id, tarih, tip (SATIS/ALIS/TAHSILAT/ODEME/GIDER/STOK_DUZELTME/ACILIS/VIRMAN/IADE/DEVIR), cari_id, ara_toplam, indirim, toplam, pesinat, odeme_hesabi (NAKIT/BANKA/POS/YOK/CARI), gider_kategori, aciklama, kullanici, iptal (0/1), iptal_ref |
+| `islemler` | islem_id, tarih, tip (SATIS/ALIS/TAHSILAT/ODEME/GIDER/STOK_DUZELTME/ACILIS/VIRMAN/IADE/DEVIR/KART_ODEME), cari_id, ara_toplam, indirim, toplam, pesinat, odeme_hesabi (NAKIT/BANKA/POS/YOK/CARI veya kart kimliği KRT-…), gider_kategori, aciklama, kullanici, iptal (0/1), iptal_ref |
 | `islem_satirlari` | satir_id, islem_id, varyant_id, adet, birim_fiyat, birim_maliyet |
 | `stok_hareketleri` | hareket_id, tarih, varyant_id, miktar (+/-), islem_id, tip |
 | `kasa_hareketleri` | hareket_id, tarih, hesap (NAKIT/BANKA/POS), tutar (+/-), islem_id, aciklama |
@@ -108,6 +110,8 @@ Her sekmenin 1. satırı başlıktır. Kolon adları `core/schema.py` içinde te
 | `taksitler` | taksit_id, islem_id, cari_id, sira, vade, tutar, odenen, durum (BEKLIYOR/KISMI/ODENDI/IPTAL), son_odeme_tarihi |
 | `teslimatlar` | teslimat_id, islem_id, cari_id, planlanan_tarih, adres, montaj (0/1), durum (BEKLIYOR/TESLIM_EDILDI/IPTAL), notlar |
 | `tahsilat_dagitimlari` | dagitim_id, islem_id (tahsilat), taksit_id, tutar |
+| `kredi_kartlari` | kart_id, ad, limit, kesim_gunu, son_odeme_gunu, aktif, olusturma (kart numarası TUTULMAZ) |
+| `kart_hareketleri` | hareket_id, tarih, kart_id, tutar (+ harcama / − ödeme), islem_id, aciklama |
 | `ayarlar` | anahtar, deger — anahtarlar: `eksi_stok_izni` (0/1), `gider_kategorileri` (satır başına bir), `whatsapp_sablonu` |
 | `log` | zaman, kullanici, eylem, kayit_id, detay |
 
@@ -115,6 +119,7 @@ Türetilen değerler SAKLANMAZ, hesaplanır:
 - Stok adedi = `stok_hareketleri.miktar` toplamı (varyant bazında)
 - Kasa bakiyesi = `kasa_hareketleri.tutar` toplamı (hesap bazında)
 - Cari bakiye = Σborç − Σalacak (pozitif: cari bize borçlu)
+- Kart borcu = `kart_hareketleri.tutar` toplamı; kalan limit = limit − kart borcu
 
 ## 5. İş kuralları
 
@@ -159,10 +164,12 @@ MÜŞTERİYE İADE (IADE): alacaklı (bakiyesi eksi) müşteriye para iadesi. Ka
 
 DEVİR (DEVIR, önek `DVR`): programdan önceki cari bakiyesinin aktarılması. Yalnızca cari hareketi yazar (kasa/stok yok, satış/kâr raporuna girmez); `odeme_hesabi` = YOK. "Bize borçlu" (müşteri borcu / tedarikçide avansımız) → cari borç + tutar; aksi (müşteri avansı / tedarikçiye borcumuz) → cari alacak + tutar. Bize borçlu müşteride isteğe bağlı taksit planı açılır (satıştaki plan kuralları; ilk vade geçmiş tarih olabilir, o taksitler gecikmiş sayılır; tahsilat bunlara da dağıtılır). Devir tarihi ileri olamaz, o günün 00:00'ına yazılır. Perakende Müşteri'ye girilemez. Aynı cariye ikinci devir engellenmez, ekranda uyarılır. İptalde cari hareketi ters kaydı alınır, taksitleri IPTAL olur (ödemesi alınmışsa satıştaki gibi uyarı).
 
+KREDİ KARTI (işletmenin ticari kartları, `services/kart.py`): kart tanımı ad + limit (+ isteğe bağlı hesap kesim günü ve son ödeme günü; ikisi birlikte girilir). Kart numarası/CVV için alan AÇMA; ad 6'dan fazla rakam içeremez. Ödeme, Gider ve peşin Alış'ta ödeme hesabı olarak aktif kart seçilebilir: `odeme_hesabi` = kart kimliği, kasa hareketi YAZILMAZ, `kart_hareketleri`'ne + tutar yazılır (cari/gider kayıtları aynen). Tutar kalan limiti aşarsa kayıt ENGELLENİR; pasif kart seçilemez. KART BORCU ÖDEMESİ (KART_ODEME, önek `KKO`): Nakit/Banka/POS'tan kasa − tutar, kart hareketi − tutar; gelir/gider sayılmaz. Kart başlangıç borcu: ACILIS, `odeme_hesabi` = kart, yalnızca kart + tutar, kart başına tek geçerli kayıt. Ekstre: son kesim tarihi (ay sonu taşmasında ayın son günü), ekstre borcu = kesime kadarki borç − kesimden sonraki ödemeler (≥0), son ödeme günü kesim gününden büyükse aynı ay, değilse ertesi ay. İptalde kart hareketlerinin işareti ters kopyası yazılır. Cari dökümünde kartla ödeme "Kredi kartı (Ad)" olarak görünür.
+
 STOK DÜZELTME (sayım): fark kadar `stok_hareketleri`, açıklama zorunlu.
 
 İPTAL:
-- `islemler.iptal = 1`, `islemler.iptal_ref` = iptal kimliği (`IPT-...`); tüm bağlı stok/kasa hareketlerinin işareti ters çevrilmiş kopyaları, cari hareketlerinin borç/alacak yeri değiştirilmiş kopyaları yeni hareket olarak AYNI `islem_id` ile eklenir (stok ters kaydının tipi `IPTAL`, kasa/cari açıklaması "İptal (IPT-...)" ile başlar); bağlı taksitler ve bekleyen teslimatlar IPTAL olur. Tüm işlem tipleri (ACILIS, VIRMAN, IADE dahil) iptal edilebilir. Tahsilat iptalinde `tahsilat_dagitimlari` okunur, eksi işaretli kopyaları yazılır ve taksitlerin `odenen` değeri dağılım toplamından yeniden hesaplanır. Ödemesi alınmış taksiti olan satış iptal edilmeden önce uyarı gösterilir. İptal stoğu eksiye düşürecekse (eksi stok izni kapalıyken) engellenir. İptal sebebi zorunludur ve log'a yazılır. İptal tek atomik yazımdır; yarıda kalmış eski bir iptal yeniden çalıştırılırsa ters kayıtlar asıl hareketlerle tek tek eşleştirilir (çoklu küme), yalnızca EKSİK olanlar eklenir ve önceki `IPT-` kimliği yeniden kullanılır — tek bir ters kayıt iptalin bittiğine kanıt sayılmaz.
+- `islemler.iptal = 1`, `islemler.iptal_ref` = iptal kimliği (`IPT-...`); tüm bağlı stok/kasa/kart hareketlerinin işareti ters çevrilmiş kopyaları, cari hareketlerinin borç/alacak yeri değiştirilmiş kopyaları yeni hareket olarak AYNI `islem_id` ile eklenir (stok ters kaydının tipi `IPTAL`, kasa/cari açıklaması "İptal (IPT-...)" ile başlar); bağlı taksitler ve bekleyen teslimatlar IPTAL olur. Tüm işlem tipleri (ACILIS, VIRMAN, IADE dahil) iptal edilebilir. Tahsilat iptalinde `tahsilat_dagitimlari` okunur, eksi işaretli kopyaları yazılır ve taksitlerin `odenen` değeri dağılım toplamından yeniden hesaplanır. Ödemesi alınmış taksiti olan satış iptal edilmeden önce uyarı gösterilir. İptal stoğu eksiye düşürecekse (eksi stok izni kapalıyken) engellenir. İptal sebebi zorunludur ve log'a yazılır. İptal tek atomik yazımdır; yarıda kalmış eski bir iptal yeniden çalıştırılırsa ters kayıtlar asıl hareketlerle tek tek eşleştirilir (çoklu küme), yalnızca EKSİK olanlar eklenir ve önceki `IPT-` kimliği yeniden kullanılır — tek bir ters kayıt iptalin bittiğine kanıt sayılmaz.
 
 AYARLAR: `ayarlar` sekmesinde anahtar/değer. Sekmede olmayan anahtar için `schema.AYAR_VARSAYILANLARI` kullanılır; `init_sheets.py` eksik anahtarları varsayılanla ekler, mevcutlara dokunmaz.
 
@@ -180,6 +187,7 @@ WHATSAPP HATIRLATMA: `https://wa.me/90XXXXXXXXXX?text=...` linki üretilir (mesa
 4. **Taksitler**: filtreler (Geciken / Bugün / Bu hafta / Tümü); her satırda müşteri, vade, kalan, "Tahsil et" ve "WhatsApp" butonları. Müşteri bazlı ödeme planı.
 5. **Cariler**: müşteri/tedarikçi listesi ve bakiyesi; toplamlar cari tipine göre ayrı (müşteri alacağı, müşteri avansı, tedarikçiye borç, tedarikçi avansı); cari ekle/düzenle (tip — müşteri/tedarikçi — yalnızca cariye hiç işlem girilmemişse değiştirilebilir; iptal edilmiş işlem de sayılır, `cari.islemi_var_mi`); hesap ekstresi (tarih aralıklı; her satırda işlem türü ve içerik — alınan/satılan ürünler ve adetleri; bir satıra/hücreye dokununca altında yalnızca o işlemin yazdırılabilir özeti açılır: `dokum.islem_ozeti` + `dokum.islem_ozet_html`, fatura yerine geçmez); detaylı hesap dökümü (`services/dokum.py`: carinin tüm işlemleri — peşin satış/alış dahil — ürün satırları, indirim, Nakit/Banka/POS ödemeleri, taksit planı ve ödenen taksitler, iptaller, bakiye; yazdırılabilir HTML ve Excel olarak indirilir, "fatura yerine geçmez" notu taşır, telefon/adres yalnızca istenirse yazılır, kullanıcı metinleri HTML'de kaçışlanır, dosya adı ASCII).
 6. **Kasa**: hesap bazında hareketler, tarih filtresi, gün sonu özeti, virman, açılış bakiyesi.
+6a. **Kredi Kartları**: her kart için kalan limit, kart borcu, limit kullanım çubuğu, ekstre borcu ve son ödeme tarihi (yaklaşınca/geçince uyarı; Ana Sayfa'da da); sekmeler: Hareketler, Kart borcu öde, Kart ekle/düzenle, Başlangıç borcu.
 7. **Teslimat**: bekleyen teslimat/montaj listesi tarih sırasıyla, "Teslim edildi" işareti.
 8. **Raporlar**: aylık satış, brüt kâr (satış − birim_maliyet×adet), giderler, net; en çok satan varyantlar; taksit tahsilat oranı; Excel olarak indir (tüm sekmeler tek dosya, openpyxl). Kullanıcı metinleri metin hücresi olarak yazılır, asla formül olmaz; tutar/adet kolonları sayı kalır.
 9. **Ayarlar**: gider kategorileri, eksi stok izni, WhatsApp mesaj şablonu, işlem geçmişi (log) görüntüleme, işlem iptali.

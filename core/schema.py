@@ -17,6 +17,8 @@ TAKSITLER = "taksitler"
 TESLIMATLAR = "teslimatlar"
 TAHSILAT_DAGITIMLARI = "tahsilat_dagitimlari"
 AYARLAR = "ayarlar"
+KREDI_KARTLARI = "kredi_kartlari"
+KART_HAREKETLERI = "kart_hareketleri"
 LOG = "log"
 
 SEKMELER: dict[str, list[str]] = {
@@ -51,6 +53,12 @@ SEKMELER: dict[str, list[str]] = {
     TAHSILAT_DAGITIMLARI: ["dagitim_id", "islem_id", "taksit_id", "tutar"],
     # Uygulama ayarları: anahtar/değer (anahtar kimlik kolonudur)
     AYARLAR: ["anahtar", "deger"],
+    # İşletmenin kendi kredi kartları (kart numarası TUTULMAZ; yalnızca ad ve limit)
+    KREDI_KARTLARI: [
+        "kart_id", "ad", "limit", "kesim_gunu", "son_odeme_gunu", "aktif", "olusturma",
+    ],
+    # Kart borcu hareketleri: + harcama (borç artar), − kart borcu ödemesi / iptal
+    KART_HAREKETLERI: ["hareket_id", "tarih", "kart_id", "tutar", "islem_id", "aciklama"],
     LOG: ["zaman", "kullanici", "eylem", "kayit_id", "detay"],
 }
 
@@ -65,24 +73,28 @@ SAYISAL_KOLONLAR: set[str] = {
     "ara_toplam", "indirim", "toplam", "pesinat", "iptal",
     "adet", "birim_fiyat", "birim_maliyet", "miktar", "tutar",
     "borc", "alacak", "sira", "odenen", "montaj",
+    "limit", "kesim_gunu", "son_odeme_gunu",
 }
 
 # Sabit değer kümeleri
 CARI_TIPLERI = ("MUSTERI", "TEDARIKCI")
 ISLEM_TIPLERI = ("SATIS", "ALIS", "TAHSILAT", "ODEME", "GIDER", "STOK_DUZELTME",
-                 "ACILIS", "VIRMAN", "IADE", "DEVIR")
+                 "ACILIS", "VIRMAN", "IADE", "DEVIR", "KART_ODEME")
 # Ekranda gösterilen işlem tipi adları (tek kaynak)
 ISLEM_TIP_ADLARI = {
     "SATIS": "Satış", "ALIS": "Alış", "TAHSILAT": "Tahsilat", "ODEME": "Ödeme",
     "GIDER": "Gider", "STOK_DUZELTME": "Stok düzeltme", "ACILIS": "Açılış bakiyesi",
     "VIRMAN": "Virman", "IADE": "Müşteriye iade",
-    "DEVIR": "Devir bakiyesi",
+    "DEVIR": "Devir bakiyesi", "KART_ODEME": "Kart borcu ödemesi",
 }
 KASA_HESAPLARI = ("NAKIT", "BANKA", "POS")
 # CARI: tahsilat parası kasaya girmeden başka bir cariye aktarıldı (ör. müşterinin
 # parası doğrudan tedarikçiye). Kasa hareketi yazılmaz.
 CARI_AKTARIM = "CARI"
 ODEME_HESAPLARI = KASA_HESAPLARI + ("YOK", CARI_AKTARIM)
+# Kredi kartıyla ödemede odeme_hesabi = kartın kimliği (KRT-...); kasa hareketi yerine
+# kart_hareketleri'ne + harcama yazılır.
+KART_ONEKI = "KRT-"
 TAKSIT_DURUMLARI = ("BEKLIYOR", "KISMI", "ODENDI", "IPTAL")
 TESLIMAT_DURUMLARI = ("BEKLIYOR", "TESLIM_EDILDI", "IPTAL")
 VARSAYILAN_GIDER_KATEGORILERI = ("Kira", "Elektrik", "Nakliye", "Maaş", "Diğer")

@@ -81,6 +81,9 @@ def _eksik_tersler(sekme: str, hareketler: list[dict]) -> list[dict]:
         if sekme == schema.KASA_HAREKETLERI:
             t = yuvarla(h["tutar"])
             return (metin(h["hesap"]), -t if ters else t)
+        if sekme == schema.KART_HAREKETLERI:
+            t = yuvarla(h["tutar"])
+            return (str(h["kart_id"]), -t if ters else t)
         if sekme == schema.CARI_HAREKETLERI:
             b, a = yuvarla(h["borc"]), yuvarla(h["alacak"])
             return (str(h["cari_id"]), a, b) if ters else (str(h["cari_id"]), b, a)
@@ -200,10 +203,12 @@ def iptal_et(repo: Repo, kullanici: str, islem_id: str, sebep: str) -> str:
     zaman = iso_zaman()
 
     hareketler = {sekme: _bagli(repo, sekme, iid) for sekme in (
-        schema.STOK_HAREKETLERI, schema.KASA_HAREKETLERI, schema.CARI_HAREKETLERI)}
+        schema.STOK_HAREKETLERI, schema.KASA_HAREKETLERI, schema.CARI_HAREKETLERI,
+        schema.KART_HAREKETLERI)}
     dagitimlar = _bagli(repo, schema.TAHSILAT_DAGITIMLARI, iid) if tip == "TAHSILAT" else []
     iptal_ref = (_iptal_ref_bul(hareketler[schema.KASA_HAREKETLERI]
-                                + hareketler[schema.CARI_HAREKETLERI]) or yeni_id("iptal"))
+                                + hareketler[schema.CARI_HAREKETLERI]
+                                + hareketler[schema.KART_HAREKETLERI]) or yeni_id("iptal"))
     not_ = f"{IPTAL_ONEKI} ({iptal_ref})"
 
     p = YazmaPaketi()
@@ -216,6 +221,12 @@ def iptal_et(repo: Repo, kullanici: str, islem_id: str, sebep: str) -> str:
     for h in _eksik_tersler(schema.KASA_HAREKETLERI, hareketler[schema.KASA_HAREKETLERI]):
         p.ekle(schema.KASA_HAREKETLERI, {
             "hareket_id": yeni_id("kasa_hareket"), "tarih": zaman, "hesap": h["hesap"],
+            "tutar": -yuvarla(h["tutar"]), "islem_id": iid,
+            "aciklama": f"{not_}: {metin(h['aciklama'])}",
+        })
+    for h in _eksik_tersler(schema.KART_HAREKETLERI, hareketler[schema.KART_HAREKETLERI]):
+        p.ekle(schema.KART_HAREKETLERI, {
+            "hareket_id": yeni_id("kart_hareket"), "tarih": zaman, "kart_id": h["kart_id"],
             "tutar": -yuvarla(h["tutar"]), "islem_id": iid,
             "aciklama": f"{not_}: {metin(h['aciklama'])}",
         })

@@ -65,7 +65,7 @@ SIFIR = Decimal("0.00")
 # sonra bağlı kayıtlar, en son log.
 _YAZMA_SIRASI = (
     schema.ISLEMLER, schema.ISLEM_SATIRLARI, schema.STOK_HAREKETLERI,
-    schema.KASA_HAREKETLERI, schema.CARI_HAREKETLERI, schema.TAKSITLER,
+    schema.KASA_HAREKETLERI, schema.KART_HAREKETLERI, schema.CARI_HAREKETLERI, schema.TAKSITLER,
     schema.TAHSILAT_DAGITIMLARI, schema.TESLIMATLAR,
 )
 

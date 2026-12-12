@@ -77,6 +77,7 @@ sayfalar = [
     st.Page("views/taksitler.py", title="Taksitler", icon="📅"),
     st.Page("views/cariler.py", title="Cariler", icon="👥"),
     st.Page("views/kasa.py", title="Kasa", icon="💰"),
+    st.Page("views/kartlar.py", title="Kredi Kartları", icon="💳"),
     st.Page("views/teslimat.py", title="Teslimat", icon="🚚"),
     st.Page("views/raporlar.py", title="Raporlar", icon="📊"),
     st.Page("views/ayarlar.py", title="Ayarlar", icon="⚙️"),

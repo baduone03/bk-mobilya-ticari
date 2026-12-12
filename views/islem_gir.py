@@ -12,6 +12,7 @@ import streamlit as st
 
 from core import schema
 from services import alis, ayarlar, cari, devir, gider, iade, kasa, satis, stok, tahsilat, taksit
+from services import kart as kart_srv
 from services import odeme as odeme_srv
 from services.ortak import IsKuraliHatasi, aktif_mi, islem_durumu, satirlari_coz
 from utils.para import tl
@@ -25,6 +26,9 @@ bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
 
 HESAP_AD = {"NAKIT": "Nakit", "BANKA": "Banka", "POS": "POS"}
+# Para çıkışı olan işlemlerde (gider, ödeme, peşin alış) aktif kredi kartları da seçilebilir.
+KARTLAR = {k.kart_id: k for k in kart_srv.kartlar(R, yalniz_aktif=True)}
+CIKIS_AD = {**HESAP_AD, **{kid: k.etiket for kid, k in KARTLAR.items()}}
 ODEME_SEKLI = {"PESIN": "Peşin", "TAKSITLI": "Taksitli", "ACIK": "Açık hesap (veresiye)"}
 AYAR = ayarlar.oku(R)
 EKSI_STOK_IZNI = AYAR.eksi_stok_izni
@@ -60,6 +64,24 @@ def alt_cubuk(ad: str):
         return st.container(key=f"alt_cubuk_{ad}")
     except TypeError:
         return st.container()
+
+
+def cikis_hesabi_sec(etiket: str, key: str, tutar) -> tuple[str, bool]:
+    """Nakit/Banka/POS veya kredi kartı seçimi. (hesap, limit aşıldı mı) döner."""
+    hesap = st.radio(etiket, list(CIKIS_AD), format_func=CIKIS_AD.get, horizontal=True, key=key,
+                     help=("Kredi kartı seçilirse para kasadan çıkmaz; tutar kartın borcuna "
+                           "yazılır ve kalan limit düşer.") if KARTLAR else None)
+    if hesap not in KARTLAR:
+        return hesap, False
+    k = KARTLAR[hesap]
+    tutar = tutar or Decimal(0)
+    st.caption(f"💳 **{k.ad}** · Limit {tl(k.limit)} · Borç {tl(k.borc)} · "
+               f"Kalan limit **{tl(k.kalan_limit)}**"
+               + (f" → bu işlemden sonra **{tl(k.kalan_limit - tutar)}**" if tutar > 0 else ""))
+    uyari = kart_srv.limit_uyarisi(R, hesap, tutar) if tutar > 0 else None
+    if uyari:
+        st.error(uyari)
+    return hesap, bool(uyari)
 
 
 # ---------------------------------------------------------------------------
@@ -431,17 +453,16 @@ def gider_ekrani() -> None:
     kategori = st.selectbox("Kategori *", AYAR.gider_kategorileri, key=f"gid_kat_{v}",
                             help="Kategoriler Ayarlar ekranından düzenlenir.")
     tutar_g = tutar_girisi("Tutar *", key=f"gid_tutar_{v}")
-    hesap_g = st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
-                       horizontal=True, key=f"gid_hesap_{v}")
+    hesap_g, asim_g = cikis_hesabi_sec("Ödeme hesabı *", f"gid_hesap_{v}", tutar_g)
     aciklama_g = st.text_input("Açıklama", key=f"gid_aciklama_{v}")
     with alt_cubuk("gider"):
         kayit_dugmesi(
             "gider", f"✔ Gideri kaydet ({tl(tutar_g)})",
             lambda kimlik: gider.gider(R, K, kategori=kategori, tutar=tutar_g, odeme_hesabi=hesap_g,
                                        aciklama=aciklama_g, islem_id=kimlik),
-            tur="GIDER", hazir=tutar_g > 0,
+            tur="GIDER", hazir=tutar_g > 0 and not asim_g,
             basari=lambda iid: (f"Gider kaydedildi — İşlem no: {iid} — {kategori} {tl(tutar_g)} "
-                                f"({HESAP_AD[hesap_g]})"),
+                                f"({CIKIS_AD[hesap_g]})"),
             temizle=lambda: surum_artir("gider"))
 
     son = [i for i in R.read(schema.ISLEMLER) if i["tip"] == "GIDER"][-5:]
@@ -449,7 +470,7 @@ def gider_ekrani() -> None:
         st.caption("Son giderler")
         st.dataframe(pd.DataFrame([{
             "Tarih": gosterim(i["tarih"]), "Kategori": i["gider_kategori"],
-            "Tutar": tl(i["toplam"]), "Hesap": HESAP_AD.get(i["odeme_hesabi"], ""),
+            "Tutar": tl(i["toplam"]), "Hesap": kart_srv.hesap_adi(R, i["odeme_hesabi"]),
             "Durum": f"İptal edildi ({i['iptal_ref']})" if aktif_mi(i["iptal"]) else "Geçerli",
             "Açıklama": i["aciklama"],
         } for i in reversed(son)]), hide_index=True)
@@ -476,10 +497,9 @@ def alis_ekrani() -> None:
     odeme = st.radio("Ödeme", ["VERESIYE", "PESIN"], horizontal=True, key=f"alis_odeme_{v}",
                      format_func={"VERESIYE": "Veresiye (tedarikçiye borç)",
                                   "PESIN": "Peşin ödendi"}.get)
-    hesap_a = None
+    hesap_a, asim_a = None, False
     if odeme == "PESIN":
-        hesap_a = st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
-                           horizontal=True, key=f"alis_hesap_{v}")
+        hesap_a, asim_a = cikis_hesabi_sec("Ödeme hesabı *", f"alis_hesap_{v}", ara_a)
     aciklama_a = st.text_input("Açıklama", placeholder="ör. fatura no", key=f"alis_aciklama_{v}")
     st.caption("Kaydedilince varyantların alış fiyatı bu alıştaki birim fiyatla güncellenir.")
 
@@ -493,7 +513,7 @@ def alis_ekrani() -> None:
             lambda kimlik: alis.alis(R, K, cari_id=tedarikci_id, satirlar=list(satirlar_a),
                                      pesin=odeme == "PESIN", odeme_hesabi=hesap_a,
                                      aciklama=aciklama_a, islem_id=kimlik),
-            tur="ALIS", hazir=bool(tedarikci_id),
+            tur="ALIS", hazir=bool(tedarikci_id) and not asim_a,
             basari=lambda iid: f"Alış kaydedildi — İşlem no: {iid} — {tl(ara_a)}",
             temizle=temizle)
 
@@ -516,8 +536,7 @@ def odeme_ekrani() -> None:
     metrik(st, "Tedarikçiye borcumuz", tl(max(borc, 0)),
            None if borc >= 0 else f"Avans: {tl(-borc)}")
     o_tutar = tutar_girisi("Tutar *", key=f"odm_tutar_{ocid}_{v}", deger=max(borc, 0))
-    o_hesap = st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
-                       horizontal=True, key=f"odm_hesap_{v}")
+    o_hesap, asim_o = cikis_hesabi_sec("Ödeme hesabı *", f"odm_hesap_{v}", o_tutar)
     o_aciklama = st.text_input("Açıklama", key=f"odm_aciklama_{v}")
     if o_tutar > max(borc, 0):
         st.info(f"Ödeme borçtan {tl(o_tutar - max(borc, 0))} fazla; fark tedarikçide avans olarak görünür.")
@@ -526,9 +545,9 @@ def odeme_ekrani() -> None:
             "odeme", f"✔ Ödemeyi kaydet ({tl(o_tutar)})",
             lambda kimlik: odeme_srv.odeme(R, K, cari_id=ocid, tutar=o_tutar, odeme_hesabi=o_hesap,
                                            aciklama=o_aciklama, islem_id=kimlik),
-            tur="ODEME", hazir=o_tutar > 0,
+            tur="ODEME", hazir=o_tutar > 0 and not asim_o,
             basari=lambda iid: (f"Ödeme kaydedildi — İşlem no: {iid} — {omap[ocid].ad} "
-                                f"{tl(o_tutar)} ({HESAP_AD[o_hesap]})"),
+                                f"{tl(o_tutar)} ({CIKIS_AD[o_hesap]})"),
             temizle=lambda: surum_artir("odeme"))
 
 

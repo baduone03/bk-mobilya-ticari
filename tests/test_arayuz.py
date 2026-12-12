@@ -215,3 +215,49 @@ def test_tahsilat_cariye_aktar(at):
     assert cari.bakiye(R, m) == mb - 1000 and cari.bakiye(R, t) == tb + 1000
     assert kasa_bakiye(R) == kb
     assert any("hesabına aktarıldı" in s.value for s in at.success)
+
+
+def test_kartla_gider_ve_kart_borcu_odemesi(at):
+    """Gider ödeme hesabında kart seçilir; kasa değişmez, kart borcu artar; kart ekranından ödenir."""
+    from services import kart
+    from tests.yardimci import kasa as kasa_bakiye
+    R = at.session_state["repo"]
+    kid = kart.kart_ekle(R, "test@example.com", ad="Deneme Kart", limit=5000)
+    kb = kasa_bakiye(R)
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
+    at.text_input(key="gid_tutar_0").input("6000").run()
+    at.radio(key="gid_hesap_0").set_value(kid).run()
+    assert any("limiti aşıyor" in e.value for e in at.error)
+    assert _dugme(at, "Gideri kaydet").disabled                 # limit aşımı kaydedilmez
+    at.text_input(key="gid_tutar_0").input("1500").run()
+    _hatasiz(at)
+    assert any("Kalan limit" in c.value for c in at.caption)
+    _dugme(at, "Gideri kaydet").click().run()
+    _hatasiz(at)
+    assert kasa_bakiye(R) == kb and kart.kart(R, kid).borc == 1500
+
+    at.switch_page("views/kartlar.py").run()
+    _hatasiz(at)
+    assert any("Deneme Kart" in m.value for m in at.markdown)
+    at.text_input(key=f"kart_ode_tutar_{kid}_0").input("1500").run()
+    _dugme(at, "Kart borcu ödemesini kaydet").click().run()
+    _hatasiz(at)
+    assert kart.kart(R, kid).borc == 0
+    assert kasa_bakiye(R).get("BANKA") == kb.get("BANKA", 0) - 1500
+
+
+def test_kart_ekle_formu(at):
+    from services import kart
+    R = at.session_state["repo"]
+    at.switch_page("views/kartlar.py").run()
+    _hatasiz(at)
+    form_ad = next(t for t in at.text_input if t.label == "Kart adı *")
+    form_ad.input("Garanti Ticari")
+    at.text_input(key="kart_limit_YENI").input("80.000")
+    at.number_input[0].set_value(5)
+    at.number_input[1].set_value(15)
+    _dugme(at, "Kartı kaydet").click().run()
+    _hatasiz(at)
+    k = kart.kartlar(R)[0]
+    assert (k.ad, k.limit, k.kesim_gunu, k.son_odeme_gunu) == ("Garanti Ticari", 80000, 5, 15)

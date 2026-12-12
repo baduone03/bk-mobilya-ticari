@@ -29,6 +29,7 @@ from utils.tarih import bugun, gosterim, iso_zaman, tarih_coz
 HESAP_AD = {"NAKIT": "Nakit", "BANKA": "Banka", "POS": "POS (kart)"}
 TIP_AD = dict(schema.ISLEM_TIP_ADLARI)
 CARI_TIP_AD = {"MUSTERI": "Müşteri", "TEDARIKCI": "Tedarikçi"}
+KART_ETIKETI = "Kredi kartı"
 UYARI = "Bu belge bilgi amaçlı hesap dökümüdür; fatura yerine geçmez."
 
 
@@ -157,6 +158,8 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
 
     satirlar, kasa, cari_h = (grupla(schema.ISLEM_SATIRLARI), grupla(schema.KASA_HAREKETLERI),
                               grupla(schema.CARI_HAREKETLERI))
+    kart_h = grupla(schema.KART_HAREKETLERI)
+    kart_ad = {str(k["kart_id"]): metin(k["ad"]) for k in repo.read(schema.KREDI_KARTLARI)}
     taksit_kayit = grupla(schema.TAKSITLER)
     dagitimlar = grupla(schema.TAHSILAT_DAGITIMLARI)
     varyant_ad = {v.varyant_id: " – ".join(x for x in (v.urun_ad, v.renk, v.ebat) if x)
@@ -201,6 +204,10 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
         for h in kasa[iid]:
             if not metin(h["aciklama"]).startswith(IPTAL_ONEKI):
                 odemeler[metin(h["hesap"])] += yuvarla(h["tutar"])
+        for h in kart_h[iid]:   # kartla ödeme: kart borcu +, işletmeden çıkış −
+            if not metin(h["aciklama"]).startswith(IPTAL_ONEKI):
+                odemeler[f"{KART_ETIKETI} ({kart_ad.get(str(h['kart_id']), '?')})"] -= \
+                    yuvarla(h["tutar"])
         odemeler = {k: yuvarla(v) for k, v in odemeler.items() if v}
         taksitler = sorted((taksit_durumu(t) for t in taksit_kayit[iid]), key=lambda t: t.sira)
         dagitim = []
@@ -462,6 +469,7 @@ def dokum_excel(d: Dokum) -> bytes:
     yaz(4, ["Not", UYARI])
     basliklar = ["Tarih", "İşlem no", "İşlem", "Ödeme şekli", "Ürün", "Adet", "Birim fiyat",
                  "Satır tutarı", "İndirim", "İşlem toplamı", "Nakit", "Banka", "POS",
+                 "Kredi kartı",
                  "Borç", "Alacak", "Bakiye", "Durum", "Açıklama"]
     yaz(6, basliklar)
     r = 7
@@ -469,17 +477,19 @@ def dokum_excel(d: Dokum) -> bytes:
         durum = f"İptal ({i.iptal_ref})" if i.iptal else ""
         ortak = [gosterim(i.tarih), i.islem_id, i.tip_ad, i.odeme_sekli]
         son = [i.indirim or None, i.toplam, i.odemeler.get("NAKIT"), i.odemeler.get("BANKA"),
-               i.odemeler.get("POS"), i.borc or None, i.alacak or None,
+               i.odemeler.get("POS"),
+               sum((v for h, v in i.odemeler.items() if h.startswith(KART_ETIKETI)), SIFIR) or None,
+               i.borc or None, i.alacak or None,
                None if i.iptal else i.bakiye, durum, i.aciklama]
         if i.urunler:
             for k, u in enumerate(i.urunler):
                 yaz(r, ortak + [u.urun, u.adet, u.birim_fiyat, u.tutar]
-                    + (son if k == 0 else [None] * 8 + [durum, ""]))
+                    + (son if k == 0 else [None] * 9 + [durum, ""]))
                 r += 1
         else:
             yaz(r, ortak + [None, None, None, None] + son)
             r += 1
-    for j, g in enumerate([11, 24, 14, 22, 30, 6, 12, 12, 10, 13, 11, 11, 11, 11, 11, 12, 18, 30],
+    for j, g in enumerate([11, 24, 14, 22, 30, 6, 12, 12, 10, 13, 11, 11, 11, 13, 11, 11, 12, 18, 30],
                           start=1):
         ws.column_dimensions[get_column_letter(j)].width = g
     ws.freeze_panes = "A7"
