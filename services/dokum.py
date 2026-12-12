@@ -263,7 +263,7 @@ _CSS = """
 color:#222;margin:0;padding:16px;font-size:13px;line-height:1.4}
 .ust{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;border-bottom:2px solid #8b5a2b;
 padding-bottom:8px;margin-bottom:12px} h1{font-size:20px;margin:0;color:#8b5a2b} h2{font-size:15px;margin:18px 0 6px}
-.kutu{border:1px solid #ddd;border-radius:6px;padding:8px 10px;margin-bottom:10px;page-break-inside:avoid}
+.kutu{border:1px solid #ddd;border-radius:6px;padding:8px 10px;margin-bottom:10px;page-break-inside:avoid;overflow-x:auto}
 .islem-bas{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;font-weight:600}
 .iptal{opacity:.55} .iptal .islem-bas{text-decoration:line-through}
 .etiket{display:inline-block;background:#f3e9df;border-radius:4px;padding:0 6px;font-size:11px;font-weight:600}
@@ -280,6 +280,52 @@ th{font-size:11px;color:#666;font-weight:600} td.s,th.s{text-align:right;white-s
 
 def _e(s) -> str:
     return html.escape("" if s is None else str(s))
+
+
+def _islem_kutusu(i: DokumIslemi) -> str:
+    """Tek işlemin kutusu: ürünler, ödemeler, taksitler, hesaba etkisi."""
+    p: list[str] = []
+    p.append(f"<div class='kutu{' iptal' if i.iptal else ''}'>")
+    p.append(f"<div class='islem-bas'><span>{_e(gosterim(i.tarih))} · {_e(i.tip_ad)}</span>"
+             f"<span>{tl(i.toplam)}</span></div>")
+    bilgi = f"İşlem no: {_e(i.islem_id)} · {_e(i.odeme_sekli)}"
+    if i.iptal:
+        bilgi += f" <span class='etiket kirmizi'>İPTAL EDİLDİ {_e(i.iptal_ref)}</span>"
+    p.append(f"<div class='kucuk'>{bilgi}</div>")
+    if i.aciklama:
+        p.append(f"<div class='kucuk'>Açıklama: {_e(i.aciklama)}</div>")
+    if i.urunler:
+        p.append("<table><tr><th>Ürün</th><th class='s'>Adet</th><th class='s'>Birim fiyat</th>"
+                 "<th class='s'>Tutar</th></tr>")
+        for u in i.urunler:
+            p.append(f"<tr><td>{_e(u.urun)}</td><td class='s'>{u.adet}</td>"
+                     f"<td class='s'>{tl(u.birim_fiyat)}</td><td class='s'>{tl(u.tutar)}</td></tr>")
+        if i.indirim:
+            p.append(f"<tr><td colspan='3'>Ara toplam</td><td class='s'>{tl(i.ara_toplam)}</td></tr>"
+                     f"<tr><td colspan='3'>İndirim</td><td class='s'>−{tl(i.indirim)}</td></tr>")
+        p.append(f"<tr><td colspan='3'><b>Toplam</b></td><td class='s'><b>{tl(i.toplam)}</b></td></tr>"
+                 "</table>")
+    if i.odemeler:
+        ode = " · ".join(f"{_e(HESAP_AD.get(h, h))}: {tl(abs(v))}" for h, v in i.odemeler.items())
+        etiket = "Peşinat" if i.tip == "SATIS" and i.taksitler else "Ödeme"
+        p.append(f"<div class='kucuk'>{etiket}: {ode}</div>")
+    if i.dagitim:
+        p.append("<div class='kucuk'>Ödenen taksitler: " + _e("; ".join(i.dagitim)) + "</div>")
+    if i.taksitler:
+        p.append("<table><tr><th>Taksit</th><th>Vade</th><th class='s'>Tutar</th>"
+                 "<th class='s'>Ödenen</th><th>Durum</th></tr>")
+        for t in i.taksitler:
+            p.append(f"<tr><td>{t.sira}/{t.taksit_sayisi}</td><td>{_e(gosterim(t.vade))}</td>"
+                     f"<td class='s'>{tl(t.tutar)}</td><td class='s'>{tl(t.odenen)}</td>"
+                     f"<td>{_e(_DURUM_AD.get(t.durum, t.durum))}</td></tr>")
+        p.append("</table>")
+    if not i.iptal and (i.borc or i.alacak):
+        parca = ([f"borç {tl(i.borc)}"] if i.borc else []) + \
+                ([f"alacak {tl(i.alacak)}"] if i.alacak else [])
+        p.append(f"<div class='kucuk'>Hesaba etkisi: {' · '.join(parca)} · "
+                 f"işlem sonrası bakiye {tl(i.bakiye)}</div>")
+    p.append("</div>")
+    return "".join(p)
 
 
 def dokum_html(d: Dokum, *, iletisim: bool = False, firma: str = "BK Mobilya") -> str:
@@ -320,47 +366,7 @@ def dokum_html(d: Dokum, *, iletisim: bool = False, firma: str = "BK Mobilya") -
     if not d.islemler:
         p.append("<p class='kucuk'>Bu dönemde işlem yok.</p>")
     for i in d.islemler:
-        p.append(f"<div class='kutu{' iptal' if i.iptal else ''}'>")
-        p.append(f"<div class='islem-bas'><span>{_e(gosterim(i.tarih))} · {_e(i.tip_ad)}</span>"
-                 f"<span>{tl(i.toplam)}</span></div>")
-        bilgi = f"İşlem no: {_e(i.islem_id)} · {_e(i.odeme_sekli)}"
-        if i.iptal:
-            bilgi += f" <span class='etiket kirmizi'>İPTAL EDİLDİ {_e(i.iptal_ref)}</span>"
-        p.append(f"<div class='kucuk'>{bilgi}</div>")
-        if i.aciklama:
-            p.append(f"<div class='kucuk'>Açıklama: {_e(i.aciklama)}</div>")
-        if i.urunler:
-            p.append("<table><tr><th>Ürün</th><th class='s'>Adet</th><th class='s'>Birim fiyat</th>"
-                     "<th class='s'>Tutar</th></tr>")
-            for u in i.urunler:
-                p.append(f"<tr><td>{_e(u.urun)}</td><td class='s'>{u.adet}</td>"
-                         f"<td class='s'>{tl(u.birim_fiyat)}</td><td class='s'>{tl(u.tutar)}</td></tr>")
-            if i.indirim:
-                p.append(f"<tr><td colspan='3'>Ara toplam</td><td class='s'>{tl(i.ara_toplam)}</td></tr>"
-                         f"<tr><td colspan='3'>İndirim</td><td class='s'>−{tl(i.indirim)}</td></tr>")
-            p.append(f"<tr><td colspan='3'><b>Toplam</b></td><td class='s'><b>{tl(i.toplam)}</b></td></tr>"
-                     "</table>")
-        if i.odemeler:
-            ode = " · ".join(f"{_e(HESAP_AD.get(h, h))}: {tl(abs(v))}" for h, v in i.odemeler.items())
-            etiket = "Peşinat" if i.tip == "SATIS" and i.taksitler else "Ödeme"
-            p.append(f"<div class='kucuk'>{etiket}: {ode}</div>")
-        if i.dagitim:
-            p.append("<div class='kucuk'>Ödenen taksitler: " + _e("; ".join(i.dagitim)) + "</div>")
-        if i.taksitler:
-            p.append("<table><tr><th>Taksit</th><th>Vade</th><th class='s'>Tutar</th>"
-                     "<th class='s'>Ödenen</th><th>Durum</th></tr>")
-            for t in i.taksitler:
-                p.append(f"<tr><td>{t.sira}/{t.taksit_sayisi}</td><td>{_e(gosterim(t.vade))}</td>"
-                         f"<td class='s'>{tl(t.tutar)}</td><td class='s'>{tl(t.odenen)}</td>"
-                         f"<td>{_e(_DURUM_AD.get(t.durum, t.durum))}</td></tr>")
-            p.append("</table>")
-        if not i.iptal and (i.borc or i.alacak):
-            parca = ([f"borç {tl(i.borc)}"] if i.borc else []) + \
-                    ([f"alacak {tl(i.alacak)}"] if i.alacak else [])
-            p.append(f"<div class='kucuk'>Hesaba etkisi: {' · '.join(parca)} · "
-                     f"işlem sonrası bakiye {tl(i.bakiye)}</div>")
-        p.append("</div>")
-
+        p.append(_islem_kutusu(i))
     if d.acik_taksitler:
         p.append("<h2>Açık taksitler</h2><div class='kutu'><table><tr><th>Taksit</th><th>Vade</th>"
                  "<th class='s'>Kalan</th><th>Durum</th></tr>")
@@ -375,6 +381,51 @@ def dokum_html(d: Dokum, *, iletisim: bool = False, firma: str = "BK Mobilya") -
     p.append(f"<div class='alt'>{_e(UYARI)} Bakiye = borç − alacak; pozitif ise cari bize borçludur.</div>")
     p.append("</body></html>")
     return "".join(p)
+
+
+# ---------------------------------------------------------------------------
+# Tek işlemin özeti (ekstrede satıra dokununca)
+# ---------------------------------------------------------------------------
+def islem_ozeti(repo: Repo, cari_id: str, islem_id: str) -> tuple[Dokum, DokumIslemi]:
+    """Carinin dökümünden tek işlemi döner (işlem sonrası bakiye dahil)."""
+    d = cari_dokumu(repo, cari_id, iptalleri_goster=True)
+    for i in d.islemler:
+        if i.islem_id == metin(islem_id):
+            return d, i
+    raise IsKuraliHatasi("İşlem bu caride bulunamadı.")
+
+
+def islem_ozet_html(d: Dokum, i: DokumIslemi, *, iletisim: bool = False,
+                    firma: str = "BK Mobilya") -> str:
+    """Tek işlem için yazdırılabilir özet (fatura görünümlü; fatura yerine geçmez)."""
+    p: list[str] = [
+        "<!DOCTYPE html><html lang='tr'><head><meta charset='utf-8'>",
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>",
+        f"<title>{_e(i.tip_ad)} özeti — {_e(i.islem_id)}</title><style>{_CSS}</style></head><body>",
+        "<div class='ust'><div>",
+        f"<h1>{_e(firma)}</h1><div class='kucuk'>{_e(i.tip_ad)} özeti</div></div>",
+        f"<div style='text-align:right'><div><b>{_e(d.cari_ad)}</b> "
+        f"<span class='etiket'>{_e(CARI_TIP_AD.get(d.cari_tip, d.cari_tip))}</span></div>",
+    ]
+    if iletisim:
+        if d.telefon:
+            p.append(f"<div class='kucuk'>{_e(d.telefon)}</div>")
+        if d.adres:
+            p.append(f"<div class='kucuk'>{_e(d.adres)}</div>")
+    p.append(f"<div class='kucuk'>Tarih: {_e(gosterim(i.tarih))}<br>İşlem no: {_e(i.islem_id)}"
+             "</div></div></div>")
+    p.append("<button class='yazdir' onclick='window.print()'>🖨 Yazdır / PDF kaydet</button>")
+    p.append(_islem_kutusu(i))
+    p.append(f"<div class='kutu'><table class='ozet'><tr><td class='buyuk'>Güncel durum</td>"
+             f"<td class='s buyuk'>{_e(d.bakiye_metni)}</td></tr></table></div>")
+    p.append(f"<div class='alt'>{_e(UYARI)}</div></body></html>")
+    return "".join(p)
+
+
+def islem_dosya_adi(i: DokumIslemi) -> str:
+    guvenli = "".join(ch if ch.isascii() and (ch.isalnum() or ch == "-") else "-"
+                      for ch in i.islem_id)
+    return f"islem-ozeti-{guvenli or 'islem'}.html"
 
 
 _DURUM_AD = {"BEKLIYOR": "Bekliyor", "KISMI": "Kısmi ödendi", "ODENDI": "Ödendi", "IPTAL": "İptal"}
