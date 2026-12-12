@@ -323,3 +323,23 @@ def test_siparis_ver_ve_teslim_al(at):
     _hatasiz(at)
     assert not siparis.siparis(R, s.siparis_id).acik
     assert next(x.stok for x in stok.varyant_listesi(R) if x.varyant_id == v.varyant_id) == stok_once + 2
+
+
+def test_stok_depo_cikisi_ve_hareketler(at):
+    R = at.session_state["repo"]
+    v = next(x for x in stok.varyant_listesi(R, sadece_aktif=True) if x.stok >= 2)
+    at.switch_page("views/stok.py").run()
+    _hatasiz(at)
+    at.selectbox(key="depo_var_0").set_value(v.varyant_id).run()
+    _dugme(at, "Listeye ekle").click().run()
+    _hatasiz(at)
+    assert any(f"depoda {v.stok} → **{v.stok - 1}**" in m.value for m in at.markdown)
+    at.text_input(key="depo_acik_0").input("2 sandalye montajı").run()
+    _dugme(at, "Çıkışı kaydet").click().run()
+    _hatasiz(at)
+    assert stok.stok_adedi(R, v.varyant_id) == v.stok - 1
+    assert any("Depodan çıkış kaydedildi" in s.value for s in at.success)
+    at.selectbox(key="hareket_varyant").set_value(v.varyant_id).run()
+    _hatasiz(at)
+    tablo = at.dataframe[-1].value
+    assert tablo.iloc[0]["Hareket"] == "Depodan çıkış" and tablo.iloc[0]["Kalan"] == v.stok - 1

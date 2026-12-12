@@ -91,13 +91,15 @@ SAYISAL_KOLONLAR: set[str] = {
 # Sabit değer kümeleri
 CARI_TIPLERI = ("MUSTERI", "TEDARIKCI")
 ISLEM_TIPLERI = ("SATIS", "ALIS", "TAHSILAT", "ODEME", "GIDER", "STOK_DUZELTME",
-                 "ACILIS", "VIRMAN", "IADE", "DEVIR", "KART_ODEME")
+                 "ACILIS", "VIRMAN", "IADE", "DEVIR", "KART_ODEME",
+                 "DEPO_CIKIS", "DEPO_GIRIS")
 # Ekranda gösterilen işlem tipi adları (tek kaynak)
 ISLEM_TIP_ADLARI = {
     "SATIS": "Satış", "ALIS": "Alış", "TAHSILAT": "Tahsilat", "ODEME": "Ödeme",
     "GIDER": "Gider", "STOK_DUZELTME": "Stok düzeltme", "ACILIS": "Açılış bakiyesi",
     "VIRMAN": "Virman", "IADE": "Müşteriye iade",
     "DEVIR": "Devir bakiyesi", "KART_ODEME": "Kart borcu ödemesi",
+    "DEPO_CIKIS": "Depodan çıkış", "DEPO_GIRIS": "Depoya giriş",
 }
 KASA_HESAPLARI = ("NAKIT", "BANKA", "POS")
 # CARI: tahsilat parası kasaya girmeden başka bir cariye aktarıldı (ör. müşterinin
@@ -109,7 +111,8 @@ ODEME_HESAPLARI = KASA_HESAPLARI + ("YOK", CARI_AKTARIM)
 KART_ONEKI = "KRT-"
 TAKSIT_DURUMLARI = ("BEKLIYOR", "KISMI", "ODENDI", "IPTAL")
 TESLIMAT_DURUMLARI = ("BEKLIYOR", "TESLIM_EDILDI", "IPTAL")
-VARSAYILAN_GIDER_KATEGORILERI = ("Kira", "Elektrik", "Nakliye", "Maaş", "Diğer")
+VARSAYILAN_GIDER_KATEGORILERI = ("Kira", "Elektrik", "Nakliye", "Yakıt", "Araç bakım", "Maaş",
+                                 "Diğer")
 
 # WhatsApp hatırlatma şablonu. Alanlar: {ad} {sira} {taksit_sayisi} {vade} {kalan}
 VARSAYILAN_WHATSAPP_SABLONU = (

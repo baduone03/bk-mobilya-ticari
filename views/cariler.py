@@ -160,38 +160,48 @@ with tab_ekstre:
     emap = {c.cari_id: c for c in cariler}
     eid = st.selectbox("Cari", list(emap), key="ekstre_cari",
                        format_func=lambda i: f"{emap[i].etiket} — {TIP_AD.get(emap[i].tip, '')}")
-    c1, c2 = st.columns(2)
-    bas = c1.date_input("Başlangıç", value=bugun() - timedelta(days=90), format="DD.MM.YYYY",
-                        key="ekstre_bas")
-    bit = c2.date_input("Bitiş", value=bugun(), format="DD.MM.YYYY", key="ekstre_bit")
+    t1, t2 = st.columns(2)
+    tum_gecmis = t1.toggle("Tüm geçmiş", value=True, key="ekstre_tum",
+                           help="Kapatınca tarih aralığı seçebilirsiniz.")
+    iptal_goster = t2.toggle("İptal edilenleri göster", value=False, key="ekstre_iptal")
+    bas = bit = None
+    if not tum_gecmis:
+        c1, c2 = st.columns(2)
+        bas = c1.date_input("Başlangıç", value=bugun() - timedelta(days=90), format="DD.MM.YYYY",
+                            key="ekstre_bas")
+        bit = c2.date_input("Bitiş", value=bugun(), format="DD.MM.YYYY", key="ekstre_bit")
     try:
-        e = cari.ekstre(R, eid, bas, bit)
-    except ValueError as hata:
+        e = dokum.hesap_hareketleri(R, eid, bas, bit, iptaller=iptal_goster)
+    except (ValueError, IsKuraliHatasi) as hata:
         st.error(str(hata))
     else:
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Devreden", tl(e.devir))
-        m2.metric("Borç", tl(e.toplam_borc))
-        m3.metric("Alacak", tl(e.toplam_alacak))
-        metrik(m4, "Bakiye", tl(abs(e.son_bakiye)), durum(e.son_bakiye, emap[eid].tip))
+        musteri = e.cari_tip == "MUSTERI"
+        with st.container(border=True):
+            m1, m2 = st.columns(2)
+            m1.metric("Sattığımız" if musteri else "Aldığımız mal", tl(e.toplam_sol))
+            m2.metric("Aldığımız para" if musteri else "Ödediğimiz para", tl(e.toplam_sag))
+            st.markdown(f"**Kalan: {dokum.kalan_metni(e.kalan)}**"
+                        + (f"  \n:gray[Dönem başında: {dokum.kalan_metni(e.devir)}]"
+                           if e.donem_var else ""))
         if not e.satirlar:
-            st.info("Bu tarih aralığında hareket yok.")
+            st.info("Bu cariyle henüz alışveriş ya da ödeme yok." if tum_gecmis
+                    else "Bu tarih aralığında hareket yok.")
         else:
             st.caption("👆 Bir satıra dokunun: o işlemin fişi (ne, ne zaman, ne kadar) "
                        "tablonun altında açılır.")
             olay = st.dataframe(
                 pd.DataFrame([{
-                    "Tarih": gosterim(s.tarih), "İşlem": s.tur, "İçerik": s.icerik,
-                    "Borç": tl(s.borc) if s.borc else "",
-                    "Alacak": tl(s.alacak) if s.alacak else "",
-                    "Bakiye": tl(s.bakiye), "Açıklama": s.aciklama, "İşlem no": s.islem_id,
+                    "Tarih": gosterim(s.tarih), "İşlem": s.islem, "Ne": s.icerik,
+                    e.sol_baslik: tl(s.sol) if s.sol else "",
+                    e.sag_baslik: tl(s.sag) if s.sag else "",
+                    "Kalan": "" if s.iptal else dokum.kalan_metni(s.kalan),
+                    "Nasıl": s.nasil, "İşlem no": s.islem_id,
                 } for s in e.satirlar]),
                 hide_index=True, on_select="rerun", selection_mode=["single-row", "single-cell"],
                 key=f"ekstre_tablo_{eid}",
                 column_config={
-                    "İçerik": st.column_config.TextColumn(
-                        "İçerik", width="medium", help="Alınan/satılan ürünler ve adetleri"),
-                    "Açıklama": st.column_config.TextColumn("Açıklama", width="medium"),
+                    "Ne": st.column_config.TextColumn(
+                        "Ne", width="medium", help="Alınan/satılan ürünler ve adetleri"),
                 },
             )
             satir_no = secili_satir(olay)
@@ -204,7 +214,10 @@ with tab_ekstre:
                 else:
                     st.markdown(f"#### 🧾 {dokum.fis_basligi(oi)} · {gosterim(oi.tarih)}")
                     fis_goster(od, oi, f"islem_ozet_{oi.islem_id}")
-        st.caption("Bakiye = borç − alacak. Pozitif: cari bize borçlu; negatif: biz cariye borçluyuz.")
+        st.caption(("Satış / borç: sattığımız mal (peşin satışta aynı satırda parası da "
+                    "görünür). Aldığımız para: tahsilatlar ve peşinatlar.") if musteri else
+                   ("Aldığımız mal: alışlar (peşin alışta aynı satırda ödemesi de görünür). "
+                    "Ödediğimiz para: tedarikçiye yaptığımız ödemeler."))
 
     # ---- Son alışveriş: yalnızca ne alınıp satıldı, ne zaman, bedeli ----
     st.divider()

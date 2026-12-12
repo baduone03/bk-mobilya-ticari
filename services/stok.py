@@ -11,6 +11,7 @@ from decimal import Decimal
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
+from services import ayarlar
 from services.ortak import (
     IsKuraliHatasi, YazmaPaketi, aktif_mi, islem_servisi, kilitli, log_satiri, metin, tamsayi,
     zorunlu,
@@ -284,3 +285,151 @@ def _sayim_kayitlari(p: YazmaPaketi, kullanici: str, *, varyant_id: str, mevcut:
         kullanici, "STOK_DUZELTME", islem_id,
         f"{varyant_id}: {mevcut} → {sayilan} (fark {fark:+d})"))
 
+
+
+# ---------------------------------------------------------------------------
+# Depo giriş / çıkış (montajda kullanım, fire, hazır ürün girişi)
+# ---------------------------------------------------------------------------
+CIKIS_SEBEPLERI = ("Montajda kullanıldı", "Fire / hasarlı", "Numune / hediye", "Diğer")
+GIRIS_SEBEPLERI = ("Montajdan çıktı (hazır ürün)", "Diğer")
+
+
+def _depo_hareketi(repo: Repo, kullanici: str, *, tip: str, sebep: str, satirlar,
+                   aciklama: str, islem_id: str) -> str:
+    cikis = tip == "DEPO_CIKIS"
+    sebep = zorunlu(sebep, "Sebep")
+    vmap = {v.varyant_id: v for v in varyant_listesi(repo)}
+    toplu: dict[str, int] = {}
+    for i, s in enumerate(satirlar or [], start=1):
+        vid = metin(s.get("varyant_id"))
+        if vid not in vmap:
+            raise IsKuraliHatasi(f"{i}. satır: ürün bulunamadı.")
+        toplu[vid] = toplu.get(vid, 0) + tamsayi(s.get("adet"), f"{i}. satır adedi", en_az=1)
+    if not toplu:
+        raise IsKuraliHatasi("En az bir ürün ve adet girin.")
+    if cikis:
+        if not ayarlar.oku(repo).eksi_stok_izni:
+            yetmeyen = [f"{vmap[v].etiket}: çıkış {a}" for v, a in toplu.items()
+                        if a > vmap[v].stok]
+            if yetmeyen:
+                raise IsKuraliHatasi("Stok yetmiyor — " + "; ".join(yetmeyen)
+                                     + ". Sayım yanlışsa önce Sayım sekmesinden düzeltin.")
+    zaman = iso_zaman()
+    deger = yuvarla(sum((vmap[v].alis_fiyat * a for v, a in toplu.items()), Decimal(0)))
+    aciklama = metin(aciklama)
+    p = YazmaPaketi()
+    p.ekle(schema.ISLEMLER, {
+        "islem_id": islem_id, "tarih": zaman, "tip": tip, "cari_id": "",
+        "ara_toplam": deger, "indirim": 0, "toplam": deger, "pesinat": 0,
+        "odeme_hesabi": "YOK", "aciklama": f"{sebep}" + (f": {aciklama}" if aciklama else ""),
+        "kullanici": kullanici, "iptal": 0,
+    })
+    for vid, adet in toplu.items():
+        p.ekle(schema.STOK_HAREKETLERI, {
+            "hareket_id": yeni_id("stok_hareket"), "tarih": zaman, "varyant_id": vid,
+            "miktar": -adet if cikis else adet, "islem_id": islem_id, "tip": tip,
+        })
+    p.ekle(schema.LOG, log_satiri(
+        kullanici, tip, islem_id,
+        f"{sebep}: " + ", ".join(f"{vmap[v].urun_ad} {vmap[v].renk} {vmap[v].ebat}".strip()
+                                 + f" {'-' if cikis else '+'}{a}" for v, a in toplu.items())))
+    p.yaz(repo)
+    return islem_id
+
+
+@islem_servisi("DEPO_CIKIS")
+def depodan_cikis(repo: Repo, kullanici: str, *, sebep: str, satirlar, aciklama: str = "",
+                  islem_id: str) -> str:
+    """Malzeme/ürün depodan çıktı (montajda kullanıldı, fire…): stok − adet.
+    Kasa/cari etkisi yok. Stok yetmezse engellenir (eksi stok izni açık değilse)."""
+    return _depo_hareketi(repo, kullanici, tip="DEPO_CIKIS", sebep=sebep, satirlar=satirlar,
+                          aciklama=aciklama, islem_id=islem_id)
+
+
+@islem_servisi("DEPO_GIRIS")
+def depoya_giris(repo: Repo, kullanici: str, *, sebep: str, satirlar, aciklama: str = "",
+                 islem_id: str) -> str:
+    """Depoya alış dışı giriş (montajdan çıkan hazır ürün…): stok + adet."""
+    return _depo_hareketi(repo, kullanici, tip="DEPO_GIRIS", sebep=sebep, satirlar=satirlar,
+                          aciklama=aciklama, islem_id=islem_id)
+
+
+# ---------------------------------------------------------------------------
+# Toplu sayım
+# ---------------------------------------------------------------------------
+@islem_servisi("STOK_DUZELTME")
+def toplu_sayim(repo: Repo, kullanici: str, *, sayimlar: dict, aciklama: str,
+                islem_id: str) -> list[tuple[str, int, int]]:
+    """Birden çok ürünün sayılan adedi tek kayıtta. {varyant_id: sayılan}.
+    Yalnızca farkı olanlar için hareket yazılır. [(varyant_id, eski, yeni)] döner."""
+    aciklama = zorunlu(aciklama, "Açıklama")
+    mevcut = stok_adetleri(repo)
+    vmap = {str(v["varyant_id"]) for v in repo.read(schema.VARYANTLAR)}
+    degisen = []
+    for vid, sayilan in (sayimlar or {}).items():
+        vid = metin(vid)
+        if vid not in vmap:
+            raise IsKuraliHatasi("Sayımdaki bir ürün bulunamadı.")
+        yeni = tamsayi(sayilan, "Sayılan adet", en_az=0)
+        eski = mevcut.get(vid, 0)
+        if yeni != eski:
+            degisen.append((vid, eski, yeni))
+    if not degisen:
+        raise IsKuraliHatasi("Değişen sayım yok: girilen adetler sistemdekiyle aynı.")
+    zaman = iso_zaman()
+    p = YazmaPaketi()
+    p.ekle(schema.ISLEMLER, {
+        "islem_id": islem_id, "tarih": zaman, "tip": "STOK_DUZELTME",
+        "ara_toplam": 0, "indirim": 0, "toplam": 0, "pesinat": 0, "odeme_hesabi": "YOK",
+        "aciklama": aciklama, "kullanici": kullanici, "iptal": 0,
+    })
+    for vid, eski, yeni in degisen:
+        p.ekle(schema.STOK_HAREKETLERI, {
+            "hareket_id": yeni_id("stok_hareket"), "tarih": zaman, "varyant_id": vid,
+            "miktar": yeni - eski, "islem_id": islem_id, "tip": "STOK_DUZELTME",
+        })
+    p.ekle(schema.LOG, log_satiri(kullanici, "STOK_DUZELTME", islem_id,
+                                  f"Toplu sayım: {len(degisen)} üründe fark"))
+    p.yaz(repo)
+    return degisen
+
+
+# ---------------------------------------------------------------------------
+# Hareket geçmişi
+# ---------------------------------------------------------------------------
+HAREKET_AD = {
+    "ALIS": "Alış (girdi)", "SATIS": "Satış (çıktı)", "STOK_DUZELTME": "Sayım düzeltme",
+    "IPTAL": "İptal (geri alındı)", "DEPO_CIKIS": "Depodan çıkış", "DEPO_GIRIS": "Depoya giriş",
+}
+
+
+@dataclass
+class StokHareketi:
+    tarih: str
+    hareket: str
+    miktar: int
+    kalan: int
+    aciklama: str
+    islem_id: str
+
+
+def hareket_gecmisi(repo: Repo, varyant_id: str) -> list[StokHareketi]:
+    """Bir ürünün tüm stok hareketleri, en yeni önce; her satırda hareketten sonraki stok."""
+    islemler = {str(i["islem_id"]): i for i in repo.read(schema.ISLEMLER)}
+    cari_ad = {str(c["cari_id"]): metin(c["ad"]) for c in repo.read(schema.CARILER)}
+    hareketler = sorted((h for h in repo.read(schema.STOK_HAREKETLERI)
+                         if str(h["varyant_id"]) == metin(varyant_id)),
+                        key=lambda h: str(h["tarih"]))  # aynı saniye: yazım sırası (kararlı)
+    sonuc, kalan = [], 0
+    for h in hareketler:
+        miktar = tamsayi(h["miktar"], "miktar")
+        kalan += miktar
+        i = islemler.get(str(h["islem_id"]), {})
+        parca = [cari_ad.get(str(i.get("cari_id")), "") if metin(i.get("cari_id")) else "",
+                 metin(i.get("aciklama"))]
+        sonuc.append(StokHareketi(
+            tarih=str(h["tarih"]), hareket=HAREKET_AD.get(metin(h["tip"]), metin(h["tip"])),
+            miktar=miktar, kalan=kalan, aciklama=" · ".join(x for x in parca if x),
+            islem_id=str(h["islem_id"])))
+    sonuc.reverse()
+    return sonuc
