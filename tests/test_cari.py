@@ -152,3 +152,29 @@ def test_bakiye_ozeti_cari_tipine_gore_ayri(repo):
     assert oz.musteri_avanslari == D(110)
     assert oz.tedarikci_borcumuz == D(900)      # 110 TL müşteri avansı buraya karışmaz
     assert oz.tedarikci_avanslari == D(50)      # tedarikçi avansı müşteri alacağına karışmaz
+
+
+def test_islemsiz_carinin_tipi_degistirilebilir(repo):
+    """Yanlış tipte açılan cari, henüz işlem yoksa Düzenle'den düzeltilir."""
+    cid = cari.cari_ekle(repo, K, tip="MUSTERI", ad="Toptancı Ahmet")
+    assert cari.tip_degisebilir_mi(repo, cid)
+    cari.cari_guncelle(repo, K, cid, ad="Toptancı Ahmet", tip="TEDARIKCI")
+    assert repo.find(schema.CARILER, cid)["tip"] == "TEDARIKCI"
+    assert "MUSTERI → TEDARIKCI" in repo.read(schema.LOG)[-1]["detay"]
+    cari.cari_guncelle(repo, K, cid, ad="Toptancı Ahmet")          # tip verilmezse korunur
+    assert repo.find(schema.CARILER, cid)["tip"] == "TEDARIKCI"
+    assert not cari.tip_degisebilir_mi(repo, schema.PERAKENDE_CARI_ID)
+
+
+def test_islemi_olan_carinin_tipi_degistirilemez(repo):
+    from services import devir, iptal
+    cid = cari.cari_ekle(repo, K, tip="MUSTERI", ad="Veli")
+    iid = devir.devir(repo, K, cari_id=cid, tutar="1000", bize_borclu=True)
+    assert not cari.tip_degisebilir_mi(repo, cid)
+    with pytest.raises(IsKuraliHatasi, match="tipi değiştirilemez"):
+        cari.cari_guncelle(repo, K, cid, ad="Veli", tip="TEDARIKCI")
+    iptal.iptal_et(repo, K, iid, "Yanlış")                         # iptal edilmiş olsa da
+    with pytest.raises(IsKuraliHatasi, match="tipi değiştirilemez"):
+        cari.cari_guncelle(repo, K, cid, ad="Veli", tip="TEDARIKCI")
+    cari.cari_guncelle(repo, K, cid, ad="Veli Bey", tip="MUSTERI")  # aynı tip: sorun yok
+    assert repo.find(schema.CARILER, cid)["ad"] == "Veli Bey"
