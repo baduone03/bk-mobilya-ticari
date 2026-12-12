@@ -54,7 +54,7 @@ def test_fazla_tahsilat_avans_olarak_kalir(repo, borclu):
     assert sonuc.dagitim.dagitilmayan == D("100.00")
     assert all(d == "ODENDI" for _, _, d in _durumlar(repo, borclu))
     assert cari.bakiye(repo, borclu) == D("-100.00")
-    assert "100,00 ₺ avans" in repo.read(schema.LOG)[-1]["detay"]
+    assert "100,00 ₺ fazla ödeme" in repo.read(schema.LOG)[-1]["detay"]
 
 
 def test_taksiti_olmayan_musteriden_tahsilat(repo):

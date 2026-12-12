@@ -438,7 +438,7 @@ def tahsilat_ekrani() -> None:
     b = cari.bakiye(R, tcid)
     m1, m2 = st.columns(2)
     metrik(m1, "Cari bakiye", tl(abs(b)),
-           "Bize borçlu" if b > 0 else ("Avans (biz borçluyuz)" if b < 0 else None))
+           "Bize borçlu" if b > 0 else ("Biz borçluyuz" if b < 0 else None))
     metrik(m2, "Açık taksit", tl(sum((t.kalan for t in acik), 0)), f"{len(acik)} adet")
     g = bugun()
     if acik:
@@ -465,7 +465,7 @@ def tahsilat_ekrani() -> None:
                 for u in dagitim.uygulamalar))
         if dagitim.dagitilmayan > 0:
             st.warning(f"{tl(dagitim.dagitilmayan)} hiçbir taksite dağıtılamıyor; "
-                       "müşteri avansı olarak cari hesaba alacak yazılacak.")
+                       "müşterinin hesabına alacak yazılacak (biz müşteriye borçlu oluruz).")
     hesap_secenek = {**HESAP_AD, schema.CARI_AKTARIM: "🔁 Cariye aktar"}
     t_hesap = st.radio("Ödeme hesabı *", list(hesap_secenek), format_func=hesap_secenek.get,
                        horizontal=True, key=f"tah_hesap_{v}",
@@ -493,7 +493,7 @@ def tahsilat_ekrani() -> None:
                                f"aktarımdan sonra {tl(max(borcumuz - t_tutar, 0))}")
                     if t_tutar > borcumuz:
                         st.info(f"Aktarım borçtan {tl(t_tutar - borcumuz)} fazla; "
-                                "fark tedarikçide avans olarak görünür.")
+                                "fark tedarikçinin bize borcu olarak görünür.")
                 else:
                     st.caption(f"{hmap[hedef_id].ad} müşteridir: bu tutar onun hesabına "
                                "borç olarak yazılır.")
@@ -611,7 +611,7 @@ def odeme_ekrani() -> None:
         return
     borc = -cari.bakiye(R, ocid)
     metrik(st, "Tedarikçiye borcumuz", tl(max(borc, 0)),
-           None if borc >= 0 else f"Avans: {tl(-borc)}")
+           None if borc >= 0 else f"Tedarikçi bize borçlu: {tl(-borc)}")
     o_tutar = tutar_girisi("Tutar *", key=f"odm_tutar_{ocid}_{v}", deger=max(borc, 0))
     o_hesap, asim_o, karsi_o = cikis_hesabi_sec("Ödeme hesabı *", f"odm_hesap_{v}", o_tutar,
                                                 aktarim_key=f"odm_aktar_{ocid}_{v}", haric=ocid)
@@ -620,7 +620,7 @@ def odeme_ekrani() -> None:
                    "zaten girdiyseniz burada tekrar girmeyin.")
     o_aciklama = st.text_input("Açıklama", key=f"odm_aciklama_{v}")
     if o_tutar > max(borc, 0):
-        st.info(f"Ödeme borçtan {tl(o_tutar - max(borc, 0))} fazla; fark tedarikçide avans olarak görünür.")
+        st.info(f"Ödeme borçtan {tl(o_tutar - max(borc, 0))} fazla; fark tedarikçinin bize borcu olarak görünür.")
     with alt_cubuk("odeme"):
         kayit_dugmesi(
             "odeme", f"✔ Ödemeyi kaydet ({tl(o_tutar)})",
@@ -638,7 +638,7 @@ def odeme_ekrani() -> None:
 # ---------------------------------------------------------------------------
 def iade_ekrani() -> None:
     kayit_sonucu_goster("iade")
-    st.caption("Alacaklı müşteriye (fazla ödeme, iptal edilen satışın avansı vb.) para iadesi. "
+    st.caption("Alacaklı müşteriye (fazla ödeme, iptal edilen satışın ödemesi vb.) para iadesi. "
                "Kasadan çıkar, müşterinin alacağı azalır. Hesap virmanı için Kasa ekranını kullanın.")
     alacaklar = {c.cari_id: iade.iade_edilebilir(R, c.cari_id) for c in musteriler}
     imap = {c.cari_id: c for c in musteriler if alacaklar[c.cari_id] > 0}

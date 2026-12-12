@@ -183,7 +183,7 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
     yer = f"→ {metin(hedef['ad'])} hesabına" if hedef is not None else f"({hesap})"
     detay = f"{tl(miktar)} {yer}, {len(dagitim.uygulamalar)} taksite dağıtıldı"
     if dagitim.dagitilmayan > 0:
-        detay += f", {tl(dagitim.dagitilmayan)} avans"
+        detay += f", {tl(dagitim.dagitilmayan)} fazla ödeme (müşteriye borcumuz)"
     p.ekle(schema.LOG, log_satiri(kullanici, "TAHSILAT", islem_id, detay))
     for u in dagitim.uygulamalar:
         p.guncelle(schema.TAKSITLER, u.taksit.taksit_id, {

@@ -17,12 +17,31 @@ R, K = repo(), kullanici()
 TIP_AD = {"MUSTERI": "Müşteri", "TEDARIKCI": "Tedarikçi"}
 
 
-def durum(bakiye, tip: str) -> str:
+def durum(bakiye, tip: str = "") -> str:
+    """Müşteri de tedarikçi de aynı dil: pozitif bize borçlu, negatif biz borçluyuz."""
     if bakiye > 0:
-        return "Bize borçlu" if tip == "MUSTERI" else "Tedarikçide avansımız"
+        return "Bize borçlu"
     if bakiye < 0:
-        return "Müşteri avansı (biz borçluyuz)" if tip == "MUSTERI" else "Biz borçluyuz"
+        return "Biz borçluyuz"
     return "—"
+
+
+def secili_satir(olay) -> int | None:
+    secim = olay.selection
+    if secim.rows:
+        return secim.rows[0]
+    hucreler = getattr(secim, "cells", None)
+    return hucreler[0][0] if hucreler else None
+
+
+def fis_goster(d, i, anahtar: str) -> None:
+    fis = dokum.fis_html(d, i)
+    yukseklik = 300 + 50 * len(i.urunler) + (40 if i.indirim else 0)
+    components.html(fis, height=min(yukseklik, 800), scrolling=True)
+    st.download_button("🖨 Yazdır / gönder", data=fis.encode("utf-8"),
+                       file_name=dokum.fis_dosya_adi(d, i), mime="text/html", key=anahtar,
+                       help="Açınca Paylaş → Yazdır ile PDF kaydedebilir veya WhatsApp'tan "
+                            "gönderebilirsiniz. Fatura yerine geçmez.")
 
 
 st.title("👥 Cariler")
@@ -42,18 +61,49 @@ with tab_liste:
 
     oz = cari.bakiye_ozeti(cariler)
     m1, m2 = st.columns(2)
-    metrik(m1, "Müşterilerden alacağımız", tl(oz.musteri_alacagimiz),
-           f"Müşteri avansları (bizim borcumuz): {tl(oz.musteri_avanslari)}")
+    metrik(m1, "Müşterilerin bize borcu", tl(oz.musteri_alacagimiz),
+           f"Biz müşterilere borçluyuz: {tl(oz.musteri_avanslari)}")
     metrik(m2, "Tedarikçilere borcumuz", tl(oz.tedarikci_borcumuz),
-           f"Tedarikçideki avanslarımız: {tl(oz.tedarikci_avanslari)}")
+           f"Tedarikçiler bize borçlu: {tl(oz.tedarikci_avanslari)}")
 
     if not gosterilen:
         st.info("Kayıt yok.")
     else:
-        st.dataframe(pd.DataFrame([{
-            "Ad": c.ad, "Tip": TIP_AD.get(c.tip, c.tip), "Telefon": telefon.gosterim(c.telefon),
-            "Adres": c.adres, "Bakiye": tl(abs(c.bakiye)), "Durum": durum(c.bakiye, c.tip),
-        } for c in gosterilen]), hide_index=True)
+        st.caption("👆 Bir carinin adına dokunun: geçmiş alışverişleri tablonun altında açılır.")
+        liste_olay = st.dataframe(pd.DataFrame([{
+            "Ad": c.ad, "Tip": TIP_AD.get(c.tip, c.tip), "Bakiye": tl(abs(c.bakiye)),
+            "Durum": durum(c.bakiye), "Telefon": telefon.gosterim(c.telefon), "Adres": c.adres,
+        } for c in gosterilen]), hide_index=True, on_select="rerun",
+            selection_mode=["single-row", "single-cell"],
+            key=f"cari_liste_{tip_sec}_{arama}")
+        no = secili_satir(liste_olay)
+        if no is not None and 0 <= no < len(gosterilen):
+            sc = gosterilen[no]
+            ad_ = "satışlar" if sc.tip == "MUSTERI" else "alışlar"
+            st.markdown(f"#### 🛒 {sc.ad} · geçmiş alışverişler")
+            try:
+                ld, gecmis = dokum.alisverisler(R, sc.cari_id)
+            except IsKuraliHatasi as hata:
+                st.warning(str(hata))
+            else:
+                if not gecmis:
+                    st.info(f"Bu cariyle henüz alışveriş yok ({ad_}).")
+                else:
+                    st.caption(f"{len(gecmis)} alışveriş · toplam "
+                               f"{tl(sum((i.toplam for i in gecmis), 0))} · "
+                               f"güncel durum: {durum(sc.bakiye)} {tl(abs(sc.bakiye))}. "
+                               "Satıra dokunun: fişi açılır.")
+                    g_olay = st.dataframe(pd.DataFrame([{
+                        "Tarih": gosterim(i.tarih), "İşlem": i.tip_ad,
+                        "Ürünler": dokum.urun_ozeti(i), "Tutar": tl(i.toplam),
+                    } for i in gecmis]), hide_index=True, on_select="rerun",
+                        selection_mode=["single-row", "single-cell"],
+                        key=f"cari_gecmis_{sc.cari_id}",
+                        column_config={"Ürünler": st.column_config.TextColumn(
+                            "Ürünler", width="large")})
+                    gno = secili_satir(g_olay)
+                    if gno is not None and 0 <= gno < len(gecmis):
+                        fis_goster(ld, gecmis[gno], f"gecmis_fis_{gecmis[gno].islem_id}")
 
 # ---------------------------------------------------------------------------
 with tab_ekle:
@@ -127,7 +177,7 @@ with tab_ekstre:
         if not e.satirlar:
             st.info("Bu tarih aralığında hareket yok.")
         else:
-            st.caption("👆 Bir satıra dokunun: o işlemin özeti (ürünler, ödeme, taksitler) "
+            st.caption("👆 Bir satıra dokunun: o işlemin fişi (ne, ne zaman, ne kadar) "
                        "tablonun altında açılır.")
             olay = st.dataframe(
                 pd.DataFrame([{
@@ -144,9 +194,7 @@ with tab_ekstre:
                     "Açıklama": st.column_config.TextColumn("Açıklama", width="medium"),
                 },
             )
-            secim = olay.selection
-            satir_no = (secim.rows[0] if secim.rows
-                        else secim.cells[0][0] if getattr(secim, "cells", None) else None)
+            satir_no = secili_satir(olay)
             if satir_no is not None and 0 <= satir_no < len(e.satirlar):
                 secilen = e.satirlar[satir_no]
                 try:
@@ -154,44 +202,21 @@ with tab_ekstre:
                 except IsKuraliHatasi as hata:
                     st.warning(str(hata))
                 else:
-                    st.markdown(f"#### 🧾 {oi.tip_ad} özeti · {gosterim(oi.tarih)}")
-                    ozet = dokum.islem_ozet_html(od, oi)
-                    yukseklik = 330 + 34 * (len(oi.urunler) + len(oi.taksitler)) \
-                        + (60 if oi.urunler else 0) + (50 if oi.taksitler else 0)
-                    components.html(ozet, height=min(yukseklik, 900), scrolling=True)
-                    st.download_button("🖨 Bu işlemi yazdır / gönder", data=ozet.encode("utf-8"),
-                                       file_name=dokum.islem_dosya_adi(oi), mime="text/html",
-                                       key=f"islem_ozet_{oi.islem_id}",
-                                       help="Açınca Paylaş → Yazdır ile PDF kaydedebilir veya "
-                                            "WhatsApp'tan gönderebilirsiniz. Fatura yerine geçmez.")
+                    st.markdown(f"#### 🧾 {dokum.fis_basligi(oi)} · {gosterim(oi.tarih)}")
+                    fis_goster(od, oi, f"islem_ozet_{oi.islem_id}")
         st.caption("Bakiye = borç − alacak. Pozitif: cari bize borçlu; negatif: biz cariye borçluyuz.")
 
-    # ---- Detaylı hesap dökümü (ürünler, ödeme hesapları, taksitler; yazdırılabilir) ----
+    # ---- Son alışveriş: yalnızca ne alınıp satıldı, ne zaman, bedeli ----
     st.divider()
-    st.subheader("🧾 Detaylı hesap dökümü")
-    st.caption("Bu cariyle yapılan tüm işlemler: ürünler, adet ve fiyatlar, Nakit/Banka/POS "
-               "ödemeleri, taksitler ve bakiye. Peşin satışlar da dahildir. Fatura yerine geçmez.")
-    d1, d2, d3 = st.columns(3)
-    tum = d1.toggle("Tüm geçmiş", value=True, key="dokum_tum",
-                    help="Kapatılırsa yukarıdaki tarih aralığı kullanılır.")
-    iptaller = d2.toggle("İptal edilenleri göster", value=True, key="dokum_iptal")
-    iletisim = d3.toggle("Telefon/adres yazılsın", value=False, key="dokum_iletisim")
+    st.subheader("🧾 Son alışveriş")
     try:
-        d = dokum.cari_dokumu(R, eid, None if tum else bas, None if tum else bit,
-                              iptalleri_goster=iptaller)
+        sd, son = dokum.son_alisveris(R, eid)
     except IsKuraliHatasi as hata:
         st.error(str(hata))
     else:
-        st.markdown(f"**{d.cari_ad}** · {len(d.islemler)} işlem · {d.bakiye_metni}")
-        sayfa = dokum.dokum_html(d, iletisim=iletisim)
-        b1, b2 = st.columns(2)
-        b1.download_button("📄 Yazdırılabilir döküm", data=sayfa.encode("utf-8"),
-                           file_name=dokum.dosya_adi(d, "html"), mime="text/html",
-                           key="dokum_html", type="primary",
-                           help="Telefonda açınca Paylaş → Yazdır ile PDF olarak kaydedebilir "
-                                "veya WhatsApp'tan gönderebilirsiniz.")
-        b2.download_button("📊 Excel", data=dokum.dokum_excel(d),
-                           file_name=dokum.dosya_adi(d, "xlsx"), key="dokum_xlsx",
-                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        with st.expander("Önizleme"):
-            components.html(sayfa, height=640, scrolling=True)
+        if son is None:
+            st.info("Bu cariyle henüz alışveriş yok.")
+        else:
+            st.caption("Bu cariyle yapılan en son alışveriş. Tüm geçmiş: Liste sekmesinde "
+                       "cariye dokunun. Fatura yerine geçmez.")
+            fis_goster(sd, son, f"son_fis_{son.islem_id}")

@@ -174,3 +174,31 @@ def test_islem_ozeti_kacislar(repo):
     d, i = dokum.islem_ozeti(repo, m, sid)
     sayfa = dokum.islem_ozet_html(d, i)
     assert "<script>x" not in sayfa and "&lt;b&gt;Ali" in sayfa
+
+
+def test_alisverisler_yalniz_satis_ve_alis_en_yeni_once(repo, cem):
+    d, liste = dokum.alisverisler(repo, cem["m"])
+    idler = [i.islem_id for i in liste]
+    assert cem["ths"] not in idler            # tahsilat alışveriş değildir
+    assert all(not i.iptal and i.tip == "SATIS" and i.urunler for i in liste)
+    assert [str(i.tarih) for i in liste] == sorted((str(i.tarih) for i in liste), reverse=True)
+    _, son = dokum.son_alisveris(repo, cem["m"])
+    assert son is not None and son.islem_id == idler[0]
+    assert "(1 adet)" in dokum.urun_ozeti(son) or "adet)" in dokum.urun_ozeti(son)
+
+
+def test_fis_sade(repo, cem):
+    d, i = dokum.islem_ozeti(repo, cem["m"], cem["taks"])
+    fis = dokum.fis_html(d, i)
+    # Ne, ne zaman, ne kadar var; işlem no, taksit/vade, telefon yok
+    assert "Satış fişi" in fis and "1.400,00" in fis and dokum.FIS_NOTU in fis
+    assert cem["taks"] not in fis and "Taksit" not in fis and "Vade" not in fis
+    assert "05321112233" not in fis
+    assert dokum.fis_dosya_adi(d, i).isascii()
+
+
+def test_bakiye_metninde_avans_yok():
+    from decimal import Decimal as Dc
+    for tip in ("MUSTERI", "TEDARIKCI"):
+        for b in (Dc("5"), Dc("-5")):
+            assert "avans" not in dokum.bakiye_metni(b, tip).casefold()

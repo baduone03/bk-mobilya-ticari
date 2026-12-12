@@ -80,7 +80,7 @@ with tab_liste:
                             f"Tahsilat kaydedildi — İşlem no: {s.islem_id} — {t.cari_ad} "
                             f"{tl(tt)} ({HESAP_AD[th]})"),
                         uyari=lambda s, d=d: (f"{tl(d.dagitilmayan)} hiçbir taksite dağıtılamadı; "
-                                              "müşteri avansı olarak cari hesaba yazıldı.")
+                                              "müşterinin hesabına alacak yazıldı (biz müşteriye borçluyuz).")
                         if d and d.dagitilmayan > 0 else None)
                 link = taksit.hatirlatma_linki(t, SABLON)
                 if link:
@@ -112,7 +112,7 @@ with tab_plan:
         k1, k2, k3 = st.columns(3)
         k1.metric("Kalan taksit toplamı", tl(sum((t.kalan for t in acik), 0)))
         k2.metric("Geciken", tl(sum((t.kalan for t in acik if t.gecikmis(g)), 0)))
-        metrik(k3, "Cari bakiye", tl(abs(b)), "Bize borçlu" if b > 0 else ("Avans" if b < 0 else None))
+        metrik(k3, "Cari bakiye", tl(abs(b)), "Bize borçlu" if b > 0 else ("Biz borçluyuz" if b < 0 else None))
         islemler = []
         for t in ptaksitler:
             if t.islem_id not in islemler:

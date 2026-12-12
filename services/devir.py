@@ -28,8 +28,8 @@ from utils.tarih import TZ, bugun, iso_zaman
 
 YON_ADLARI = {
     ("MUSTERI", True): "Müşteri bize borçlu",
-    ("MUSTERI", False): "Müşterinin bizde alacağı (avans)",
-    ("TEDARIKCI", True): "Tedarikçide avansımız",
+    ("MUSTERI", False): "Biz müşteriye borçluyuz",
+    ("TEDARIKCI", True): "Tedarikçi bize borçlu",
     ("TEDARIKCI", False): "Tedarikçiye borcumuz",
 }
 
