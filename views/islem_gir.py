@@ -42,6 +42,7 @@ aktif_varyantlar = stok.varyant_listesi(R, sadece_aktif=True)
 cariler = cari.cari_listesi(R)
 musteriler = [c for c in cariler if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id)]
 tedarikciler = [c for c in cariler if c.tip == "TEDARIKCI"]
+cari_etiket = {c.cari_id: c.ad for c in cariler}
 
 
 def surum(ad: str) -> int:
@@ -372,18 +373,52 @@ def tahsilat_ekrani() -> None:
         if dagitim.dagitilmayan > 0:
             st.warning(f"{tl(dagitim.dagitilmayan)} hiçbir taksite dağıtılamıyor; "
                        "müşteri avansı olarak cari hesaba alacak yazılacak.")
-    t_hesap = st.radio("Ödeme hesabı *", list(HESAP_AD), format_func=HESAP_AD.get,
-                       horizontal=True, key=f"tah_hesap_{v}")
+    hesap_secenek = {**HESAP_AD, schema.CARI_AKTARIM: "🔁 Cariye aktar"}
+    t_hesap = st.radio("Ödeme hesabı *", list(hesap_secenek), format_func=hesap_secenek.get,
+                       horizontal=True, key=f"tah_hesap_{v}",
+                       help="Cariye aktar: para kasaya girmeden başka bir cariye gitti "
+                            "(ör. müşterinin ödemesi doğrudan tedarikçiye yapıldı). "
+                            "Kasa değişmez; müşterinin borcu ve tedarikçiye borcumuz azalır.")
+    hedef_id = None
+    if t_hesap == schema.CARI_AKTARIM:
+        # Tedarikçiler önce; müşterinin kendisi ve Perakende Müşteri hariç.
+        hmap = {c.cari_id: c for c in sorted(
+            (c for c in cariler if c.cari_id != tcid and not cari.sabit_mi(c.cari_id)),
+            key=lambda c: (c.tip != "TEDARIKCI", c.ad.casefold()))}
+        if not hmap:
+            st.info("Aktarılacak başka cari yok. Önce Cariler ekranından tedarikçi ekleyin.")
+        else:
+            hedef_id = st.selectbox(
+                "Paranın aktarıldığı cari *", list(hmap), index=None, key=f"tah_hedef_{tcid}_{v}",
+                placeholder="Tedarikçi veya cari seçin…",
+                format_func=lambda i: f"{hmap[i].etiket} — {'Tedarikçi' if hmap[i].tip == 'TEDARIKCI' else 'Müşteri'}")
+            if hedef_id:
+                hb = cari.bakiye(R, hedef_id)
+                if hmap[hedef_id].tip == "TEDARIKCI":
+                    borcumuz = max(-hb, 0)
+                    st.caption(f"{hmap[hedef_id].ad}: tedarikçiye borcumuz {tl(borcumuz)} → "
+                               f"aktarımdan sonra {tl(max(borcumuz - t_tutar, 0))}")
+                    if t_tutar > borcumuz:
+                        st.info(f"Aktarım borçtan {tl(t_tutar - borcumuz)} fazla; "
+                                "fark tedarikçide avans olarak görünür.")
+                else:
+                    st.caption(f"{hmap[hedef_id].ad} müşteridir: bu tutar onun hesabına "
+                               "borç olarak yazılır.")
     t_aciklama = st.text_input("Açıklama", key=f"tah_aciklama_{v}")
+    hedef_ad = cari_etiket.get(hedef_id, "") if hedef_id else ""
     with alt_cubuk("tahsilat"):
         kayit_dugmesi(
             "tahsilat", f"✔ Tahsilatı kaydet ({tl(t_tutar)})",
             lambda kimlik: tahsilat.tahsilat(R, K, cari_id=tcid, tutar=t_tutar, odeme_hesabi=t_hesap,
                                              taksit_id=secili or None, aciklama=t_aciklama,
-                                             islem_id=kimlik),
-            tur="TAHSILAT", hazir=t_tutar > 0,
+                                             hedef_cari_id=hedef_id, islem_id=kimlik),
+            tur="TAHSILAT",
+            hazir=t_tutar > 0 and (t_hesap != schema.CARI_AKTARIM or bool(hedef_id)),
             basari=lambda s: (f"Tahsilat kaydedildi — İşlem no: {s.islem_id} — {tmmap[tcid].ad} "
-                              f"{tl(t_tutar)} ({HESAP_AD[t_hesap]}), {s.taksit_sayisi} taksite işlendi."),
+                              f"{tl(t_tutar)} "
+                              + (f"→ {hedef_ad} hesabına aktarıldı" if t_hesap == schema.CARI_AKTARIM
+                                 else f"({HESAP_AD[t_hesap]})")
+                              + f", {s.taksit_sayisi} taksite işlendi."),
             temizle=lambda: surum_artir("tahsilat"))
 
 

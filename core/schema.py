@@ -79,7 +79,10 @@ ISLEM_TIP_ADLARI = {
     "DEVIR": "Devir bakiyesi",
 }
 KASA_HESAPLARI = ("NAKIT", "BANKA", "POS")
-ODEME_HESAPLARI = KASA_HESAPLARI + ("YOK",)
+# CARI: tahsilat parası kasaya girmeden başka bir cariye aktarıldı (ör. müşterinin
+# parası doğrudan tedarikçiye). Kasa hareketi yazılmaz.
+CARI_AKTARIM = "CARI"
+ODEME_HESAPLARI = KASA_HESAPLARI + ("YOK", CARI_AKTARIM)
 TAKSIT_DURUMLARI = ("BEKLIYOR", "KISMI", "ODENDI", "IPTAL")
 TESLIMAT_DURUMLARI = ("BEKLIYOR", "TESLIM_EDILDI", "IPTAL")
 VARSAYILAN_GIDER_KATEGORILERI = ("Kira", "Elektrik", "Nakliye", "Maaş", "Diğer")

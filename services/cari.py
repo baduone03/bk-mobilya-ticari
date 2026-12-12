@@ -121,6 +121,8 @@ class EkstreSatiri:
     borc: Decimal
     alacak: Decimal
     bakiye: Decimal
+    tur: str = ""       # işlem türü: Satış, Tahsilat, İptal…
+    icerik: str = ""    # alınan/satılan ürünler ("Koltuk – Gri (2 adet)") veya işlem notu
 
 
 @dataclass
@@ -132,6 +134,47 @@ class Ekstre:
     son_bakiye: Decimal
 
 
+_IPTAL_ONEKI = "İptal"   # services.iptal.IPTAL_ONEKI (döngüsel içe aktarmayı önlemek için)
+
+
+def _islem_bilgileri(repo: Repo, cari_id: str,
+                     idler: set[str]) -> tuple[dict[str, str], dict[str, str]]:
+    """İşlem kimliği -> (tür adı, içerik). İçerik: ürünler varsa "Ürün – Renk – Ebat (N adet)",
+    yoksa kullanıcının işlem notu / gider kategorisi."""
+    if not idler:
+        return {}, {}
+    urun_ad = {str(u["urun_id"]): metin(u["ad"]) for u in repo.read(schema.URUNLER)}
+    varyant_ad = {
+        str(v["varyant_id"]): " – ".join(
+            x for x in (urun_ad.get(str(v["urun_id"]), ""), metin(v["renk"]), metin(v["ebat"])) if x)
+        for v in repo.read(schema.VARYANTLAR)
+    }
+    urunler: dict[str, list[str]] = defaultdict(list)
+    for sat in repo.read(schema.ISLEM_SATIRLARI):
+        iid = str(sat["islem_id"])
+        if iid in idler:
+            try:
+                adet = int(Decimal(str(sat["adet"])))
+            except Exception:
+                adet = 0
+            urunler[iid].append(f"{varyant_ad.get(str(sat['varyant_id']), '(ürün bulunamadı)')} "
+                                f"({adet} adet)")
+    tur: dict[str, str] = {}
+    icerik: dict[str, str] = {}
+    for i in repo.read(schema.ISLEMLER):
+        iid = str(i["islem_id"])
+        if iid not in idler:
+            continue
+        tip = metin(i["tip"])
+        ad = schema.ISLEM_TIP_ADLARI.get(tip, tip)
+        if metin(i.get("odeme_hesabi")) == schema.CARI_AKTARIM and str(i["cari_id"]) != cari_id:
+            ad = "Cariden aktarım"
+        tur[iid] = ad
+        icerik[iid] = ", ".join(urunler[iid]) or metin(i.get("aciklama")) \
+            or metin(i.get("gider_kategori"))
+    return tur, icerik
+
+
 def ekstre(repo: Repo, cari_id: str, baslangic: date | None = None,
            bitis: date | None = None) -> Ekstre:
     """Tarih aralıklı hesap ekstresi; aralıktan önceki hareketler 'devir' olur."""
@@ -139,6 +182,7 @@ def ekstre(repo: Repo, cari_id: str, baslangic: date | None = None,
         raise IsKuraliHatasi("Başlangıç tarihi bitiş tarihinden sonra olamaz.")
     hareketler = [h for h in repo.read(schema.CARI_HAREKETLERI) if str(h["cari_id"]) == cari_id]
     hareketler.sort(key=lambda h: str(h["tarih"]))
+    tur, icerik = _islem_bilgileri(repo, cari_id, {metin(h["islem_id"]) for h in hareketler})
     devir = SIFIR
     satirlar: list[EkstreSatiri] = []
     toplam_borc = toplam_alacak = SIFIR
@@ -156,9 +200,12 @@ def ekstre(repo: Repo, cari_id: str, baslangic: date | None = None,
         bakiye_ += borc - alacak
         toplam_borc += borc
         toplam_alacak += alacak
+        iid, aciklama = metin(h["islem_id"]), metin(h["aciklama"])
         satirlar.append(EkstreSatiri(
-            tarih=str(h["tarih"]), aciklama=metin(h["aciklama"]),
-            islem_id=metin(h["islem_id"]), borc=borc, alacak=alacak, bakiye=bakiye_,
+            tarih=str(h["tarih"]), aciklama=aciklama,
+            islem_id=iid, borc=borc, alacak=alacak, bakiye=bakiye_,
+            tur="İptal" if aciklama.startswith(_IPTAL_ONEKI) else tur.get(iid, ""),
+            icerik=icerik.get(iid, ""),
         ))
     son = satirlar[-1].bakiye if satirlar else devir
     return Ekstre(devir=yuvarla(devir), satirlar=satirlar, toplam_borc=toplam_borc,

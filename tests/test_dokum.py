@@ -129,3 +129,48 @@ def test_hatalar(repo):
         dokum.cari_dokumu(repo, m, date(2026, 12, 2), date(2026, 12, 1))
     bos = dokum.cari_dokumu(repo, m)
     assert bos.islemler == [] and bos.son_bakiye == 0 and "Hesap kapalı" in bos.bakiye_metni
+
+
+# ---------------------------------------------------------------------------
+# Ekstrede ürün bilgisi ve tek işlemin özeti
+# ---------------------------------------------------------------------------
+def test_ekstre_satirlarinda_tur_ve_urunler_gorunur(repo, cem):
+    e = cari.ekstre(repo, cem["m"])
+    tak = [s for s in e.satirlar if s.islem_id == cem["taks"]]
+    assert tak and all(s.tur == "Satış" for s in tak)
+    assert all(s.icerik == "Koltuk Takımı – Gri – 3+3+1 (1 adet)" for s in tak)
+    ths = [s for s in e.satirlar if s.islem_id == cem["ths"]]
+    assert ths[0].tur == "Tahsilat" and ths[0].icerik == ""
+    # Peşin satışın cari hareketi olabilir; iptal ters kaydı "İptal" türüyle görünür
+    ipt = [s for s in e.satirlar if s.islem_id == cem["ipt"]]
+    if ipt:
+        assert ipt[-1].tur == "İptal" and "(1 adet)" in ipt[-1].icerik
+
+
+def test_islem_ozeti_tek_islemi_gosterir(repo, cem):
+    d, i = dokum.islem_ozeti(repo, cem["m"], cem["taks"])
+    assert i.islem_id == cem["taks"] and i.toplam == D("1400") and len(i.taksitler) == 3
+    sayfa = dokum.islem_ozet_html(d, i)
+    assert cem["taks"] in sayfa and "Satış özeti" in sayfa and dokum.UYARI in sayfa
+    # Başka işlemler özetin içinde yer almaz
+    assert cem["ths"] not in sayfa and cem["pesin"] not in sayfa
+    # Telefon/adres yalnızca istenirse
+    assert "05321112233" not in sayfa
+    assert "05321112233" in dokum.islem_ozet_html(d, i, iletisim=True)
+    assert dokum.islem_dosya_adi(i).isascii()
+
+
+def test_islem_ozeti_baska_carinin_islemi_bulunamaz(repo, cem):
+    baska = musteri(repo, ad="Başka Müşteri")
+    with pytest.raises(IsKuraliHatasi):
+        dokum.islem_ozeti(repo, baska, cem["taks"])
+
+
+def test_islem_ozeti_kacislar(repo):
+    _, a, _ = katalog(repo, stoklar=(5, 5))
+    m = musteri(repo, ad="<b>Ali</b>")
+    sid = satis.pesin_satis(repo, K, cari_id=m, odeme_hesabi="NAKIT", aciklama="<script>x</script>",
+                            satirlar=[{"varyant_id": a, "adet": 1, "birim_fiyat": 100}])
+    d, i = dokum.islem_ozeti(repo, m, sid)
+    sayfa = dokum.islem_ozet_html(d, i)
+    assert "<script>x" not in sayfa and "&lt;b&gt;Ali" in sayfa

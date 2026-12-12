@@ -127,11 +127,43 @@ with tab_ekstre:
         if not e.satirlar:
             st.info("Bu tarih aralığında hareket yok.")
         else:
-            st.dataframe(pd.DataFrame([{
-                "Tarih": gosterim(s.tarih), "Açıklama": s.aciklama, "İşlem": s.islem_id,
-                "Borç": tl(s.borc) if s.borc else "", "Alacak": tl(s.alacak) if s.alacak else "",
-                "Bakiye": tl(s.bakiye),
-            } for s in e.satirlar]), hide_index=True)
+            st.caption("👆 Bir satıra dokunun: o işlemin özeti (ürünler, ödeme, taksitler) "
+                       "tablonun altında açılır.")
+            olay = st.dataframe(
+                pd.DataFrame([{
+                    "Tarih": gosterim(s.tarih), "İşlem": s.tur, "İçerik": s.icerik,
+                    "Borç": tl(s.borc) if s.borc else "",
+                    "Alacak": tl(s.alacak) if s.alacak else "",
+                    "Bakiye": tl(s.bakiye), "Açıklama": s.aciklama, "İşlem no": s.islem_id,
+                } for s in e.satirlar]),
+                hide_index=True, on_select="rerun", selection_mode=["single-row", "single-cell"],
+                key=f"ekstre_tablo_{eid}",
+                column_config={
+                    "İçerik": st.column_config.TextColumn(
+                        "İçerik", width="medium", help="Alınan/satılan ürünler ve adetleri"),
+                    "Açıklama": st.column_config.TextColumn("Açıklama", width="medium"),
+                },
+            )
+            secim = olay.selection
+            satir_no = (secim.rows[0] if secim.rows
+                        else secim.cells[0][0] if getattr(secim, "cells", None) else None)
+            if satir_no is not None and 0 <= satir_no < len(e.satirlar):
+                secilen = e.satirlar[satir_no]
+                try:
+                    od, oi = dokum.islem_ozeti(R, eid, secilen.islem_id)
+                except IsKuraliHatasi as hata:
+                    st.warning(str(hata))
+                else:
+                    st.markdown(f"#### 🧾 {oi.tip_ad} özeti · {gosterim(oi.tarih)}")
+                    ozet = dokum.islem_ozet_html(od, oi)
+                    yukseklik = 330 + 34 * (len(oi.urunler) + len(oi.taksitler)) \
+                        + (60 if oi.urunler else 0) + (50 if oi.taksitler else 0)
+                    components.html(ozet, height=min(yukseklik, 900), scrolling=True)
+                    st.download_button("🖨 Bu işlemi yazdır / gönder", data=ozet.encode("utf-8"),
+                                       file_name=dokum.islem_dosya_adi(oi), mime="text/html",
+                                       key=f"islem_ozet_{oi.islem_id}",
+                                       help="Açınca Paylaş → Yazdır ile PDF kaydedebilir veya "
+                                            "WhatsApp'tan gönderebilirsiniz. Fatura yerine geçmez.")
         st.caption("Bakiye = borç − alacak. Pozitif: cari bize borçlu; negatif: biz cariye borçluyuz.")
 
     # ---- Detaylı hesap dökümü (ürünler, ödeme hesapları, taksitler; yazdırılabilir) ----

@@ -193,3 +193,25 @@ def test_cari_duzenle_islemsiz_carinin_tipini_degistirir(at):
              if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id) and cari.islemi_var_mi(R, c.cari_id))
     at.selectbox(key="cari_duzenle_sec").set_value(m).run()
     assert [r.disabled for r in at.radio if r.label == "Tip *"][-1] is True
+
+
+def test_tahsilat_cariye_aktar(at):
+    """Müşterinin ödemesi doğrudan tedarikçiye: kasa değişmez, iki bakiye değişir."""
+    R = at.session_state["repo"]
+    from tests.yardimci import kasa as kasa_bakiye
+    m = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
+    t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
+    mb, tb, kb = cari.bakiye(R, m), cari.bakiye(R, t), kasa_bakiye(R)
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
+    at.selectbox(key="tah_musteri_0").set_value(m).run()
+    at.text_input(key=f"tah_tutar_{m}_0").input("1000").run()
+    at.radio(key="tah_hesap_0").set_value("CARI").run()
+    assert _dugme(at, "Tahsilatı kaydet").disabled            # hedef seçilmeden kaydedilmez
+    at.selectbox(key=f"tah_hedef_{m}_0").set_value(t).run()
+    _hatasiz(at)
+    _dugme(at, "Tahsilatı kaydet").click().run()
+    _hatasiz(at)
+    assert cari.bakiye(R, m) == mb - 1000 and cari.bakiye(R, t) == tb + 1000
+    assert kasa_bakiye(R) == kb
+    assert any("hesabına aktarıldı" in s.value for s in at.success)
