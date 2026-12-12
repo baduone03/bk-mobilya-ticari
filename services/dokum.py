@@ -456,6 +456,89 @@ def islem_dosya_adi(i: DokumIslemi) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Günlük dille hesap hareketleri (Cariler > Hesap ekstresi)
+# ---------------------------------------------------------------------------
+@dataclass
+class HesapSatiri:
+    islem_id: str
+    tarih: str
+    islem: str          # "Sattık", "Para aldık"…
+    icerik: str         # ürünler ve adetleri ya da açıklama
+    nasil: str          # ödeme şekli (peşin/Nakit, taksitli, veresiye…)
+    sol: Decimal        # müşteride: satış/borç · tedarikçide: aldığımız mal/borcumuz
+    sag: Decimal        # müşteride: aldığımız para · tedarikçide: ödediğimiz para
+    kalan: Decimal      # işlemden sonraki bakiye (borç − alacak)
+    iptal: bool = False
+
+
+@dataclass
+class HesapHareketleri:
+    cari_ad: str
+    cari_tip: str
+    sol_baslik: str
+    sag_baslik: str
+    devir: Decimal
+    satirlar: list[HesapSatiri]
+    toplam_sol: Decimal
+    toplam_sag: Decimal
+    kalan: Decimal
+    donem_var: bool
+
+
+_FIIL = {
+    "SATIS": "Sattık", "ALIS": "Aldık", "TAHSILAT": "Para aldık", "ODEME": "Para ödedik",
+    "IADE": "Para iade ettik", "DEVIR": "Önceki bakiye (devir)",
+}
+
+
+def kalan_metni(bakiye: Decimal) -> str:
+    """Bakiyeyi müşteri/tedarikçi fark etmeksizin günlük dille yazar."""
+    if bakiye > 0:
+        return f"Bize borçlu {tl(bakiye)}"
+    if bakiye < 0:
+        return f"Biz borçluyuz {tl(-bakiye)}"
+    return "Hesap kapalı"
+
+
+def hesap_hareketleri(repo: Repo, cari_id: str, baslangic: date | None = None,
+                      bitis: date | None = None, *, iptaller: bool = False) -> HesapHareketleri:
+    """Carinin aldı-verdisi, günlük dille. Peşin satış/alış da görünür (mal ve para aynı
+    satırda). İptal edilen işlemler varsayılan olarak gizlenir; gösterilirse tutarları
+    toplama girmez. Kalan = işlemden sonraki bakiye (pozitif: cari bize borçlu)."""
+    d = cari_dokumu(repo, cari_id, baslangic, bitis, iptalleri_goster=True)
+    musteri = d.cari_tip == "MUSTERI"
+    satirlar: list[HesapSatiri] = []
+    t_sol = t_sag = SIFIR
+    for i in d.islemler:
+        if i.iptal and not iptaller:
+            continue
+        # Cari hareketinin yönü: müşteride borç = sattık, tedarikçide alacak = aldık
+        sol, sag = (i.borc, i.alacak) if musteri else (i.alacak, i.borc)
+        if i.tip in ALISVERIS_TIPLERI and i.urunler and not i.borc and not i.alacak:
+            sol = sag = i.toplam            # peşin: mal ve para aynı anda
+        fiil = _FIIL.get(i.tip, i.tip_ad)
+        if i.tip_ad in ("Cariden aktarım", "Cariye aktarım"):
+            fiil = i.tip_ad
+        icerik = "; ".join(f"{u.urun} ({u.adet} adet)" for u in i.urunler) or i.aciklama
+        if i.iptal:
+            fiil = f"❌ İptal edildi · {fiil}"
+            icerik = f"{icerik} — {tl(i.toplam)}".strip(" —")
+            sol = sag = SIFIR
+        else:
+            t_sol += sol
+            t_sag += sag
+        satirlar.append(HesapSatiri(
+            islem_id=i.islem_id, tarih=i.tarih, islem=fiil, icerik=icerik, nasil=i.odeme_sekli,
+            sol=yuvarla(sol), sag=yuvarla(sag), kalan=i.bakiye, iptal=i.iptal))
+    return HesapHareketleri(
+        cari_ad=d.cari_ad, cari_tip=d.cari_tip,
+        sol_baslik="Satış / borç" if musteri else "Aldığımız mal / borç",
+        sag_baslik="Aldığımız para" if musteri else "Ödediğimiz para",
+        devir=d.devir, satirlar=satirlar, toplam_sol=yuvarla(t_sol), toplam_sag=yuvarla(t_sag),
+        kalan=d.son_bakiye, donem_var=baslangic is not None)
+
+
+# ---------------------------------------------------------------------------
 # Alışveriş geçmişi ve sade fiş (ne, ne zaman, ne kadar)
 # ---------------------------------------------------------------------------
 ALISVERIS_TIPLERI = ("SATIS", "ALIS")

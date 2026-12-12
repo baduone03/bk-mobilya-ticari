@@ -202,3 +202,38 @@ def test_bakiye_metninde_avans_yok():
     for tip in ("MUSTERI", "TEDARIKCI"):
         for b in (Dc("5"), Dc("-5")):
             assert "avans" not in dokum.bakiye_metni(b, tip).casefold()
+
+
+def test_hesap_hareketleri_gunluk_dil(repo):
+    """Tedarikçi: peşin alış mal+para aynı satırda, veresiye alış borç, ödeme; kalan doğru."""
+    from services import alis, iptal, odeme
+    from tests.yardimci import tedarikci
+    _, a, _ = katalog(repo, stoklar=(0, 0))
+    t = tedarikci(repo, ad="Kayseri Sünger")
+    alis.alis(repo, K, cari_id=t, pesin=False,
+              satirlar=[{"varyant_id": a, "adet": 4, "birim_fiyat": 850}])     # 3.400 veresiye
+    odeme.odeme(repo, K, cari_id=t, tutar=2000, odeme_hesabi="NAKIT")
+    alis.alis(repo, K, cari_id=t, pesin=True, odeme_hesabi="NAKIT",
+              satirlar=[{"varyant_id": a, "adet": 1, "birim_fiyat": 500}])     # peşin
+    yanlis = odeme.odeme(repo, K, cari_id=t, tutar=999, odeme_hesabi="NAKIT")
+    iptal.iptal_et(repo, K, yanlis, "yanlış tutar")
+    h = dokum.hesap_hareketleri(repo, t)
+    assert (h.sol_baslik, h.sag_baslik) == ("Aldığımız mal / borç", "Ödediğimiz para")
+    # aynı saniyedeki kayıtlar işlem no sırasıyla gelir; içerik sıradan bağımsız kontrol edilir
+    assert sorted((s.islem, s.sol, s.sag) for s in h.satirlar) == sorted([
+        ("Aldık", D("3400"), 0), ("Para ödedik", 0, D("2000")), ("Aldık", D("500"), D("500"))])
+    assert any("(4 adet)" in s.icerik for s in h.satirlar)
+    assert (h.toplam_sol, h.toplam_sag, h.kalan) == (D("3900"), D("2500"), D("-1400"))
+    assert dokum.kalan_metni(h.kalan) == "Biz borçluyuz 1.400,00 ₺"
+    # iptal edilen yalnızca istenirse görünür ve toplama girmez
+    h2 = dokum.hesap_hareketleri(repo, t, iptaller=True)
+    assert any(s.iptal and s.islem.startswith("❌") for s in h2.satirlar)
+    assert (h2.toplam_sol, h2.toplam_sag) == (D("3900"), D("2500"))
+
+
+def test_hesap_hareketleri_musteri(repo, cem):
+    h = dokum.hesap_hareketleri(repo, cem["m"])
+    assert (h.sol_baslik, h.sag_baslik) == ("Satış / borç", "Aldığımız para")
+    assert h.kalan == cari.bakiye(repo, cem["m"])
+    assert any(s.islem == "Para aldık" for s in h.satirlar)
+    assert all(s.islem != "Sattık" or s.icerik for s in h.satirlar)
