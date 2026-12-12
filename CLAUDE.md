@@ -65,7 +65,6 @@ bk-mobilya-ticari/
 │   ├── taksit.py
 │   ├── teslimat.py
 │   ├── siparis.py          # tedarikçiye sipariş: kalemler, teslim alma (alışla)
-│   ├── montaj.py           # ürün reçetesi ve montaj (malzeme → ürün)
 │   ├── iptal.py
 │   ├── rapor.py            # kasa, gün sonu, dönem/aylık özet, Excel
 │   ├── dokum.py            # cari hesap dökümü (yazdırılabilir HTML + Excel)
@@ -76,7 +75,6 @@ bk-mobilya-ticari/
 │   ├── islem_gir.py
 │   ├── stok.py
 │   ├── siparisler.py       # Siparişler
-│   ├── montaj.py           # Montaj (reçeteler, montaj kaydı, malzeme durumu)
 │   ├── taksitler.py
 │   ├── cariler.py
 │   ├── kasa.py
@@ -107,7 +105,7 @@ Her sekmenin 1. satırı başlıktır. Kolon adları `core/schema.py` içinde te
 | `urunler` | urun_id, ad, kategori, aciklama, aktif, olusturma |
 | `varyantlar` | varyant_id, urun_id, renk, ebat, alis_fiyat, satis_fiyat, kritik_seviye, aktif |
 | `cariler` | cari_id, tip (MUSTERI/TEDARIKCI), ad, telefon, adres, notlar, olusturma |
-| `islemler` | islem_id, tarih, tip (SATIS/ALIS/TAHSILAT/ODEME/GIDER/STOK_DUZELTME/ACILIS/VIRMAN/IADE/DEVIR/KART_ODEME/MONTAJ), cari_id, ara_toplam, indirim, toplam, pesinat, odeme_hesabi (NAKIT/BANKA/POS/YOK/CARI veya kart kimliği KRT-…), gider_kategori, aciklama, kullanici, iptal (0/1), iptal_ref |
+| `islemler` | islem_id, tarih, tip (SATIS/ALIS/TAHSILAT/ODEME/GIDER/STOK_DUZELTME/ACILIS/VIRMAN/IADE/DEVIR/KART_ODEME), cari_id, ara_toplam, indirim, toplam, pesinat, odeme_hesabi (NAKIT/BANKA/POS/YOK/CARI veya kart kimliği KRT-…), gider_kategori, aciklama, kullanici, iptal (0/1), iptal_ref |
 | `islem_satirlari` | satir_id, islem_id, varyant_id, adet, birim_fiyat, birim_maliyet |
 | `stok_hareketleri` | hareket_id, tarih, varyant_id, miktar (+/-), islem_id, tip |
 | `kasa_hareketleri` | hareket_id, tarih, hesap (NAKIT/BANKA/POS), tutar (+/-), islem_id, aciklama |
@@ -120,9 +118,7 @@ Her sekmenin 1. satırı başlıktır. Kolon adları `core/schema.py` içinde te
 | `siparisler` | siparis_id, tarih, tedarikci_id, musteri_id (boş olabilir), beklenen_tarih, aciklama, kullanici, iptal (0/1), iptal_sebebi |
 | `siparis_satirlari` | satir_id, siparis_id, varyant_id, adet, birim_fiyat (0 olabilir), notlar, iptal (0/1) |
 | `siparis_teslimleri` | teslim_id, tarih, siparis_id, satir_id, adet, islem_id (bağlı ALIŞ; yalnızca "geldi" işaretiyse boş) |
-| `receteler` | varyant_id (monte edilen ürün), iscilik (adet başı, bilgi amaçlı), notlar, guncelleme |
-| `recete_satirlari` | satir_id, varyant_id (ürün), bilesen_id (malzeme varyantı), miktar (1 ürün için, tam sayı), aktif (0/1) |
-| `ayarlar` | anahtar, deger — anahtarlar: `eksi_stok_izni` (0/1), `gider_kategorileri` (satır başına bir; varsayılan Kira, Elektrik, Nakliye, Yakıt, Araç bakım, Maaş, Diğer), `whatsapp_sablonu` |
+| `ayarlar` | anahtar, deger — anahtarlar: `eksi_stok_izni` (0/1), `gider_kategorileri` (satır başına bir), `whatsapp_sablonu` |
 | `log` | zaman, kullanici, eylem, kayit_id, detay |
 
 Türetilen değerler SAKLANMAZ, hesaplanır:
@@ -180,8 +176,6 @@ KREDİ KARTI (işletmenin ticari kartları, `services/kart.py`): kart tanımı a
 
 SİPARİŞ (`services/siparis.py`, önek `SPR`): tedarikçiye verilen sipariş; tedarikçi zorunlu, "kimin için" müşteri ve beklenen tarih isteğe bağlı; kalem = varyant + adet + birim fiyat (bilinmiyorsa 0) + not. Sipariş stok, kasa ve cari bakiyesini ETKİLEMEZ. TESLİM ALMA: gelen adet kalanı aşamaz; varsayılan olarak AYNI atomik yazımda ALIŞ kaydı oluşturulur (`alis.alis_paketi`, `@islem_servisi("ALIS")`: stok +, veresiye ise tedarikçiye alacak, peşinse Nakit/Banka/POS/kart; birim fiyat zorunlu) ve `siparis_teslimleri` satırları alışın kimliğiyle yazılır. İstenirse yalnızca "geldi" işaretlenir (alış/stok yok). Alış iptal edilirse o teslim sayılmaz, kalem yeniden bekler. Kalem veya sipariş iptali `iptal = 1` + zorunlu sebep (log); gelmiş adetler kalır. Kayıt silinmez. Beklenen tarihi geçmiş açık sipariş gecikmiştir.
 
-MONTAJ (`services/montaj.py`, önek `MNT`): BK Mobilya Kayseri'den malzeme (demir iskelet, sünger, kumaş, tabla…) getirip sandalye/masa/zigon sehpa monte eder ve mağazalara satar. Malzemeler ve ürünler Stok'ta aynı şekilde ürün/varyant olarak tutulur (malzemeler için kategori "Malzeme" önerilir). REÇETE: 1 adet ürün için hangi malzemeden kaç adet (tam sayı); değişince eski kalemler `aktif = 0` olur, yenileri eklenir; ürün kendi malzemesi olamaz; aynı malzeme birleştirilir. MONTAJ KAYDI: N adet → her malzemeden miktar × N stoktan düşer, ürün +N stoğa girer (stok hareketi tipi MONTAJ); kasa/cari etkisi YOK, satış/gider raporuna girmez. Malzeme yetmezse ENGELLENİR (eksi stok izni açıksa değil), mesajda eldeki malzemeyle yapılabilecek adet yazılır. Ürünün `alis_fiyat` alanı = Σ malzeme alış fiyatı × miktar (malzeme maliyeti) olarak güncellenir; satışta kâr bununla hesaplanır. İşçilik yalnızca bilgi amaçlıdır, stok maliyetine EKLENMEZ (işçi ücreti Gider > Maaş; iki kez sayılmasın). İptal genel kuralla: malzemeler geri gelir, ürün düşer (ürün satılmışsa stok eksiye düşeceği için engellenir).
-
 STOK DÜZELTME (sayım): fark kadar `stok_hareketleri`, açıklama zorunlu.
 
 İPTAL:
@@ -201,7 +195,6 @@ WHATSAPP HATIRLATMA: `https://wa.me/90XXXXXXXXXX?text=...` linki üretilir (mesa
 2. **İşlem Gir**: üstte işlem seçici (Satış / Tahsilat / Gider / Alış / Ödeme / İade / Devir); yalnızca seçilen ekran çizilir. Satış üç adımdır: Ürün ve sepet → Ödeme → Özet ve kaydet; geri dönünce sepet ve girilen değerler (`sat_` önekli anahtarlar) korunur, toplam ve düğmeler alttaki yapışkan çubuktadır. Son giderler listesinde iptal edilenler "İptal edildi" olarak işaretlenir. Varyant seçim kutusunda "Ürün – Renk – Ebat (Stok: N)" gösterilir. Satışta taksit seçilince ödeme planı önizlemesi kaydetmeden önce tablo olarak görünür.
 3. **Stok**: ürün ve varyant listesi, arama/filtre, stok adedi, alış/satış fiyatı, kritik uyarısı (renkli). Ürün ekle, varyant ekle (renk + ebat), fiyat güncelle, pasifleştir, sayım düzeltme.
 3a. **Siparişler**: sekmeler Kalemler (tedarikçi, kimin için, tarih, durum ile sipariş kartları; içinde kalem kalem ürün, adet, gelen/kalan; telefonda kart, istenirse tablo; filtre: bekleyenler/tümü, tedarikçi, arama; gecikme uyarısı), Yeni sipariş, Teslim al (kalem başına gelen adet ve birim fiyat, ödeme: veresiye/Nakit/Banka/POS/kart), İptal (tek kalem ya da sipariş).
-3b. **Montaj**: sekmeler Montaj gir (ürün + adet; malzeme önizlemesi ✅/❌ stokta/eksik, adet başı malzeme maliyeti), Reçeteler (ürün seç, malzeme + miktar ekle/çıkar, başka ürünün reçetesinden kopyala, isteğe bağlı işçilik), Malzeme durumu (eldeki malzemeyle her üründen kaç adet yapılabilir, darboğaz malzeme; malzeme stoğu tablosu), Geçmiş (montaj kayıtları, iptal edilenler işaretli).
 4. **Taksitler**: filtreler (Geciken / Bugün / Bu hafta / Tümü); her satırda müşteri, vade, kalan, "Tahsil et" ve "WhatsApp" butonları. Müşteri bazlı ödeme planı.
 5. **Cariler**: müşteri/tedarikçi listesi ve bakiyesi; durum müşteri ve tedarikçide aynı dille yazılır: pozitif "Bize borçlu", negatif "Biz borçluyuz" (arayüzde "avans" kelimesi KULLANILMAZ); toplamlar cari tipine göre ayrı; listede cariye dokununca geçmiş alışverişleri (iptal edilmemiş satış/alış, en yeni önce: tarih, ürünler, tutar; `dokum.alisverisler`) açılır, satıra dokununca fişi görünür; cari ekle/düzenle (tip — müşteri/tedarikçi — yalnızca cariye hiç işlem girilmemişse değiştirilebilir; iptal edilmiş işlem de sayılır, `cari.islemi_var_mi`); hesap ekstresi (tarih aralıklı; her satırda işlem türü ve içerik — alınan/satılan ürünler ve adetleri; bir satıra dokununca altında o işlemin sade fişi açılır); ekstrenin altında "Son alışveriş": carinin en son satış/alışının sade fişi (`dokum.son_alisveris` + `dokum.fis_html`). Fiş yalnızca ne alındı/satıldı, ne zaman ve bedeli (ürün, adet, birim fiyat, indirim, toplam) gösterir; işlem no, taksit, vade, bakiye ve iletişim bilgisi YAZILMAZ; yazdırılabilir HTML olarak indirilir, "fatura yerine geçmez" notu taşır, kullanıcı metinleri kaçışlanır, dosya adı ASCII. (Ayrıntılı tüm işlem dökümü `services/dokum.py` içinde servis olarak durur: `cari_dokumu`, `dokum_html`, `dokum_excel`.)
 6. **Kasa**: hesap bazında hareketler, tarih filtresi, gün sonu özeti, virman, açılış bakiyesi.

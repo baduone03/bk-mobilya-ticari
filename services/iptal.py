@@ -162,9 +162,6 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
     if tip == "ALIS":
         o.uyarilar.append("Varyantların alış fiyatı bu alıştan önceki değere otomatik dönmez; "
                           "gerekirse Stok ekranından düzeltin.")
-    if tip == "MONTAJ":
-        o.uyarilar.append("Montajda kullanılan malzemeler stoğa geri eklenir, monte edilen ürün "
-                          "stoktan düşer. Ürünün alış (maliyet) fiyatı otomatik eski değere dönmez.")
     if tip == "ACILIS":
         o.uyarilar.append("Hesabın açılış bakiyesi kaldırılır; doğrusunu Kasa > Açılış bakiyesi "
                           "sekmesinden yeniden girebilirsiniz.")

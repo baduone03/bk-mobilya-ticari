@@ -22,8 +22,6 @@ ONEKLER = {
     "IADE": "IAD",
     "DEVIR": "DVR",
     "KART_ODEME": "KKO",
-    "MONTAJ": "MNT",
-    "recete_satir": "RCS",
     "kart": "KRT",
     "kart_hareket": "KKH",
     "satir": "STR",

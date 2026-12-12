@@ -20,8 +20,6 @@ AYARLAR = "ayarlar"
 KREDI_KARTLARI = "kredi_kartlari"
 KART_HAREKETLERI = "kart_hareketleri"
 SIPARISLER = "siparisler"
-RECETELER = "receteler"
-RECETE_SATIRLARI = "recete_satirlari"
 SIPARIS_SATIRLARI = "siparis_satirlari"
 SIPARIS_TESLIMLERI = "siparis_teslimleri"
 LOG = "log"
@@ -73,11 +71,6 @@ SEKMELER: dict[str, list[str]] = {
                         "notlar", "iptal"],
     # Gelen mal: gelen adet = teslim adetleri toplamı (bağlı alış iptal edildiyse sayılmaz)
     SIPARIS_TESLIMLERI: ["teslim_id", "tarih", "siparis_id", "satir_id", "adet", "islem_id"],
-    # Ürün reçetesi (montajlanan ürün = mamul): mamul başına işçilik notu
-    RECETELER: ["varyant_id", "iscilik", "notlar", "guncelleme"],
-    # Reçete kalemleri: 1 adet mamul için gereken malzeme (bilesen_id = malzeme varyantı).
-    # Reçete değişince eski kalemler aktif = 0 olur, yenileri eklenir (silinmez).
-    RECETE_SATIRLARI: ["satir_id", "varyant_id", "bilesen_id", "miktar", "aktif"],
     LOG: ["zaman", "kullanici", "eylem", "kayit_id", "detay"],
 }
 
@@ -92,19 +85,19 @@ SAYISAL_KOLONLAR: set[str] = {
     "ara_toplam", "indirim", "toplam", "pesinat", "iptal",
     "adet", "birim_fiyat", "birim_maliyet", "miktar", "tutar",
     "borc", "alacak", "sira", "odenen", "montaj",
-    "limit", "kesim_gunu", "son_odeme_gunu", "iscilik",
+    "limit", "kesim_gunu", "son_odeme_gunu",
 }
 
 # Sabit değer kümeleri
 CARI_TIPLERI = ("MUSTERI", "TEDARIKCI")
 ISLEM_TIPLERI = ("SATIS", "ALIS", "TAHSILAT", "ODEME", "GIDER", "STOK_DUZELTME",
-                 "ACILIS", "VIRMAN", "IADE", "DEVIR", "KART_ODEME", "MONTAJ")
+                 "ACILIS", "VIRMAN", "IADE", "DEVIR", "KART_ODEME")
 # Ekranda gösterilen işlem tipi adları (tek kaynak)
 ISLEM_TIP_ADLARI = {
     "SATIS": "Satış", "ALIS": "Alış", "TAHSILAT": "Tahsilat", "ODEME": "Ödeme",
     "GIDER": "Gider", "STOK_DUZELTME": "Stok düzeltme", "ACILIS": "Açılış bakiyesi",
     "VIRMAN": "Virman", "IADE": "Müşteriye iade",
-    "DEVIR": "Devir bakiyesi", "KART_ODEME": "Kart borcu ödemesi", "MONTAJ": "Montaj",
+    "DEVIR": "Devir bakiyesi", "KART_ODEME": "Kart borcu ödemesi",
 }
 KASA_HESAPLARI = ("NAKIT", "BANKA", "POS")
 # CARI: tahsilat parası kasaya girmeden başka bir cariye aktarıldı (ör. müşterinin
@@ -116,8 +109,7 @@ ODEME_HESAPLARI = KASA_HESAPLARI + ("YOK", CARI_AKTARIM)
 KART_ONEKI = "KRT-"
 TAKSIT_DURUMLARI = ("BEKLIYOR", "KISMI", "ODENDI", "IPTAL")
 TESLIMAT_DURUMLARI = ("BEKLIYOR", "TESLIM_EDILDI", "IPTAL")
-VARSAYILAN_GIDER_KATEGORILERI = ("Kira", "Elektrik", "Nakliye", "Yakıt", "Araç bakım", "Maaş",
-                                 "Diğer")
+VARSAYILAN_GIDER_KATEGORILERI = ("Kira", "Elektrik", "Nakliye", "Maaş", "Diğer")
 
 # WhatsApp hatırlatma şablonu. Alanlar: {ad} {sira} {taksit_sayisi} {vade} {kalan}
 VARSAYILAN_WHATSAPP_SABLONU = (
