@@ -12,6 +12,12 @@ cari alacağa yazılır (müşteri avansı) ve sonuçta bildirilir.
 Dağılım `tahsilat_dagitimlari` sekmesine (taksit başına bir satır) yazılır;
 işlem iptali (Faz 5) buradan okuyup taksitlerin `odenen` değerini geri alır.
 Log'a yalnızca insan okuyacağı özet yazılır.
+
+CARİYE AKTARIM (odeme_hesabi = "CARI"): müşterinin parası kasaya girmeden başka bir
+cariye gider (ör. Suat'ın ödemesi doğrudan tedarikçi Anka Metal'e). Kasa hareketi
+YAZILMAZ; müşteriye cari alacak + tutar (taksit dağıtımı aynen), hedef cariye
+cari borç + tutar (tedarikçiye borcumuz azalır). Tek işlemdir: iptal edilince iki
+cari hareketi de birlikte geri alınır.
 """
 from __future__ import annotations
 
@@ -86,6 +92,20 @@ def _musteri(repo: Repo, cari_id: str) -> dict:
     return c
 
 
+def _hedef_cari(repo: Repo, hedef_cari_id: str | None, musteri: dict) -> dict:
+    hid = metin(hedef_cari_id)
+    if not hid:
+        raise IsKuraliHatasi("Paranın aktarıldığı cariyi seçin.")
+    if hid == schema.PERAKENDE_CARI_ID:
+        raise IsKuraliHatasi(f"'{schema.PERAKENDE_CARI_AD}' carisine aktarım yapılamaz.")
+    if hid == str(musteri["cari_id"]):
+        raise IsKuraliHatasi("Para aynı cariye aktarılamaz; başka bir cari seçin.")
+    h = repo.find(schema.CARILER, hid)
+    if h is None:
+        raise IsKuraliHatasi("Aktarılacak cari bulunamadı.")
+    return h
+
+
 def onizleme(repo: Repo, cari_id: str, miktar, secili_taksit_id: str | None = None) -> Dagitim:
     _musteri(repo, cari_id)
     return dagitim_hesapla(taksit_srv.acik_taksitler(repo, cari_id),
@@ -113,13 +133,18 @@ def _mevcut_tahsilat(repo: Repo, islem: dict) -> TahsilatSonucu:
 
 @islem_servisi("TAHSILAT", mevcut=_mevcut_tahsilat)
 def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
-             taksit_id: str | None = None, aciklama: str = "",
+             taksit_id: str | None = None, aciklama: str = "", hedef_cari_id: str | None = None,
              zaman: datetime | None = None, islem_id: str) -> TahsilatSonucu:
     """Kilit altında çalışır: açık taksitler güncel okunur, dağıtılır ve kasa, cari,
     dağılım ve taksit güncellemeleri TEK atomik yazımda kaydedilir."""
     musteri = _musteri(repo, cari_id)
     miktar = tutar_dogrula(tutar, "Tutar")
-    hesap = kasa_hesabi(odeme_hesabi)
+    if metin(odeme_hesabi) == schema.CARI_AKTARIM:
+        hesap = schema.CARI_AKTARIM
+        hedef = _hedef_cari(repo, hedef_cari_id, musteri)
+    else:
+        hesap = kasa_hesabi(odeme_hesabi)
+        hedef = None
     dagitim = dagitim_hesapla(taksit_srv.acik_taksitler(repo, musteri["cari_id"]),
                               miktar, taksit_id or None)
     an = zaman or simdi()
@@ -132,21 +157,31 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
         "toplam": miktar, "pesinat": 0, "odeme_hesabi": hesap,
         "aciklama": metin(aciklama), "kullanici": kullanici, "iptal": 0,
     })
-    p.ekle(schema.KASA_HAREKETLERI, {
-        "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": hesap,
-        "tutar": miktar, "islem_id": islem_id, "aciklama": "Tahsilat",
-    })
+    if hedef is None:
+        p.ekle(schema.KASA_HAREKETLERI, {
+            "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": hesap,
+            "tutar": miktar, "islem_id": islem_id, "aciklama": "Tahsilat",
+        })
     p.ekle(schema.CARI_HAREKETLERI, {
         "hareket_id": yeni_id("cari_hareket"), "tarih": tarih,
         "cari_id": musteri["cari_id"], "borc": 0, "alacak": miktar,
-        "islem_id": islem_id, "aciklama": "Tahsilat",
+        "islem_id": islem_id,
+        "aciklama": "Tahsilat" if hedef is None else f"Tahsilat → {metin(hedef['ad'])} hesabına aktarıldı",
     })
+    if hedef is not None:
+        p.ekle(schema.CARI_HAREKETLERI, {
+            "hareket_id": yeni_id("cari_hareket"), "tarih": tarih,
+            "cari_id": hedef["cari_id"], "borc": miktar, "alacak": 0,
+            "islem_id": islem_id,
+            "aciklama": f"Cariden aktarım: {metin(musteri['ad'])} tahsilatı",
+        })
     for u in dagitim.uygulamalar:
         p.ekle(schema.TAHSILAT_DAGITIMLARI, {
             "dagitim_id": yeni_id("dagitim"), "islem_id": islem_id,
             "taksit_id": u.taksit.taksit_id, "tutar": u.tutar,
         })
-    detay = f"{tl(miktar)} ({hesap}), {len(dagitim.uygulamalar)} taksite dağıtıldı"
+    yer = f"→ {metin(hedef['ad'])} hesabına" if hedef is not None else f"({hesap})"
+    detay = f"{tl(miktar)} {yer}, {len(dagitim.uygulamalar)} taksite dağıtıldı"
     if dagitim.dagitilmayan > 0:
         detay += f", {tl(dagitim.dagitilmayan)} avans"
     p.ekle(schema.LOG, log_satiri(kullanici, "TAHSILAT", islem_id, detay))
@@ -158,3 +193,14 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
     p.yaz(repo)
     return TahsilatSonucu(islem_id=islem_id, dagitim=dagitim,
                           taksit_sayisi=len(dagitim.uygulamalar))
+
+
+def aktarim_hedefi(repo: Repo, islem: dict) -> dict | None:
+    """Cariye aktarımlı tahsilatta paranın gittiği cari (yoksa None)."""
+    if metin(islem.get("odeme_hesabi")) != schema.CARI_AKTARIM:
+        return None
+    iid, kaynak = str(islem["islem_id"]), str(islem["cari_id"])
+    for h in repo.read(schema.CARI_HAREKETLERI):
+        if str(h["islem_id"]) == iid and str(h["cari_id"]) != kaynak:
+            return repo.find(schema.CARILER, str(h["cari_id"]))
+    return None

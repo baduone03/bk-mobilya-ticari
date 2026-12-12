@@ -100,7 +100,7 @@ Her sekmenin 1. satırı başlıktır. Kolon adları `core/schema.py` içinde te
 | `urunler` | urun_id, ad, kategori, aciklama, aktif, olusturma |
 | `varyantlar` | varyant_id, urun_id, renk, ebat, alis_fiyat, satis_fiyat, kritik_seviye, aktif |
 | `cariler` | cari_id, tip (MUSTERI/TEDARIKCI), ad, telefon, adres, notlar, olusturma |
-| `islemler` | islem_id, tarih, tip (SATIS/ALIS/TAHSILAT/ODEME/GIDER/STOK_DUZELTME/ACILIS/VIRMAN/IADE/DEVIR), cari_id, ara_toplam, indirim, toplam, pesinat, odeme_hesabi (NAKIT/BANKA/POS/YOK), gider_kategori, aciklama, kullanici, iptal (0/1), iptal_ref |
+| `islemler` | islem_id, tarih, tip (SATIS/ALIS/TAHSILAT/ODEME/GIDER/STOK_DUZELTME/ACILIS/VIRMAN/IADE/DEVIR), cari_id, ara_toplam, indirim, toplam, pesinat, odeme_hesabi (NAKIT/BANKA/POS/YOK/CARI), gider_kategori, aciklama, kullanici, iptal (0/1), iptal_ref |
 | `islem_satirlari` | satir_id, islem_id, varyant_id, adet, birim_fiyat, birim_maliyet |
 | `stok_hareketleri` | hareket_id, tarih, varyant_id, miktar (+/-), islem_id, tip |
 | `kasa_hareketleri` | hareket_id, tarih, hesap (NAKIT/BANKA/POS), tutar (+/-), islem_id, aciklama |
@@ -145,6 +145,7 @@ TAHSİLAT (müşteriden para):
 - Kasa + tutar, cari alacak + tutar.
 - Müşterinin açık taksitleri varsa tutar en eski vadeden başlayarak dağıtılır (odenen artar, durum KISMI/ODENDI olur). Kullanıcı belirli bir taksiti de seçebilir.
 - Dağılım `tahsilat_dagitimlari` sekmesine taksit başına bir satır olarak yazılır (log'a yalnızca insan okuyacağı özet).
+- CARİYE AKTARIM (`odeme_hesabi` = `CARI`): müşterinin parası kasaya girmeden başka bir cariye gider (ör. müşterinin ödemesi doğrudan tedarikçiye). Kasa hareketi YAZILMAZ; müşteriye cari alacak + tutar (taksit dağıtımı aynen), hedef cariye cari borç + tutar. Tek işlemdir (tip TAHSILAT, `cari_id` = müşteri); iptalde iki cari hareketi birlikte ters kaydedilir. Hedef: müşterinin kendisi ve Perakende Müşteri olamaz. Hesap dökümünde hedef caride "Cariden aktarım" olarak görünür (`services/dokum.py` carinin işlemlerine ek olarak cari hareketi bu cariye dokunan işlemleri de alır).
 
 ÖDEME (tedarikçiye para): kasa − tutar, cari borç + tutar.
 

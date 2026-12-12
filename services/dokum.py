@@ -138,8 +138,14 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
         raise IsKuraliHatasi("Başlangıç tarihi bitiş tarihinden sonra olamaz.")
     cid = str(c["cari_id"])
 
-    islemler = sorted((i for i in repo.read(schema.ISLEMLER) if str(i["cari_id"]) == cid),
+    # Carinin kendi işlemleri + başka carinin işleminden bu cariye gelen hareketler
+    # (ör. müşteri tahsilatının bu tedarikçiye aktarılması).
+    tum_cari_h = repo.read(schema.CARI_HAREKETLERI)
+    dokunan = {str(h["islem_id"]) for h in tum_cari_h if str(h["cari_id"]) == cid}
+    islemler = sorted((i for i in repo.read(schema.ISLEMLER)
+                       if str(i["cari_id"]) == cid or str(i["islem_id"]) in dokunan),
                       key=lambda i: (str(i["tarih"]), str(i["islem_id"])))
+    cari_ad = {str(x["cari_id"]): metin(x["ad"]) for x in repo.read(schema.CARILER)}
     idler = {str(i["islem_id"]) for i in islemler}
 
     def grupla(sekme: str) -> dict[str, list[dict]]:
@@ -176,7 +182,9 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
         iid, tip = str(i["islem_id"]), metin(i["tip"])
         iptal = aktif_mi(i["iptal"])
         # Carinin hesabına net etki: iptal edilmişse ters kayıtlarla birlikte 0'dır.
-        net = yuvarla(sum((yuvarla(h["borc"]) - yuvarla(h["alacak"]) for h in cari_h[iid]), SIFIR))
+        bu_cari = [h for h in cari_h[iid] if str(h["cari_id"]) == cid]
+        net = yuvarla(sum((yuvarla(h["borc"]) - yuvarla(h["alacak"]) for h in bu_cari), SIFIR))
+        gelen = str(i["cari_id"]) != cid          # başka carinin işleminden gelen aktarım
         gun = tarih_coz(i["tarih"])
         if baslangic and gun and gun < baslangic:
             devir += net
@@ -186,7 +194,9 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
         if ilk:
             bakiye, ilk = devir, False
         bakiye += net
-        asil_cari = [h for h in cari_h[iid] if not metin(h["aciklama"]).startswith(IPTAL_ONEKI)]
+        asil_cari = [h for h in bu_cari if not metin(h["aciklama"]).startswith(IPTAL_ONEKI)]
+        diger = [str(h["cari_id"]) for h in cari_h[iid]
+                 if str(h["cari_id"]) != cid and not metin(h["aciklama"]).startswith(IPTAL_ONEKI)]
         odemeler: dict[str, Decimal] = defaultdict(lambda: SIFIR)
         for h in kasa[iid]:
             if not metin(h["aciklama"]).startswith(IPTAL_ONEKI):
@@ -194,7 +204,7 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
         odemeler = {k: yuvarla(v) for k, v in odemeler.items() if v}
         taksitler = sorted((taksit_durumu(t) for t in taksit_kayit[iid]), key=lambda t: t.sira)
         dagitim = []
-        for d in dagitimlar[iid]:
+        for d in ([] if gelen else dagitimlar[iid]):
             if yuvarla(d["tutar"]) <= 0:
                 continue
             t = taksit_bilgi.get(str(d["taksit_id"]))
@@ -210,9 +220,17 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
                 alisveris += yuvarla(i["toplam"])
         if iptal and not iptalleri_goster:
             continue
+        odeme_sekli = _odeme_sekli(tip, len(taksitler), odemeler)
+        tip_ad = TIP_AD.get(tip, tip)
+        if metin(i.get("odeme_hesabi")) == schema.CARI_AKTARIM:
+            if gelen:
+                tip_ad = "Cariden aktarım"
+                odeme_sekli = f"{cari_ad.get(str(i['cari_id']), '?')} tahsilatından"
+            else:
+                odeme_sekli = "Cariye aktarıldı → " + ", ".join(cari_ad.get(x, "?") for x in diger)
         sonuc.append(DokumIslemi(
-            islem_id=iid, tarih=str(i["tarih"]), tip=tip, tip_ad=TIP_AD.get(tip, tip),
-            odeme_sekli=_odeme_sekli(tip, len(taksitler), odemeler),
+            islem_id=iid, tarih=str(i["tarih"]), tip=tip, tip_ad=tip_ad,
+            odeme_sekli=odeme_sekli,
             aciklama=metin(i.get("aciklama")) or metin(i.get("gider_kategori")),
             toplam=yuvarla(i["toplam"]), ara_toplam=yuvarla(i["ara_toplam"]),
             indirim=yuvarla(i["indirim"]),
