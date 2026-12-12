@@ -255,6 +255,10 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
                 odeme_sekli = "Cariye aktarıldı → " + karsi_ad
             else:
                 odeme_sekli = f"{karsi_ad} hesabından ödendi"
+        if tip == "CARI_VIRMAN":
+            odeme_sekli = (f"{cari_ad.get(str(i['cari_id']), '?')} hesabından aktarıldı" if gelen
+                           else ", ".join(cari_ad.get(x, "?") for x in diger)
+                           + " hesabına aktarıldı")
         sonuc.append(DokumIslemi(
             islem_id=iid, tarih=str(i["tarih"]), tip=tip, tip_ad=tip_ad,
             odeme_sekli=odeme_sekli,
@@ -488,6 +492,7 @@ class HesapHareketleri:
 _FIIL = {
     "SATIS": "Sattık", "ALIS": "Aldık", "TAHSILAT": "Para aldık", "ODEME": "Para ödedik",
     "IADE": "Para iade ettik", "DEVIR": "Önceki bakiye (devir)",
+    "CARI_VIRMAN": "Cari virman",
 }
 
 
