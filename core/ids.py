@@ -32,6 +32,9 @@ ONEKLER = {
     "teslimat": "TSL",
     "dagitim": "DGT",
     "iptal": "IPT",
+    "siparis": "SPR",
+    "siparis_satir": "SPS",
+    "siparis_teslim": "SPT",
 }
 
 # 8 onaltılık hane (~4,3 milyar olasılık/gün) + aynı süreçte tekrar koruması.

@@ -19,6 +19,9 @@ TAHSILAT_DAGITIMLARI = "tahsilat_dagitimlari"
 AYARLAR = "ayarlar"
 KREDI_KARTLARI = "kredi_kartlari"
 KART_HAREKETLERI = "kart_hareketleri"
+SIPARISLER = "siparisler"
+SIPARIS_SATIRLARI = "siparis_satirlari"
+SIPARIS_TESLIMLERI = "siparis_teslimleri"
 LOG = "log"
 
 SEKMELER: dict[str, list[str]] = {
@@ -59,6 +62,15 @@ SEKMELER: dict[str, list[str]] = {
     ],
     # Kart borcu hareketleri: + harcama (borç artar), − kart borcu ödemesi / iptal
     KART_HAREKETLERI: ["hareket_id", "tarih", "kart_id", "tutar", "islem_id", "aciklama"],
+    # Tedarikçiye verilen siparişler (stok/kasa/cari etkisi YOK; mal gelince alış yazılır)
+    SIPARISLER: [
+        "siparis_id", "tarih", "tedarikci_id", "musteri_id", "beklenen_tarih", "aciklama",
+        "kullanici", "iptal", "iptal_sebebi",
+    ],
+    SIPARIS_SATIRLARI: ["satir_id", "siparis_id", "varyant_id", "adet", "birim_fiyat",
+                        "notlar", "iptal"],
+    # Gelen mal: gelen adet = teslim adetleri toplamı (bağlı alış iptal edildiyse sayılmaz)
+    SIPARIS_TESLIMLERI: ["teslim_id", "tarih", "siparis_id", "satir_id", "adet", "islem_id"],
     LOG: ["zaman", "kullanici", "eylem", "kayit_id", "detay"],
 }
 
