@@ -18,7 +18,7 @@ from decimal import Decimal
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
-from services import ayarlar, stok, taksit
+from services import aktarim, ayarlar, stok, taksit
 from services.ortak import (
     SIFIR, IsKuraliHatasi, SatirGirdisi, YazmaPaketi, kasa_hesabi, log_satiri, metin,
     islem_servisi, satirlari_coz, tutar,
@@ -130,25 +130,39 @@ def _satis_paketi(repo: Repo, kullanici: str, *, girdiler: list[SatirGirdisi],
 def pesin_satis(repo: Repo, kullanici: str, *, satirlar, odeme_hesabi: str,
                 indirim=0, cari_id: str | None = None, aciklama: str = "",
                 teslimat: TeslimatGirdisi | None = None, eksi_stok_izni: bool | None = None,
+                aktarim_cari_id: str | None = None,
                 zaman: datetime | None = None, islem_id: str) -> str:
-    """PEŞİN: müşteri opsiyonel (boşsa Perakende Müşteri); kasa + toplam."""
-    hesap = kasa_hesabi(odeme_hesabi)
+    """PEŞİN: müşteri opsiyonel (boşsa Perakende Müşteri); kasa + toplam.
+
+    odeme_hesabi = CARI: müşterinin parası doğrudan başka bir cariye gitti; kasa yerine
+    o cariye borç + toplam yazılır."""
     girdiler = satirlari_coz(satirlar, fiyat_sifir_olabilir=True)
     ozet = ozet_hesapla(girdiler, indirim)
     musteri = _musteri(repo, cari_id)
+    karsi = None
+    if aktarim.aktarim_mi(odeme_hesabi):
+        hesap = aktarim.CARI
+        karsi = aktarim.karsi_cari(repo, aktarim_cari_id, haric=musteri["cari_id"])
+    else:
+        hesap = kasa_hesabi(odeme_hesabi)
     tarih = iso_zaman(zaman) if zaman else iso_zaman()
     islem_id, p = _satis_paketi(
         repo, kullanici, girdiler=girdiler, ozet=ozet, musteri=musteri,
         odeme_hesabi=hesap, pesinat=SIFIR, aciklama=aciklama, teslimat=teslimat,
         eksi_stok_izni=eksi_stok_izni, tarih=tarih, islem_id=islem_id)
-    if ozet.toplam > 0:
+    if ozet.toplam > 0 and karsi is not None:
+        aktarim.hareket_ekle(p, karsi, giris=True, tutar=ozet.toplam, tarih=tarih,
+                             islem_id=islem_id,
+                             aciklama=f"Cariden aktarım: {metin(musteri['ad'])} satışı")
+    elif ozet.toplam > 0:
         p.ekle(schema.KASA_HAREKETLERI, {
             "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": hesap,
             "tutar": ozet.toplam, "islem_id": islem_id, "aciklama": "Peşin satış",
         })
+    yer = f"→ {metin(karsi['ad'])}" if karsi else f"({hesap})"
     p.ekle(schema.LOG, log_satiri(
         kullanici, "SATIS", islem_id,
-        f"Peşin {tl(ozet.toplam)} ({hesap}), {len(girdiler)} kalem"))
+        f"Peşin {tl(ozet.toplam)} {yer}, {len(girdiler)} kalem"))
     p.yaz(repo)
     return islem_id
 
@@ -175,6 +189,7 @@ def taksitli_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str,
                    taksit_sayisi, ilk_vade: date, indirim=0, pesinat=0,
                    pesinat_hesabi: str | None = None, aciklama: str = "",
                    teslimat: TeslimatGirdisi | None = None, eksi_stok_izni: bool | None = None,
+                   aktarim_cari_id: str | None = None,
                    zaman: datetime | None = None, _tur: str = "Taksitli",
                    islem_id: str) -> str:
     """TAKSİTLİ: müşteri ZORUNLU; cari borç + toplam.
@@ -186,7 +201,12 @@ def taksitli_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str,
     ozet = ozet_hesapla(girdiler, indirim)
     musteri = _musteri_zorunlu(repo, cari_id)
     pes = _pesinat_dogrula(pesinat, ozet.toplam)
-    hesap = kasa_hesabi(pesinat_hesabi) if pes > 0 else "YOK"
+    karsi = None
+    if pes > 0 and aktarim.aktarim_mi(pesinat_hesabi):
+        hesap = aktarim.CARI   # peşinat doğrudan başka bir cariye gitti
+        karsi = aktarim.karsi_cari(repo, aktarim_cari_id, haric=musteri["cari_id"])
+    else:
+        hesap = kasa_hesabi(pesinat_hesabi) if pes > 0 else "YOK"
     plan = taksit.plan_olustur(ozet.toplam - pes, taksit_sayisi, ilk_vade)
     tarih = iso_zaman(zaman) if zaman else iso_zaman()
 
@@ -200,14 +220,19 @@ def taksitli_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str,
         "borc": ozet.toplam, "alacak": 0, "islem_id": islem_id,
         "aciklama": f"{_tur} satış",
     })
-    if pes > 0:
+    if pes > 0 and karsi is not None:
+        aktarim.hareket_ekle(p, karsi, giris=True, tutar=pes, tarih=tarih, islem_id=islem_id,
+                             aciklama=f"Cariden aktarım: {metin(musteri['ad'])} peşinatı")
+    elif pes > 0:
         p.ekle(schema.KASA_HAREKETLERI, {
             "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": hesap,
             "tutar": pes, "islem_id": islem_id, "aciklama": "Satış peşinatı",
         })
+    if pes > 0:
         p.ekle(schema.CARI_HAREKETLERI, {
             "hareket_id": yeni_id("cari_hareket"), "tarih": tarih, "cari_id": cid,
-            "borc": 0, "alacak": pes, "islem_id": islem_id, "aciklama": "Peşinat",
+            "borc": 0, "alacak": pes, "islem_id": islem_id,
+            "aciklama": "Peşinat" if karsi is None else f"Peşinat → {metin(karsi['ad'])} hesabına",
         })
     for ps in plan:
         p.ekle(schema.TAKSITLER, {
@@ -217,7 +242,8 @@ def taksitli_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str,
         })
     detay = f"{_tur} {tl(ozet.toplam)}"
     if pes > 0:
-        detay += f", peşinat {tl(pes)} ({hesap})"
+        detay += (f", peşinat {tl(pes)} → {metin(karsi['ad'])}" if karsi
+                  else f", peşinat {tl(pes)} ({hesap})")
     detay += f", {len(plan)} taksit, {len(girdiler)} kalem"
     p.ekle(schema.LOG, log_satiri(kullanici, "SATIS", islem_id, detay))
     p.yaz(repo)
@@ -228,13 +254,14 @@ def acik_hesap_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str, vade
                      indirim=0, pesinat=0, pesinat_hesabi: str | None = None,
                      aciklama: str = "", teslimat: TeslimatGirdisi | None = None,
                      eksi_stok_izni: bool | None = None, zaman: datetime | None = None,
+                     aktarim_cari_id: str | None = None,
                      islem_id: str | None = None) -> str:
     """AÇIK HESAP / VERESİYE: taksitli ile aynı, tek taksit."""
     return taksitli_satis(
         repo, kullanici, satirlar=satirlar, cari_id=cari_id, taksit_sayisi=1,
         ilk_vade=vade, indirim=indirim, pesinat=pesinat, pesinat_hesabi=pesinat_hesabi,
         aciklama=aciklama, teslimat=teslimat, eksi_stok_izni=eksi_stok_izni,
-        zaman=zaman, _tur="Açık hesap", islem_id=islem_id)
+        aktarim_cari_id=aktarim_cari_id, zaman=zaman, _tur="Açık hesap", islem_id=islem_id)
 
 
 def _teslimat_kaydi(t: TeslimatGirdisi, islem_id: str, musteri: dict) -> dict:

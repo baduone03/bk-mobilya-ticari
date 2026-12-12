@@ -103,3 +103,113 @@ def test_aktarim_iki_carinin_dokumunde_gorunur(repo, durum):
     e = cari.ekstre(repo, anka)
     assert e.son_bakiye == Decimal("-2000")
     assert any("Suat" in s.aciklama for s in e.satirlar)
+
+
+# ---------------------------------------------------------------------------
+# Diğer işlemlerde "Cariye aktar"
+# ---------------------------------------------------------------------------
+from services import aktarim, alis, gider, iade, odeme, satis  # noqa: E402
+from tests.yardimci import katalog  # noqa: E402
+
+D = Decimal
+
+
+def _karsi(repo, iid):
+    return aktarim.karsi_cari_bul(repo, repo.find(schema.ISLEMLER, iid))["cari_id"]
+
+
+def test_odeme_baska_cari_hesabindan(repo, durum):
+    """Anka Metal'e ödemeyi Suat yaptı: Anka'ya borcumuz azalır, Suat'ın borcu azalır."""
+    suat, anka = durum
+    k0 = kasa(repo)
+    oid = odeme.odeme(repo, K, cari_id=anka, tutar=1000, odeme_hesabi="CARI",
+                      aktarim_cari_id=suat)
+    assert cari.bakiye(repo, anka) == D(-4000) and cari.bakiye(repo, suat) == D(5000)
+    assert kasa(repo) == k0 and _karsi(repo, oid) == suat
+    iptal.iptal_et(repo, K, oid, "deneme")
+    assert cari.bakiye(repo, anka) == D(-5000) and cari.bakiye(repo, suat) == D(6000)
+
+
+def test_gider_cari_hesabina(repo, durum):
+    """Nakliyeyi tedarikçi bizim yerimize ödedi: gider yazılır, tedarikçiye borçlanırız."""
+    _, anka = durum
+    k0 = kasa(repo)
+    gid = gider.gider(repo, K, kategori="Nakliye", tutar=750, odeme_hesabi="CARI",
+                      aktarim_cari_id=anka)
+    assert cari.bakiye(repo, anka) == D(-5750) and kasa(repo) == k0
+    from services import rapor
+    from utils.tarih import bugun
+    assert rapor.donem_ozeti(repo, bugun(), bugun()).gider == D(750)
+    # Tedarikçinin ekstresinde ve dökümünde "Cariye aktarım" olarak görünür
+    e = cari.ekstre(repo, anka)
+    s = [x for x in e.satirlar if x.islem_id == gid][0]
+    assert (s.tur, s.icerik, s.alacak) == ("Cariye aktarım", "Gider: Nakliye", D(750))
+    d = [i for i in dokum.cari_dokumu(repo, anka).islemler if i.islem_id == gid][0]
+    assert d.tip_ad == "Cariye aktarım" and d.toplam == D(750) and "Nakliye" in d.odeme_sekli
+
+
+def test_pesin_alis_baska_cari_hesabindan(repo, durum):
+    suat, anka = durum
+    _, a, _ = katalog(repo)
+    k0 = kasa(repo)
+    aid = alis.alis(repo, K, cari_id=anka, satirlar=[{"varyant_id": a, "adet": 1, "birim_fiyat": 900}],
+                    pesin=True, odeme_hesabi="CARI", aktarim_cari_id=suat)
+    assert kasa(repo) == k0
+    assert cari.bakiye(repo, anka) == D(-5000)               # peşin: Anka'ya borç yok
+    assert cari.bakiye(repo, suat) == D(5100)                # Suat ödedi: borcundan düşüldü
+    d = dokum.cari_dokumu(repo, anka).islemler[-1]
+    assert d.islem_id == aid and d.odeme_sekli == "Suat hesabından ödendi"
+    with pytest.raises(IsKuraliHatasi, match="aynı cariye"):
+        alis.alis(repo, K, cari_id=anka, satirlar=[{"varyant_id": a, "adet": 1, "birim_fiyat": 9}],
+                  pesin=True, odeme_hesabi="CARI", aktarim_cari_id=anka)
+
+
+def test_iade_baska_cariye_aktarilir(repo, durum):
+    """Müşterinin alacağı (avansı) tedarikçinin hesabına aktarılır."""
+    _, anka = durum
+    ali = musteri(repo, ad="Ali", tel="05320000009")
+    devir.devir(repo, K, cari_id=ali, tutar="400", bize_borclu=False)     # Ali'nin avansı
+    k0 = kasa(repo)
+    iade.iade(repo, K, cari_id=ali, tutar=400, odeme_hesabi="CARI", aktarim_cari_id=anka)
+    assert cari.bakiye(repo, ali) == 0 and cari.bakiye(repo, anka) == D(-5400)
+    assert kasa(repo) == k0
+
+
+def test_pesin_satis_ve_pesinat_cariye_aktarilir(repo, durum):
+    suat, anka = durum
+    _, a, b = katalog(repo, stoklar=(5, 5))
+    k0 = kasa(repo)
+    sid = satis.pesin_satis(repo, K, satirlar=[{"varyant_id": b, "adet": 1, "birim_fiyat": 650}],
+                            odeme_hesabi="CARI", aktarim_cari_id=anka)   # perakende müşteri
+    assert kasa(repo) == k0 and cari.bakiye(repo, anka) == D(-4350)
+    assert _karsi(repo, sid) == anka
+    tid = satis.taksitli_satis(repo, K, cari_id=suat, taksit_sayisi=2, ilk_vade=date(2027, 1, 5),
+                               pesinat=500, pesinat_hesabi="CARI", aktarim_cari_id=anka,
+                               satirlar=[{"varyant_id": a, "adet": 1, "birim_fiyat": 1500}])
+    assert kasa(repo) == k0
+    assert cari.bakiye(repo, suat) == D(7000)                # 6000 + 1500 − 500
+    assert cari.bakiye(repo, anka) == D(-3850)
+    d = [i for i in dokum.cari_dokumu(repo, suat).islemler if i.islem_id == tid][0]
+    assert d.odeme_sekli == "Taksitli (2 taksit) · peşinat → Anka Metal"
+    g = [i for i in dokum.cari_dokumu(repo, anka).islemler if i.islem_id == tid][0]
+    assert (g.tip_ad, g.toplam, g.urunler) == ("Cariden aktarım", D(500), [])
+    iptal.iptal_et(repo, K, tid, "deneme")
+    iptal.iptal_et(repo, K, sid, "deneme")
+    assert cari.bakiye(repo, anka) == D(-5000) and cari.bakiye(repo, suat) == D(6000)
+
+
+def test_aktarim_hatalari(repo, durum):
+    suat, anka = durum
+    with pytest.raises(IsKuraliHatasi, match="cariyi seçin"):
+        gider.gider(repo, K, kategori="Kira", tutar=10, odeme_hesabi="CARI")
+    with pytest.raises(IsKuraliHatasi, match="Perakende"):
+        odeme.odeme(repo, K, cari_id=anka, tutar=10, odeme_hesabi="CARI",
+                    aktarim_cari_id=schema.PERAKENDE_CARI_ID)
+    with pytest.raises(IsKuraliHatasi, match="aynı cariye"):
+        satis.taksitli_satis(repo, K, cari_id=suat, taksit_sayisi=1, ilk_vade=date(2027, 1, 5),
+                             pesinat=1, pesinat_hesabi="CARI", aktarim_cari_id=suat,
+                             satirlar=[{"varyant_id": katalog(repo)[1], "adet": 1,
+                                        "birim_fiyat": 100}])
+    with pytest.raises(IsKuraliHatasi, match="bulunamadı"):
+        gider.gider(repo, K, kategori="Kira", tutar=10, odeme_hesabi="CARI",
+                    aktarim_cari_id="CAR-YOK")

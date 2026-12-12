@@ -155,7 +155,7 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
             o.uyarilar.append(
                 f"Bu işlemin taksitlerine {tl(odenen)} ödeme alınmış"
                 + (f" (tahsilat: {', '.join(tahsilatlar)})" if tahsilatlar else "")
-                + f". {TIP_AD.get(tip, tip)} iptal edilince bu tutar müşterinin hesabında avans olarak kalır; "
+                + f". {TIP_AD.get(tip, tip)} iptal edilince bu tutar müşterinin hesabında kalır (biz müşteriye borçlu oluruz); "
                   "para geri verilirse İşlem Gir > Müşteriye iade ile kaydedin.")
         if tip == "SATIS" and any(metin(t["durum"]) == "TESLIM_EDILDI" for t in teslimatlar):
             o.uyarilar.append("Ürün teslim edilmiş görünüyor; iptalde stok geri eklenecek.")

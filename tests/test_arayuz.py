@@ -261,3 +261,36 @@ def test_kart_ekle_formu(at):
     _hatasiz(at)
     k = kart.kartlar(R)[0]
     assert (k.ad, k.limit, k.kesim_gunu, k.son_odeme_gunu) == ("Garanti Ticari", 80000, 5, 15)
+
+
+def test_gider_ve_pesin_satis_cariye_aktar(at):
+    """Gider ve peşin satışta "Cariye aktar": kasa değişmez, seçilen carinin bakiyesi değişir."""
+    from tests.yardimci import kasa as kasa_bakiye
+    R = at.session_state["repo"]
+    t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
+    tb, kb = cari.bakiye(R, t), kasa_bakiye(R)
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
+    at.text_input(key="gid_tutar_0").input("300").run()
+    at.radio(key="gid_hesap_0").set_value("CARI").run()
+    assert _dugme(at, "Gideri kaydet").disabled              # cari seçilmeden kaydedilmez
+    at.selectbox(key="gid_aktar_0").set_value(t).run()
+    _hatasiz(at)
+    _dugme(at, "Gideri kaydet").click().run()
+    _hatasiz(at)
+    assert cari.bakiye(R, t) == tb - 300 and kasa_bakiye(R) == kb
+    assert any("hesabına aktarıldı" in s.value for s in at.success)
+
+    at.segmented_control(key="islem_secim").set_value("🛒 Satış").run()
+    _sepete_ekle(at, R)
+    at.button(key="satbtn_ileri_1").click().run()
+    at.radio(key="sat_hesap").set_value("CARI").run()
+    assert at.button(key="satbtn_ileri_2").disabled           # cari seçilmeden ilerlemez
+    at.selectbox(key="sat_aktar").set_value(t).run()
+    _hatasiz(at)
+    at.button(key="satbtn_ileri_2").click().run()
+    _dugme(at, "Satışı kaydet").click().run()
+    _hatasiz(at)
+    toplam = R.read(schema.ISLEMLER)[-1]["toplam"]
+    assert R.read(schema.ISLEMLER)[-1]["odeme_hesabi"] == "CARI"
+    assert cari.bakiye(R, t) == tb - 300 + toplam and kasa_bakiye(R) == kb
