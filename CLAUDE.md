@@ -60,6 +60,7 @@ bk-mobilya-ticari/
 │   ├── kasa.py             # açılış bakiyesi, virman
 │   ├── kart.py             # işletmenin kredi kartları: limit, kart borcu ödemesi
 │   ├── iade.py             # müşteriye iade
+│   ├── aktarim.py          # cariye aktar (odeme_hesabi = CARI) ortak kuralları
 │   ├── devir.py            # programdan önceki cari bakiyeleri (devir)
 │   ├── taksit.py
 │   ├── teslimat.py
@@ -151,6 +152,7 @@ TAHSİLAT (müşteriden para):
 - Müşterinin açık taksitleri varsa tutar en eski vadeden başlayarak dağıtılır (odenen artar, durum KISMI/ODENDI olur). Kullanıcı belirli bir taksiti de seçebilir.
 - Dağılım `tahsilat_dagitimlari` sekmesine taksit başına bir satır olarak yazılır (log'a yalnızca insan okuyacağı özet).
 - CARİYE AKTARIM (`odeme_hesabi` = `CARI`): müşterinin parası kasaya girmeden başka bir cariye gider (ör. müşterinin ödemesi doğrudan tedarikçiye). Kasa hareketi YAZILMAZ; müşteriye cari alacak + tutar (taksit dağıtımı aynen), hedef cariye cari borç + tutar. Tek işlemdir (tip TAHSILAT, `cari_id` = müşteri); iptalde iki cari hareketi birlikte ters kaydedilir. Hedef: müşterinin kendisi ve Perakende Müşteri olamaz. Hesap dökümünde hedef caride "Cariden aktarım" olarak görünür (`services/dokum.py` carinin işlemlerine ek olarak cari hareketi bu cariye dokunan işlemleri de alır).
+- Cariye aktar diğer tiplerde de vardır (`services/aktarim.py`, parametre `aktarim_cari_id`): GİRİŞ tipleri (TAHSILAT, peşin SATIŞ ve satış peşinatı) karşı cariye cari BORÇ + tutar; ÇIKIŞ tipleri (ÖDEME, GİDER, peşin ALIŞ, İADE) karşı cariye cari ALACAK + tutar ("ödemeyi o cari bizim yerimize yaptı"). İşlemin kendi cari kayıtları kasa ödemesindeki gibi aynen yazılır. Karşı cari işlemin kendi carisi ve Perakende Müşteri olamaz. VİRMAN (yalnızca Nakit/Banka/POS arası), KART_ODEME, ACILIS ve DEVIR'de cariye aktar YOKTUR. Hedef cari dökümünde girişler "Cariden aktarım", çıkışlar "Cariye aktarım" olarak görünür.
 
 ÖDEME (tedarikçiye para): kasa − tutar, cari borç + tutar.
 

@@ -144,6 +144,7 @@ def _islem_bilgileri(repo: Repo, cari_id: str,
     if not idler:
         return {}, {}
     urun_ad = {str(u["urun_id"]): metin(u["ad"]) for u in repo.read(schema.URUNLER)}
+    cari_ad = {str(c["cari_id"]): metin(c["ad"]) for c in repo.read(schema.CARILER)}
     varyant_ad = {
         str(v["varyant_id"]): " – ".join(
             x for x in (urun_ad.get(str(v["urun_id"]), ""), metin(v["renk"]), metin(v["ebat"])) if x)
@@ -168,7 +169,11 @@ def _islem_bilgileri(repo: Repo, cari_id: str,
         tip = metin(i["tip"])
         ad = schema.ISLEM_TIP_ADLARI.get(tip, tip)
         if metin(i.get("odeme_hesabi")) == schema.CARI_AKTARIM and str(i["cari_id"]) != cari_id:
-            ad = "Cariden aktarım"
+            # Başka carinin işleminden bu cariye aktarım: kimin hangi işlemi olduğu yazılır
+            tur[iid] = "Cariden aktarım" if tip in ("TAHSILAT", "SATIS") else "Cariye aktarım"
+            kaynak = cari_ad.get(str(i["cari_id"]), "") or metin(i.get("gider_kategori"))
+            icerik[iid] = f"{ad}: {kaynak}" if kaynak else ad
+            continue
         tur[iid] = ad
         icerik[iid] = ", ".join(urunler[iid]) or metin(i.get("aciklama")) \
             or metin(i.get("gider_kategori"))

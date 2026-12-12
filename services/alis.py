@@ -12,7 +12,7 @@ from datetime import datetime
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
-from services import kart, stok
+from services import aktarim, kart, stok
 from services.ortak import (
     SIFIR, IsKuraliHatasi, YazmaPaketi, islem_servisi, log_satiri, metin, satirlari_coz,
 )
@@ -34,6 +34,7 @@ def _tedarikci(repo: Repo, cari_id: str | None) -> dict:
 @islem_servisi("ALIS")
 def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
          odeme_hesabi: str | None = None, aciklama: str = "",
+         aktarim_cari_id: str | None = None,
          zaman: datetime | None = None, islem_id: str) -> str:
     """Alış kaydeder; işlem kimliğini döner.
 
@@ -41,7 +42,12 @@ def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
     pesin=False → cari alacak + toplam, odeme_hesabi = YOK.
     """
     tedarikci = _tedarikci(repo, cari_id)
-    hesap = kart.odeme_hesabi_coz(repo, odeme_hesabi) if pesin else "YOK"
+    karsi = None
+    if pesin and aktarim.aktarim_mi(odeme_hesabi):
+        hesap = aktarim.CARI   # peşin bedeli başka bir cari bizim yerimize ödedi
+        karsi = aktarim.karsi_cari(repo, aktarim_cari_id, haric=tedarikci["cari_id"])
+    else:
+        hesap = kart.odeme_hesabi_coz(repo, odeme_hesabi) if pesin else "YOK"
     girdiler = satirlari_coz(satirlar, fiyat_sifir_olabilir=False)
     varyantlar = {v.varyant_id: v for v in stok.varyant_listesi(repo)}
     for s in girdiler:
@@ -52,7 +58,7 @@ def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
             raise IsKuraliHatasi(f"{v.etiket} pasif; önce Stok ekranından aktifleştirin.")
 
     toplam = yuvarla(sum((s.tutar for s in girdiler), SIFIR))
-    if pesin and kart.kart_mi(hesap):
+    if pesin and karsi is None and kart.kart_mi(hesap):
         kart.odeme_hesabi_coz(repo, hesap, toplam)   # kart limiti kontrolü
     tarih = iso_zaman(zaman) if zaman else iso_zaman()
 
@@ -76,7 +82,10 @@ def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
             "tip": "ALIS",
         })
         son_fiyat[s.varyant_id] = s.birim_fiyat  # aynı varyant birden çok satırdaysa sonuncusu
-    if pesin:
+    if pesin and karsi is not None:
+        aktarim.hareket_ekle(p, karsi, giris=False, tutar=toplam, tarih=tarih, islem_id=islem_id,
+                             aciklama=f"Cariye aktarım: {metin(tedarikci['ad'])} alışı")
+    elif pesin:
         kart.cikis_ekle(p, hesap, toplam, tarih=tarih, islem_id=islem_id,
                         aciklama=f"Peşin alış: {metin(tedarikci['ad'])}")
     else:
@@ -85,10 +94,15 @@ def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
             "cari_id": tedarikci["cari_id"], "borc": 0, "alacak": toplam,
             "islem_id": islem_id, "aciklama": "Alış (veresiye)",
         })
+    if not pesin:
+        yer = ""
+    elif karsi is not None:
+        yer = f" (→ {metin(karsi['ad'])} hesabından)"
+    else:
+        yer = f" ({kart.hesap_adi(repo, hesap)})"
     p.ekle(schema.LOG, log_satiri(
         kullanici, "ALIS", islem_id,
-        f"{'Peşin' if pesin else 'Veresiye'} {tl(toplam)}"
-        f"{f' ({kart.hesap_adi(repo, hesap)})' if pesin else ''}, {len(girdiler)} kalem"))
+        f"{'Peşin' if pesin else 'Veresiye'} {tl(toplam)}{yer}, {len(girdiler)} kalem"))
     # Son alış fiyatı varyanta işlenir (fiyat değişmediyse yazılmaz); aynı atomik yazımda.
     for vid, fiyat in son_fiyat.items():
         if varyantlar[vid].alis_fiyat != fiyat:

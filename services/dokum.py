@@ -21,6 +21,7 @@ from decimal import Decimal
 from core import schema
 from core.repo import Repo
 from services import stok
+from services.aktarim import GIRIS_TIPLERI
 from services.iptal import IPTAL_ONEKI
 from services.ortak import SIFIR, IsKuraliHatasi, aktif_mi, metin, tamsayi
 from utils.para import tl, yuvarla
@@ -229,22 +230,41 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
             continue
         odeme_sekli = _odeme_sekli(tip, len(taksitler), odemeler)
         tip_ad = TIP_AD.get(tip, tip)
+        toplam_g, urunler_g, taksitler_g = yuvarla(i["toplam"]), satirlar[iid], taksitler
         if metin(i.get("odeme_hesabi")) == schema.CARI_AKTARIM:
+            karsi_ad = ", ".join(cari_ad.get(x, "?") for x in diger)
+            giris = tip in GIRIS_TIPLERI
             if gelen:
-                tip_ad = "Cariden aktarım"
-                odeme_sekli = f"{cari_ad.get(str(i['cari_id']), '?')} tahsilatından"
+                # Başka carinin işleminden bu cariye gelen aktarım: yalnızca bu cariye etkisi
+                kaynak = cari_ad.get(str(i["cari_id"]), "") or metin(i.get("gider_kategori"))
+                tip_ad = "Cariden aktarım" if giris else "Cariye aktarım"
+                odeme_sekli = {
+                    "TAHSILAT": f"{kaynak} tahsilatından",
+                    "SATIS": f"{kaynak} {'peşinatından' if taksitler else 'satışından'}",
+                    "ODEME": f"{kaynak} ödemesi (bizim yerimize)",
+                    "GIDER": f"{kaynak} gideri (bizim yerimize)",
+                    "ALIS": f"{kaynak} alışı (bizim yerimize)",
+                    "IADE": f"{kaynak} iadesi (bizim yerimize)",
+                }.get(tip, kaynak)
+                toplam_g = yuvarla(sum((yuvarla(h["borc"]) + yuvarla(h["alacak"])
+                                        for h in asil_cari), SIFIR))
+                urunler_g, taksitler_g = [], []
+            elif tip == "SATIS" and taksitler:
+                odeme_sekli += f" · peşinat → {karsi_ad}"
+            elif giris:
+                odeme_sekli = "Cariye aktarıldı → " + karsi_ad
             else:
-                odeme_sekli = "Cariye aktarıldı → " + ", ".join(cari_ad.get(x, "?") for x in diger)
+                odeme_sekli = f"{karsi_ad} hesabından ödendi"
         sonuc.append(DokumIslemi(
             islem_id=iid, tarih=str(i["tarih"]), tip=tip, tip_ad=tip_ad,
             odeme_sekli=odeme_sekli,
             aciklama=metin(i.get("aciklama")) or metin(i.get("gider_kategori")),
-            toplam=yuvarla(i["toplam"]), ara_toplam=yuvarla(i["ara_toplam"]),
-            indirim=yuvarla(i["indirim"]),
+            toplam=toplam_g, ara_toplam=yuvarla(i["ara_toplam"]) if urunler_g else toplam_g,
+            indirim=yuvarla(i["indirim"]) if urunler_g else SIFIR,
             urunler=[UrunSatiri(urun=varyant_ad.get(str(s["varyant_id"]), "(ürün bulunamadı)"),
                                 adet=tamsayi(s["adet"], "adet"),
-                                birim_fiyat=yuvarla(s["birim_fiyat"])) for s in satirlar[iid]],
-            odemeler=odemeler, taksitler=taksitler, dagitim=dagitim,
+                                birim_fiyat=yuvarla(s["birim_fiyat"])) for s in urunler_g],
+            odemeler=odemeler, taksitler=taksitler_g, dagitim=dagitim,
             borc=yuvarla(sum((yuvarla(h["borc"]) for h in asil_cari), SIFIR)),
             alacak=yuvarla(sum((yuvarla(h["alacak"]) for h in asil_cari), SIFIR)),
             bakiye=yuvarla(bakiye), iptal=iptal, iptal_ref=metin(i.get("iptal_ref")),
