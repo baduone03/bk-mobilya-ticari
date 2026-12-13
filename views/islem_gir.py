@@ -19,7 +19,8 @@ from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import (
     adet_girisi, bekleyen_bildirimi_goster, genis_dugme, kalici_temizle, kayit_dugmesi,
-    kayit_sonucu_goster, kullanici, metrik, repo, tutar_degeri, tutar_girisi, tutar_hatasi_var,
+    kayit_sonucu_goster, kullanici, metrik, repo, silinebilir_tablo, tutar_degeri,
+    tutar_girisi, tutar_hatasi_var,
 )
 
 bekleyen_bildirimi_goster()
@@ -525,14 +526,16 @@ def gider_ekrani() -> None:
     son = [i for i in R.read(schema.ISLEMLER) if i["tip"] == "GIDER"][-5:]
     if son:
         st.caption("Son giderler")
-        st.dataframe(pd.DataFrame([{
+        son = list(reversed(son))
+        silinebilir_tablo(pd.DataFrame([{
             "Tarih": gosterim(i["tarih"]), "Kategori": i["gider_kategori"],
             "Tutar": tl(i["toplam"]), "Hesap": (AKTAR_AD if i["odeme_hesabi"] == AKTAR
                       else kart_srv.hesap_adi(R, i["odeme_hesabi"])),
             "Durum": f"İptal edildi ({i['iptal_ref']})" if aktif_mi(i["iptal"]) else "Geçerli",
             "Açıklama": i["aciklama"],
-        } for i in reversed(son)]), hide_index=True)
-        st.caption("İptal edilen giderler kasaya ve raporlara yansımaz.")
+        } for i in son]), "son_giderler", [str(i["islem_id"]) for i in son])
+        st.caption("İptal edilen (silinen) giderler kasaya ve raporlara yansımaz. Silmek için "
+                   "satır başındaki kutucuğu işaretleyip tablonun sağ üstündeki 🗑'e basın.")
 
 
 # ---------------------------------------------------------------------------

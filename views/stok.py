@@ -6,7 +6,8 @@ from services.ortak import aktif_mi
 from utils.para import tl
 from utils.tarih import gosterim
 from views.ortak import (
-    adet_girisi, bekleyen_bildirimi_goster, kaydet, kullanici, repo, tutar_girisi,
+    adet_girisi, bekleyen_bildirimi_goster, kaydet, kullanici, repo, silinebilir_tablo,
+    tutar_girisi,
 )
 
 bekleyen_bildirimi_goster()
@@ -230,10 +231,11 @@ with tab_hareket:
             if not gecmis:
                 st.caption("Bu ürünün hareketi yok.")
             else:
-                st.dataframe(pd.DataFrame([{
+                silinebilir_tablo(pd.DataFrame([{
                     "Tarih": gosterim(h.tarih), "Hareket": h.hareket,
                     "Adet": f"+{h.miktar}" if h.miktar > 0 else f"−{-h.miktar}",
                     "Kalan": h.kalan, "Açıklama": h.aciklama, "İşlem no": h.islem_id,
-                } for h in gecmis]), hide_index=True)
+                } for h in gecmis]), f"stok_hareket_{hid}", [h.islem_id for h in gecmis])
                 st.caption("En yeni en üstte. Adet: + depoya girdi, − depodan çıktı. "
-                           "'Kalan', o hareketten sonra depoda kalan adettir.")
+                           "'Kalan', o hareketten sonra depoda kalan adettir. "
+                           "Silmek için satır başındaki kutucuğu işaretleyip sağ üstteki 🗑'e basın.")

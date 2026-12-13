@@ -11,7 +11,7 @@ from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import (
     bekleyen_bildirimi_goster, kaydet, kayit_dugmesi, kayit_sonucu_goster, kullanici, metrik,
-    repo, tutar_girisi,
+    repo, secili_satir, silinebilir_tablo, tutar_girisi,
 )
 
 bekleyen_bildirimi_goster()
@@ -27,14 +27,6 @@ def durum(bakiye, tip: str = "") -> str:
     if bakiye < 0:
         return "Biz borçluyuz"
     return "—"
-
-
-def secili_satir(olay) -> int | None:
-    secim = olay.selection
-    if secim.rows:
-        return secim.rows[0]
-    hucreler = getattr(secim, "cells", None)
-    return hucreler[0][0] if hucreler else None
 
 
 def fis_goster(d, i, anahtar: str) -> None:
@@ -96,16 +88,15 @@ with tab_liste:
                                f"{tl(sum((i.toplam for i in gecmis), 0))} · "
                                f"güncel durum: {durum(sc.bakiye)} {tl(abs(sc.bakiye))}. "
                                "Satıra dokunun: fişi açılır.")
-                    g_olay = st.dataframe(pd.DataFrame([{
+                    gsec = silinebilir_tablo(pd.DataFrame([{
                         "Tarih": gosterim(i.tarih), "İşlem": i.tip_ad,
                         "Ürünler": dokum.urun_ozeti(i), "Tutar": tl(i.toplam),
-                    } for i in gecmis]), hide_index=True, on_select="rerun",
-                        selection_mode=["single-row", "single-cell"],
-                        key=f"cari_gecmis_{sc.cari_id}",
+                    } for i in gecmis]), f"cari_gecmis_{sc.cari_id}",
+                        [i.islem_id for i in gecmis],
                         column_config={"Ürünler": st.column_config.TextColumn(
                             "Ürünler", width="large")})
-                    gno = secili_satir(g_olay)
-                    if gno is not None and 0 <= gno < len(gecmis):
+                    if len(gsec) == 1:
+                        gno = gsec[0]
                         fis_goster(ld, gecmis[gno], f"gecmis_fis_{gecmis[gno].islem_id}")
 
 # ---------------------------------------------------------------------------
@@ -191,8 +182,9 @@ with tab_ekstre:
                     else "Bu tarih aralığında hareket yok.")
         else:
             st.caption("👆 Bir satıra dokunun: o işlemin fişi (ne, ne zaman, ne kadar) "
-                       "tablonun altında açılır.")
-            olay = st.dataframe(
+                       "tablonun altında açılır. Silmek için satır başındaki kutucuğu "
+                       "işaretleyip sağ üstteki 🗑'e basın.")
+            esec = silinebilir_tablo(
                 pd.DataFrame([{
                     "Tarih": gosterim(s.tarih), "İşlem": s.islem, "Ne": s.icerik,
                     e.sol_baslik: tl(s.sol) if s.sol else "",
@@ -200,16 +192,15 @@ with tab_ekstre:
                     "Kalan": "" if s.iptal else dokum.kalan_metni(s.kalan),
                     "Nasıl": s.nasil, "İşlem no": s.islem_id,
                 } for s in e.satirlar]),
-                hide_index=True, on_select="rerun", selection_mode=["single-row", "single-cell"],
-                key=f"ekstre_tablo_{eid}",
+                f"ekstre_tablo_{eid}",
+                [("" if s.iptal else s.islem_id) for s in e.satirlar],
                 column_config={
                     "Ne": st.column_config.TextColumn(
                         "Ne", width="medium", help="Alınan/satılan ürünler ve adetleri"),
                 },
             )
-            satir_no = secili_satir(olay)
-            if satir_no is not None and 0 <= satir_no < len(e.satirlar):
-                secilen = e.satirlar[satir_no]
+            if len(esec) == 1:
+                secilen = e.satirlar[esec[0]]
                 try:
                     od, oi = dokum.islem_ozeti(R, eid, secilen.islem_id)
                 except IsKuraliHatasi as hata:
