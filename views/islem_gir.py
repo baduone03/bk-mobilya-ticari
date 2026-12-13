@@ -1,4 +1,4 @@
-"""İşlem Gir: satış (3 adım), tahsilat, gider, alış, ödeme, müşteriye iade, devir.
+"""İşlem Gir: fatura (satış 3 adım / alış), tahsilat, gider, ödeme, devir.
 
 Telefonda hızlı kullanım için sekmeler yerine işlem seçici kullanılır; yalnızca seçilen
 işlemin ekranı çizilir. Satış "Ürün ve sepet → Ödeme → Özet ve kaydet" adımlarındadır;
@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from core import schema
-from services import alis, ayarlar, cari, devir, dokum, gider, iade, kasa, satis, stok, tahsilat, taksit
+from services import alis, ayarlar, cari, devir, dokum, gider, kasa, satis, stok, tahsilat, taksit
 from services import kart as kart_srv
 from services import odeme as odeme_srv
 from services.ortak import IsKuraliHatasi, aktif_mi, islem_durumu, satirlari_coz
@@ -38,7 +38,7 @@ ODEME_SEKLI = {"PESIN": "Peşin", "TAKSITLI": "Taksitli", "ACIK": "Açık hesap 
 AYAR = ayarlar.oku(R)
 EKSI_STOK_IZNI = AYAR.eksi_stok_izni
 
-ISLEMLER = ["📄 Fatura", "💵 Tahsilat", "🧾 Gider", "📤 Ödeme", "↩️ İade", "📒 Devir"]
+ISLEMLER = ["📄 Fatura", "💵 Tahsilat", "🧾 Gider", "📤 Ödeme", "📒 Devir"]
 FATURA_TURLERI = ["Satış", "Alış"]
 
 st.title("➕ İşlem Gir")
@@ -625,53 +625,6 @@ def odeme_ekrani() -> None:
 
 
 # ---------------------------------------------------------------------------
-# MÜŞTERİYE İADE
-# ---------------------------------------------------------------------------
-def iade_ekrani() -> None:
-    kayit_sonucu_goster("iade")
-    st.caption("Alacaklı müşteriye (fazla ödeme, iptal edilen satışın ödemesi vb.) para iadesi. "
-               "Kasadan çıkar, müşterinin alacağı azalır. Hesap virmanı için Kasa ekranını kullanın.")
-    alacaklar = {c.cari_id: iade.iade_edilebilir(R, c.cari_id) for c in musteriler}
-    imap = {c.cari_id: c for c in musteriler if alacaklar[c.cari_id] > 0}
-    if not imap:
-        st.info("Alacağı olan (bakiyesi eksi) müşteri yok.")
-        return
-    v = surum("iade")
-    icid = st.selectbox("Müşteri *", list(imap), index=None, key=f"iade_musteri_{v}",
-                        placeholder="Müşteri seçin…",
-                        format_func=lambda i: f"{imap[i].etiket} — alacak {tl(alacaklar[i])}")
-    if not icid:
-        return
-    alacak = alacaklar[icid]
-    metrik(st, "Müşterinin alacağı", tl(alacak), "En fazla bu kadar iade edilebilir.")
-    i_tutar = tutar_girisi("İade tutarı *", key=f"iade_tutar_{icid}_{v}", deger=alacak)
-    i_secenek = {**HESAP_AD, AKTAR: AKTAR_AD}
-    i_hesap = st.radio("Ödeme hesabı *", list(i_secenek), format_func=i_secenek.get,
-                       horizontal=True, key=f"iade_hesap_{icid}_{v}",
-                       help="Cariye aktar: iadeyi başka bir cari yaptı ya da müşterinin alacağı "
-                            "başka bir carinin hesabına aktarıldı (ör. aynı kişinin diğer hesabı, "
-                            "bir tedarikçi). Kasadan para çıkmaz.")
-    karsi_i = (aktarim_secimi(f"iade_aktar_{icid}_{v}", giris=False, tutar=i_tutar, haric=icid)
-               if i_hesap == AKTAR else None)
-    i_aciklama = st.text_input("Açıklama", key=f"iade_aciklama_{icid}_{v}")
-    asim = iade.asim_uyarisi(R, icid, i_tutar) if i_tutar > 0 else None
-    if asim:
-        st.warning(asim)
-    elif i_tutar > 0 and i_hesap != AKTAR and (b_uyari := kasa.bakiye_uyarisi(R, i_hesap, i_tutar)):
-        st.warning(b_uyari)
-    with alt_cubuk("iade"):
-        kayit_dugmesi(
-            "iade", f"✔ İadeyi kaydet ({tl(i_tutar)})",
-            lambda kimlik: iade.iade(R, K, cari_id=icid, tutar=i_tutar, odeme_hesabi=i_hesap,
-                                     aciklama=i_aciklama, aktarim_cari_id=karsi_i,
-                                     islem_id=kimlik),
-            tur="IADE", hazir=not asim and i_tutar > 0 and (i_hesap != AKTAR or bool(karsi_i)),
-            basari=lambda iid: (f"İade kaydedildi — İşlem no: {iid} — {imap[icid].ad} "
-                                f"{tl(i_tutar)} {yer_metni(i_hesap, karsi_i)}"),
-            temizle=lambda: surum_artir("iade"))
-
-
-# ---------------------------------------------------------------------------
 # DEVİR (programdan önceki borç / alacak)
 # ---------------------------------------------------------------------------
 DEVIR_TURLERI = ["Cari", "Stok", "Kasa / Banka"]
@@ -825,5 +778,5 @@ def fatura_ekrani() -> None:
 
 {
     "📄 Fatura": fatura_ekrani, "💵 Tahsilat": tahsilat_ekrani, "🧾 Gider": gider_ekrani,
-    "📤 Ödeme": odeme_ekrani, "↩️ İade": iade_ekrani, "📒 Devir": devir_ekrani,
+    "📤 Ödeme": odeme_ekrani, "📒 Devir": devir_ekrani,
 }.get(secim, fatura_ekrani)()
