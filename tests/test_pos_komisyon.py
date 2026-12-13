@@ -8,6 +8,7 @@ from core import schema
 from services import cari, iptal, rapor, satis, tahsilat, taksit
 from services.ortak import IsKuraliHatasi
 from tests.yardimci import K, kasa, katalog, musteri
+from utils.tarih import bugun as bugun_ist
 
 D = Decimal
 
@@ -31,7 +32,7 @@ def test_komisyon_gidere_kalan_kasaya(repo, borclu):
     g = repo.find(schema.ISLEMLER, gid)
     assert g["tip"] == "GIDER" and g["gider_kategori"] == "POS komisyonu"
     assert D(str(g["toplam"])) == D("25.00") and "%2,5" in g["aciklama"]
-    bugun = date.today()
+    bugun = bugun_ist()
     assert rapor.gider_kirilimi(repo, bugun.replace(day=1), bugun)["POS komisyonu"] == D("25.00")
     assert taksit.acik_taksitler(repo, borclu)[0].odenen == D("1000.00")
     # aynı kimlikle tekrar: çift kayıt yok

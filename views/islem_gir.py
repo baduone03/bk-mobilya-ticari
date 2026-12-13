@@ -456,7 +456,8 @@ def tahsilat_ekrani() -> None:
         fazla = t_tutar - max(b, 0)
         st.info(f"Tutar müşterinin borcundan {tl(fazla)} fazla; fark müşterinin hesabında "
                 "kalır (biz müşteriye borçlu oluruz).")
-    hesap_secenek = {**HESAP_AD, schema.CARI_AKTARIM: "🔁 Cariye aktar"}
+    # Tahsilatta POS seçeneğinin yalnızca adı "QNBpay" (kullanıcı isteği); kayıt yine POS.
+    hesap_secenek = {**HESAP_AD, "POS": "QNBpay", schema.CARI_AKTARIM: "🔁 Cariye aktar"}
     t_hesap = st.radio("Ödeme hesabı *", list(hesap_secenek), format_func=hesap_secenek.get,
                        horizontal=True, key=f"tah_hesap_{v}",
                        help="Cariye aktar: para kasaya girmeden başka bir cariye gitti "
