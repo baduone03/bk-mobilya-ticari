@@ -19,6 +19,7 @@ TAHSILAT_DAGITIMLARI = "tahsilat_dagitimlari"
 AYARLAR = "ayarlar"
 KREDI_KARTLARI = "kredi_kartlari"
 KART_HAREKETLERI = "kart_hareketleri"
+BANKALAR = "bankalar"
 SIPARISLER = "siparisler"
 SIPARIS_SATIRLARI = "siparis_satirlari"
 SIPARIS_TESLIMLERI = "siparis_teslimleri"
@@ -41,7 +42,11 @@ SEKMELER: dict[str, list[str]] = {
         "satir_id", "islem_id", "varyant_id", "adet", "birim_fiyat", "birim_maliyet",
     ],
     STOK_HAREKETLERI: ["hareket_id", "tarih", "varyant_id", "miktar", "islem_id", "tip"],
-    KASA_HAREKETLERI: ["hareket_id", "tarih", "hesap", "tutar", "islem_id", "aciklama"],
+    # banka_id: hesap BANKA ise hangi banka (sonradan eklendi; eski satırlarda boş).
+    # QNBpay (POS) tahsilatı bankaya aktarılınca da hesap BANKA + banka_id yazılır.
+    KASA_HAREKETLERI: [
+        "hareket_id", "tarih", "hesap", "tutar", "islem_id", "aciklama", "banka_id",
+    ],
     CARI_HAREKETLERI: [
         "hareket_id", "tarih", "cari_id", "borc", "alacak", "islem_id", "aciklama",
     ],
@@ -63,6 +68,8 @@ SEKMELER: dict[str, list[str]] = {
     ],
     # Kart borcu hareketleri: + harcama (borç artar), − kart borcu ödemesi / iptal
     KART_HAREKETLERI: ["hareket_id", "tarih", "kart_id", "tutar", "islem_id", "aciklama"],
+    # İşletmenin banka hesapları (IBAN/hesap no TUTULMAZ; yalnızca ad ve not)
+    BANKALAR: ["banka_id", "ad", "aciklama", "aktif", "olusturma"],
     # Tedarikçiye verilen siparişler (stok/kasa/cari etkisi YOK; mal gelince alış yazılır)
     SIPARISLER: [
         "siparis_id", "tarih", "tedarikci_id", "musteri_id", "beklenen_tarih", "aciklama",

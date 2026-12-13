@@ -12,7 +12,7 @@ from datetime import datetime
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
-from services import aktarim, kart, stok
+from services import aktarim, banka, kart, stok
 from services.ortak import (
     SIFIR, IsKuraliHatasi, YazmaPaketi, islem_servisi, log_satiri, metin, satirlari_coz, silinmis_cari_engeli,
 )
@@ -35,7 +35,7 @@ def _tedarikci(repo: Repo, cari_id: str | None) -> dict:
 @islem_servisi("ALIS")
 def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
          odeme_hesabi: str | None = None, aciklama: str = "",
-         aktarim_cari_id: str | None = None,
+         aktarim_cari_id: str | None = None, banka_id: str = "",
          zaman: datetime | None = None, islem_id: str) -> str:
     """Alış kaydeder; işlem kimliğini döner.
 
@@ -44,14 +44,16 @@ def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
     """
     p, _ = alis_paketi(repo, kullanici, cari_id=cari_id, satirlar=satirlar, pesin=pesin,
                        odeme_hesabi=odeme_hesabi, aciklama=aciklama,
-                       aktarim_cari_id=aktarim_cari_id, zaman=zaman, islem_id=islem_id)
+                       aktarim_cari_id=aktarim_cari_id, banka_id=banka_id, zaman=zaman,
+                       islem_id=islem_id)
     p.yaz(repo)
     return islem_id
 
 
 def alis_paketi(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
                 odeme_hesabi: str | None = None, aciklama: str = "",
-                aktarim_cari_id: str | None = None, zaman: datetime | None = None,
+                aktarim_cari_id: str | None = None, banka_id: str = "",
+                zaman: datetime | None = None,
                 islem_id: str) -> tuple[YazmaPaketi, object]:
     """Alışın tüm satırlarını bellekte hazırlar (yazmaz). (paket, toplam) döner.
 
@@ -64,6 +66,7 @@ def alis_paketi(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bo
         karsi = aktarim.karsi_cari(repo, aktarim_cari_id, haric=tedarikci["cari_id"])
     else:
         hesap = kart.odeme_hesabi_coz(repo, odeme_hesabi) if pesin else "YOK"
+    bid = banka.hesap_bankasi(repo, hesap, banka_id) if pesin and karsi is None else ""
     girdiler = satirlari_coz(satirlar, fiyat_sifir_olabilir=False)
     varyantlar = {v.varyant_id: v for v in stok.varyant_listesi(repo)}
     for s in girdiler:
@@ -103,7 +106,7 @@ def alis_paketi(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bo
                              aciklama=f"Cariye aktarım: {metin(tedarikci['ad'])} alışı")
     elif pesin:
         kart.cikis_ekle(p, hesap, toplam, tarih=tarih, islem_id=islem_id,
-                        aciklama=f"Peşin alış: {metin(tedarikci['ad'])}")
+                        aciklama=f"Peşin alış: {metin(tedarikci['ad'])}", banka_id=bid)
     else:
         p.ekle(schema.CARI_HAREKETLERI, {
             "hareket_id": yeni_id("cari_hareket"), "tarih": tarih,
@@ -115,7 +118,7 @@ def alis_paketi(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bo
     elif karsi is not None:
         yer = f" (→ {metin(karsi['ad'])} hesabından)"
     else:
-        yer = f" ({kart.hesap_adi(repo, hesap)})"
+        yer = f" ({kart.hesap_adi(repo, hesap, bid)})"
     p.ekle(schema.LOG, log_satiri(
         kullanici, "ALIS", islem_id,
         f"{'Peşin' if pesin else 'Veresiye'} {tl(toplam)}{yer}, {len(girdiler)} kalem"))

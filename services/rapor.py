@@ -47,6 +47,8 @@ class KasaHareketi:
     cari_ad: str
     aciklama: str
     bakiye: Decimal | None = None  # tek hesap süzüldüğünde yürüyen bakiye
+    banka_id: str = ""
+    banka_ad: str = ""             # hesap BANKA ise bankanın adı
 
 
 @dataclass
@@ -66,7 +68,8 @@ class KasaDokumu:
 
 
 def kasa_dokumu(repo: Repo, *, hesap: str | None = None, baslangic: date | None = None,
-                bitis: date | None = None, iptaller: bool = True) -> KasaDokumu:
+                bitis: date | None = None, iptaller: bool = True,
+                banka: str | None = None) -> KasaDokumu:
     """Tarih aralığındaki kasa hareketleri; aralıktan öncekiler devir olur.
 
     hesap verilirse her satırda yürüyen bakiye hesaplanır. Hesap verilmezse virman
@@ -74,17 +77,22 @@ def kasa_dokumu(repo: Repo, *, hesap: str | None = None, baslangic: date | None 
     iptaller=False: iptal edilmiş işlemlerin asıl ve ters (iptal) hareketleri listelenmez ve
     giriş/çıkışa katılmaz. Tutarları devire eklenir; böylece dönem sonu bakiyesi değişmez
     (ikisi aralıktaysa birbirini sıfırlar).
+    banka verilirse yalnızca o bankanın hareketleri ("" = banka seçilmemiş eski kayıtlar).
     """
     if baslangic and bitis and baslangic > bitis:
         raise IsKuraliHatasi("Başlangıç tarihi bitiş tarihinden sonra olamaz.")
     islemler = {str(i["islem_id"]): i for i in repo.read(schema.ISLEMLER)}
     cariler = {str(c["cari_id"]): metin(c["ad"]) for c in repo.read(schema.CARILER)}
+    banka_ad = {str(b["banka_id"]): metin(b["ad"]) for b in repo.read(schema.BANKALAR)}
     kayitlar = sorted(repo.read(schema.KASA_HAREKETLERI), key=lambda k: str(k["tarih"]))
 
     devir = giris = cikis = SIFIR
     hareketler: list[KasaHareketi] = []
     for k in kayitlar:
         if hesap and metin(k["hesap"]) != hesap:
+            continue
+        bid = metin(k.get("banka_id", ""))
+        if banka is not None and (metin(k["hesap"]) != "BANKA" or bid != banka):
             continue
         gun = tarih_coz(k["tarih"])
         tutar = yuvarla(k["tutar"])
@@ -102,6 +110,9 @@ def kasa_dokumu(repo: Repo, *, hesap: str | None = None, baslangic: date | None 
             tutar=tutar, islem_id=str(k["islem_id"]),
             islem_tipi=ISLEM_TIP_AD.get(metin(i.get("tip")), metin(i.get("tip"))),
             cari_ad=cariler.get(str(i.get("cari_id", "")), ""), aciklama=metin(k["aciklama"]),
+            banka_id=bid,
+            banka_ad=(banka_ad.get(bid, bid) if bid else "Banka (seçilmemiş)")
+            if metin(k["hesap"]) == "BANKA" else "",
         ))
         # Virman hesaplar arası aktarımdır: tek hesapta giriş/çıkıştır ama tüm
         # hesaplar birlikte bakıldığında gelir/gider değildir (net etkisi sıfır).

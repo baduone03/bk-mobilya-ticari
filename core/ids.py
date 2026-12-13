@@ -26,6 +26,7 @@ ONEKLER = {
     "DEPO_GIRIS": "DGR",
     "CARI_VIRMAN": "CVR",
     "kart": "KRT",
+    "banka": "BNK",
     "kart_hareket": "KKH",
     "satir": "STR",
     "stok_hareket": "STH",

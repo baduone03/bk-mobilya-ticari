@@ -157,9 +157,13 @@ def kart(repo: Repo, kart_id: str) -> KartOzeti | None:
     return None
 
 
-def hesap_adi(repo: Repo, hesap) -> str:
-    """Ödeme hesabının ekranda gösterilecek adı: Nakit/Banka/POS veya '💳 Kart adı'."""
+def hesap_adi(repo: Repo, hesap, banka_id="") -> str:
+    """Ödeme hesabının ekranda gösterilecek adı: Nakit/Banka/POS veya '💳 Kart adı'.
+    banka_id verilirse Banka yerine bankanın adı ("Banka (Ziraat)")."""
     h = metin(hesap)
+    if metin(banka_id):
+        from services import banka
+        return f"Banka ({banka.banka_adi(repo, banka_id)})"
     if kart_mi(h):
         k = repo.find(schema.KREDI_KARTLARI, h)
         return f"💳 {metin(k['ad'])}" if k else "💳 Kredi kartı"
@@ -242,7 +246,7 @@ def limit_uyarisi(repo: Repo, kart_id: str, tutar) -> str | None:
 
 
 def cikis_ekle(p: YazmaPaketi, hesap: str, miktar: Decimal, *, tarih: str, islem_id: str,
-               aciklama: str) -> None:
+               aciklama: str, banka_id: str = "") -> None:
     """Ödeme hesabından çıkış: kasa hesabına − tutar ya da karta + harcama."""
     if kart_mi(hesap):
         p.ekle(schema.KART_HAREKETLERI, {
@@ -253,6 +257,7 @@ def cikis_ekle(p: YazmaPaketi, hesap: str, miktar: Decimal, *, tarih: str, islem
         p.ekle(schema.KASA_HAREKETLERI, {
             "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": hesap,
             "tutar": -miktar, "islem_id": islem_id, "aciklama": aciklama,
+            "banka_id": banka_id,
         })
 
 

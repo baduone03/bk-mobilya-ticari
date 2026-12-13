@@ -523,31 +523,66 @@ def test_ekstre_ve_fiste_pdf_whatsapp_gonderme(at):
     assert len(indir) >= 2
 
 
-def test_pos_tahsilatini_cariye_aktar(at):
-    """POS + "Parayı cariye aktar": özet görünür; tahsilat, komisyon ve ödeme tek kayıtta."""
+def test_qnbpay_tahsilatini_bankaya_aktar(at):
+    """QNBpay: "Parayı cariye aktar" yok; "Bankaya aktar" ile banka dokunarak seçilir,
+    mavi bilgi "… bankasına geçen gelir" olur; para ve komisyon o bankada görünür."""
     R = at.session_state["repo"]
+    from services import banka
     from tests.yardimci import kasa as kasa_bakiye
+    z = banka.banka_ekle(R, "test@example.com", ad="Ziraat")
+    banka.banka_ekle(R, "test@example.com", ad="Garanti")
     m = _musteri(R)
-    t = next(c for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
-    mb, tb, pos = cari.bakiye(R, m), cari.bakiye(R, t.cari_id), kasa_bakiye(R).get("POS", 0)
+    mb, pos = cari.bakiye(R, m), kasa_bakiye(R).get("POS", 0)
     at.switch_page("views/islem_gir.py").run()
     at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
     at.selectbox(key="tah_musteri_0").set_value(m).run()
     at.text_input(key=f"tah_tutar_{m}_0").input("1000").run()
-    assert not [x for x in at.toggle if x.key == "tah_pos_aktar_0"]   # yalnızca POS'ta
     at.radio(key="tah_hesap_0").set_value("POS").run()
-    at.toggle(key="tah_pos_aktar_0").set_value(True).run()
     _hatasiz(at)
-    assert _dugme(at, "Tahsilatı kaydet").disabled                     # cari seçilmeden olmaz
-    at.selectbox(key=f"tah_pos_hedef_{m}_0").set_value(t.cari_id).run()
+    assert not [x for x in at.toggle if x.key == "tah_pos_aktar_0"]   # cariye aktar kalktı
+    assert any("POS'a geçen" in x.value for x in at.info)              # banka seçilmeden
+    at.segmented_control(key="tah_pos_banka_0").set_value(z).run()
     _hatasiz(at)
-    assert any("Müşteri borcu −1.000,00" in x.value and "Komisyon 29,90" in x.value
-               and f"{t.ad} hesabına aktarılan 1.000,00" in x.value for x in at.info)
+    assert any("**Ziraat** bankasına geçen **gelir**: 970,10" in x.value for x in at.info)
     _dugme(at, "Tahsilatı kaydet").click().run()
     _hatasiz(at)
-    assert cari.bakiye(R, m) == mb - 1000 and cari.bakiye(R, t.cari_id) == tb + 1000
-    assert kasa_bakiye(R)["POS"] == pos - Decimal("29.90")
-    assert any("hesabına aktarıldı" in s.value for s in at.success)
+    assert cari.bakiye(R, m) == mb - 1000
+    assert kasa_bakiye(R).get("POS", 0) == pos
+    assert banka.banka_bakiyeleri(R)[z] == Decimal("970.10")
+    assert any("QNBpay → Ziraat" in s.value for s in at.success)
+
+
+def test_tahsilatta_banka_secilir(at):
+    """Ödeme hesabı Banka: banka seçilmeden kayıt düğmesi pasif; seçilen bankaya yazılır."""
+    R = at.session_state["repo"]
+    from services import banka
+    z = banka.banka_ekle(R, "test@example.com", ad="Ziraat")
+    g = banka.banka_ekle(R, "test@example.com", ad="Garanti")
+    m = _musteri(R)
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
+    at.selectbox(key="tah_musteri_0").set_value(m).run()
+    at.text_input(key=f"tah_tutar_{m}_0").input("250").run()
+    at.radio(key="tah_hesap_0").set_value("BANKA").run()
+    _hatasiz(at)
+    assert _dugme(at, "Tahsilatı kaydet").disabled
+    at.segmented_control(key="tah_banka_0").set_value(g).run()
+    _dugme(at, "Tahsilatı kaydet").click().run()
+    _hatasiz(at)
+    b = banka.banka_bakiyeleri(R)
+    assert b[g] == Decimal("250.00") and z not in b
+
+
+def test_banka_ekrani_banka_ekle(at):
+    R = at.session_state["repo"]
+    from services import banka
+    at.switch_page("views/banka.py").run()
+    _hatasiz(at)
+    ad = next(x for x in at.text_input if x.label == "Banka adı *")
+    ad.input("Ziraat")
+    next(b for b in at.button if b.label == "Bankayı ekle").click().run()
+    _hatasiz(at)
+    assert [b.ad for b in banka.bankalar(R)] == ["Ziraat"]
 
 
 def test_tahsilatta_pos_adi_qnbpay(at):
@@ -562,3 +597,32 @@ def test_tahsilatta_pos_adi_qnbpay(at):
     at.radio(key="tah_hesap_0").set_value("POS").run()        # değer yine POS
     _hatasiz(at)
     assert at.segmented_control(key="tah_pos_taksit_0")       # çekim şekli aynen
+
+
+def test_kasa_virman_ve_devirde_banka_secilir(at):
+    """Bankalar tanımlıyken Kasa virman/açılışta ve Devir > Kasa/Banka'da her banka ayrı
+    hesap olarak seçilir."""
+    R = at.session_state["repo"]
+    from services import banka
+    z = banka.banka_ekle(R, "test@example.com", ad="Ziraat")
+    g = banka.banka_ekle(R, "test@example.com", ad="Garanti")
+    at.switch_page("views/kasa.py").run()
+    _hatasiz(at)
+    assert at.selectbox(key="virman_kaynak").options == ["Nakit", "Ziraat", "Garanti", "POS"]
+    at.selectbox(key="virman_kaynak").select(f"BANKA:{z}").run()
+    at.selectbox(key=f"virman_hedef_BANKA:{z}").select(f"BANKA:{g}").run()
+    next(x for x in at.text_input if x.label == "Tutar * (₺)").input("100").run()
+    _dugme(at, "Virmanı kaydet").click().run()
+    _hatasiz(at)
+    assert banka.banka_bakiyeleri(R)[g] == Decimal("100.00")
+    assert banka.banka_bakiyeleri(R)[z] == Decimal("-100.00")
+    at.switch_page("views/banka.py").run()
+    _hatasiz(at)
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("📒 Devir").run()
+    at.segmented_control(key="devir_tur").set_value("Kasa / Banka").run()
+    at.radio(key="kdv_hesap_0").set_value("BANKA").run()
+    _hatasiz(at)
+    at.segmented_control(key="kdv_banka_0").set_value(z).run()
+    _hatasiz(at)
+    assert _dugme(at, "Ziraat devrini kaydet")

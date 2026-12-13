@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from core import schema
-from services import kasa, rapor
+from services import banka, kasa, rapor
 from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import (
@@ -60,7 +60,8 @@ with tab_hareket:
         else:
             sirali = list(reversed(d.hareketler))
             satirlar = [{
-                "Tarih": gosterim(h.tarih), "Saat": h.tarih[11:16], "Hesap": HESAP_AD.get(h.hesap, h.hesap),
+                "Tarih": gosterim(h.tarih), "Saat": h.tarih[11:16], "Hesap": (h.banka_ad if h.hesap == "BANKA" and h.banka_id
+                                                    else HESAP_AD.get(h.hesap, h.hesap)),
                 "İşlem": h.islem_tipi, "Cari": h.cari_ad, "Açıklama": h.aciklama,
                 "Giriş": tl(h.tutar) if h.tutar >= 0 else "",
                 "Çıkış": tl(-h.tutar) if h.tutar < 0 else "",
@@ -120,51 +121,76 @@ with tab_gunsonu:
     else:
         st.info(f"{gosterim(gun)} günü kasa hareketi yok.")
 
+# Virman ve açılışta hesap seçenekleri: Nakit, her aktif banka (yoksa tek "Banka"), POS.
+# Anahtar "BANKA:<banka_id>" biçimindedir (kasa.acilis_anahtari ile aynı).
+_aktif_bankalar = banka.bankalar(R, pasifler=False)
+HESAPLAR = {"NAKIT": "Nakit",
+            **({f"BANKA:{b.banka_id}": b.ad for b in _aktif_bankalar} if _aktif_bankalar
+               else {"BANKA": "Banka"}),
+            "POS": "POS"}
+
+
+def hesap_coz(anahtar: str) -> tuple[str, str]:
+    hesap, _, bid = anahtar.partition(":")
+    return hesap, bid
+
+
 with tab_virman:
     kayit_sonucu_goster("virman")
     st.caption("Hesaplar arası aktarım (ör. POS → Banka, Nakit → Banka). Toplam kasa değişmez; "
                "raporlarda gelir veya gider sayılmaz.")
     c1, c2, c3 = st.columns(3)
-    v_kaynak = c1.selectbox("Kaynak hesap *", list(HESAP_AD), format_func=HESAP_AD.get,
+    v_kaynak = c1.selectbox("Kaynak hesap *", list(HESAPLAR), format_func=HESAPLAR.get,
                             key="virman_kaynak")
-    hedefler = [h for h in HESAP_AD if h != v_kaynak]
-    v_hedef = c2.selectbox("Hedef hesap *", hedefler, format_func=HESAP_AD.get,
+    hedefler = [h for h in HESAPLAR if h != v_kaynak]
+    v_hedef = c2.selectbox("Hedef hesap *", hedefler, format_func=HESAPLAR.get,
                            key=f"virman_hedef_{v_kaynak}")
+    (kh, kb), (hh, hb) = hesap_coz(v_kaynak), hesap_coz(v_hedef)
     vno = st.session_state.get("virman_no", 0)  # kayıttan sonra girişleri sıfırlamak için
     with c3:
         v_tutar = tutar_girisi("Tutar *", key=f"virman_tutar_{vno}")
     v_aciklama = st.text_input("Açıklama", key=f"virman_aciklama_{vno}")
-    v_uyari = kasa.bakiye_uyarisi(R, v_kaynak, v_tutar) if v_tutar > 0 else None
+    v_uyari = kasa.bakiye_uyarisi(R, kh, v_tutar, kb) if v_tutar > 0 else None
     if v_uyari:
         st.warning(v_uyari)
     kayit_dugmesi(
         "virman", "Virmanı kaydet",
-        lambda kimlik: kasa.virman(R, K, kaynak=v_kaynak, hedef=v_hedef, tutar=v_tutar,
+        lambda kimlik: kasa.virman(R, K, kaynak=kh, hedef=hh, tutar=v_tutar,
+                                   kaynak_banka_id=kb, hedef_banka_id=hb,
                                    aciklama=v_aciklama, islem_id=kimlik),
         tur="VIRMAN", hazir=v_tutar > 0,
         basari=lambda iid: (f"Virman kaydedildi — İşlem no: {iid} — "
-                            f"{HESAP_AD[v_kaynak]} → {HESAP_AD[v_hedef]} {tl(v_tutar)}"),
+                            f"{HESAPLAR[v_kaynak]} → {HESAPLAR[v_hedef]} {tl(v_tutar)}"),
         temizle=lambda: st.session_state.__setitem__("virman_no", vno + 1))
 
 with tab_acilis:
     st.caption("Programa geçmeden önce hesaplarda bulunan para. Her hesap için bir kez girilir; "
                "yanlış girildiyse satırın kutucuğunu işaretleyip silin ve yeniden girin.")
     acilislar = kasa.gecerli_acilislar(R)
+    # Tabloda: seçilebilir hesaplar + açılışı girilmiş diğerleri (pasif banka, eski "Banka")
+    banka_adi = banka.banka_adlari(R)
+    satir_ad = dict(HESAPLAR)
+    for h in acilislar:
+        if h not in satir_ad:
+            satir_ad[h] = banka_adi.get(hesap_coz(h)[1], "Banka") if h.startswith("BANKA") \
+                else HESAP_AD.get(h, h)
     silinebilir_tablo(pd.DataFrame([{
-        "Hesap": HESAP_AD[h],
+        "Hesap": ad,
         "Açılış bakiyesi": tl(acilislar[h]["toplam"]) if h in acilislar else "—",
         "Tarih": gosterim(acilislar[h]["tarih"]) if h in acilislar else "",
         "Kayıt": str(acilislar[h]["islem_id"]) if h in acilislar else "",
-    } for h in HESAP_AD]), "kasa_acilis",
-        [str(acilislar[h]["islem_id"]) if h in acilislar else "" for h in HESAP_AD])
-    girilmemis = [h for h in HESAP_AD if h not in acilislar]
+    } for h, ad in satir_ad.items()]), "kasa_acilis",
+        [str(acilislar[h]["islem_id"]) if h in acilislar else "" for h in satir_ad])
+    girilmemis = [h for h in HESAPLAR if h not in acilislar]
     if not girilmemis:
         st.info("Tüm hesapların açılış bakiyesi girilmiş.")
     else:
         kayit_sonucu_goster("acilis")
         ano = st.session_state.get("acilis_no", 0)
         c1, c2, c3 = st.columns(3)
-        a_hesap = c1.selectbox("Hesap *", girilmemis, format_func=HESAP_AD.get, key=f"acilis_hesap_{ano}")
+        a_hesap = c1.selectbox("Hesap *", girilmemis, format_func=HESAPLAR.get,
+                               key=f"acilis_hesap_{ano}")
+        ah, ab = hesap_coz(a_hesap)
         with c2:
             a_tutar = tutar_girisi("Açılış bakiyesi *", key=f"acilis_tutar_{ano}")
         a_tarih = c3.date_input("Tarih *", value=g, max_value=g, format="DD.MM.YYYY",
@@ -173,8 +199,9 @@ with tab_acilis:
         a_aciklama = st.text_input("Açıklama", key=f"acilis_aciklama_{ano}")
         kayit_dugmesi(
             "acilis", "Açılış bakiyesini kaydet",
-            lambda kimlik: kasa.acilis_bakiyesi(R, K, hesap=a_hesap, tutar=a_tutar, tarih=a_tarih,
-                                                aciklama=a_aciklama, islem_id=kimlik),
+            lambda kimlik: kasa.acilis_bakiyesi(R, K, hesap=ah, tutar=a_tutar, tarih=a_tarih,
+                                                aciklama=a_aciklama, banka_id=ab,
+                                                islem_id=kimlik),
             tur="ACILIS", hazir=a_tutar > 0,
-            basari=lambda iid: f"Açılış bakiyesi kaydedildi — İşlem no: {iid} — {HESAP_AD[a_hesap]} {tl(a_tutar)}",
+            basari=lambda iid: f"Açılış bakiyesi kaydedildi — İşlem no: {iid} — {HESAPLAR[a_hesap]} {tl(a_tutar)}",
             temizle=lambda: st.session_state.__setitem__("acilis_no", ano + 1))
