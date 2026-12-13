@@ -33,6 +33,12 @@ c = st.columns(4)
 for i, h in enumerate(schema.KASA_HESAPLARI):
     c[i].metric(HESAP_AD[h], tl(bakiye[h]))
 c[3].metric("Toplam", tl(sum(bakiye.values())))
+_banka_bakiye = banka.banka_bakiyeleri(R)
+_banka_adlari = banka.banka_adlari(R)
+if _banka_adlari:
+    st.caption("🏦 " + " · ".join(
+        f"{_banka_adlari.get(bid, banka.SECILMEMIS_AD) if bid else banka.SECILMEMIS_AD}: {tl(t)}"
+        for bid, t in _banka_bakiye.items()))
 
 # Emojisiz kısa etiketler: telefonda (390 px) beşi tek satıra sığsın
 tab_hareket, tab_gider, tab_gunsonu, tab_virman, tab_acilis = st.tabs(
@@ -41,12 +47,29 @@ tab_hareket, tab_gider, tab_gunsonu, tab_virman, tab_acilis = st.tabs(
 with tab_hareket:
     hesap = st.radio("Hesap", ["", *schema.KASA_HESAPLARI], horizontal=True, key="kasa_hesap",
                      format_func=lambda h: HESAP_AD.get(h, "Tümü"))
+    # Banka seçilince hangi banka: Tüm bankalar / her banka (+ banka seçilmemiş eski kayıtlar)
+    banka_filtre = None
+    if hesap == "BANKA":
+        b_bakiye = banka.banka_bakiyeleri(R)
+        b_secenek = {"*": "Tüm bankalar",
+                     **{b.banka_id: b.ad for b in banka.bankalar(R)
+                        if b.aktif or b.banka_id in b_bakiye}}
+        if "" in b_bakiye:
+            b_secenek[""] = banka.SECILMEMIS_AD
+        if len(b_secenek) > 1:
+            b_sec = st.segmented_control("Hangi banka?", list(b_secenek),
+                                         format_func=b_secenek.get, default="*",
+                                         key="kasa_banka") or "*"
+            banka_filtre = None if b_sec == "*" else b_sec
+            if banka_filtre is not None:
+                st.caption(f"🏦 {b_secenek[b_sec]} bakiyesi: "
+                           f"{tl(b_bakiye.get(banka_filtre, 0))}")
     iptal_goster = st.toggle("İptal edilenleri göster", key="kasa_iptal",
                              help="Kapalıyken iptal edilen işlem ve iptal kaydı listede görünmez; "
                                   "bakiyeler değişmez.")
     try:
         d = rapor.kasa_dokumu(R, hesap=hesap or None, baslangic=bas, bitis=bit,
-                              iptaller=iptal_goster)
+                              iptaller=iptal_goster, banka=banka_filtre)
     except ValueError as e:
         st.error(str(e))
     else:
@@ -60,7 +83,7 @@ with tab_hareket:
         else:
             sirali = list(reversed(d.hareketler))
             satirlar = [{
-                "Tarih": gosterim(h.tarih), "Saat": h.tarih[11:16], "Hesap": (h.banka_ad if h.hesap == "BANKA" and h.banka_id
+                "Tarih": gosterim(h.tarih), "Saat": h.tarih[11:16], "Hesap": (h.banka_ad if h.hesap == "BANKA" and _banka_adlari
                                                     else HESAP_AD.get(h.hesap, h.hesap)),
                 "İşlem": h.islem_tipi, "Cari": h.cari_ad, "Açıklama": h.aciklama,
                 "Giriş": tl(h.tutar) if h.tutar >= 0 else "",
@@ -105,10 +128,20 @@ with tab_gider:
 with tab_gunsonu:
     gun = st.date_input("Gün", value=g, format="DD.MM.YYYY", key="gunsonu_gun")
     gs = rapor.gun_sonu(R, gun)
-    st.dataframe(pd.DataFrame([{
-        "Hesap": HESAP_AD[h.hesap], "Açılış": tl(h.acilis), "Giriş": tl(h.giris),
-        "Çıkış": tl(-h.cikis), "Kapanış": tl(h.kapanis),
-    } for h in gs.hesaplar] + [{
+    gs_satir = []
+    for h in gs.hesaplar:
+        gs_satir.append({"Hesap": HESAP_AD[h.hesap], "Açılış": tl(h.acilis),
+                         "Giriş": tl(h.giris), "Çıkış": tl(-h.cikis), "Kapanış": tl(h.kapanis)})
+        if h.hesap == "BANKA" and _banka_adlari:
+            # Banka satırının altında banka banka kırılım
+            for bid in _banka_bakiye:
+                bd = rapor.kasa_dokumu(R, hesap="BANKA", banka=bid, baslangic=gun, bitis=gun)
+                gs_satir.append({
+                    "Hesap": "  └ " + (_banka_adlari.get(bid, banka.SECILMEMIS_AD) if bid
+                                       else banka.SECILMEMIS_AD),
+                    "Açılış": tl(bd.devir), "Giriş": tl(bd.giris), "Çıkış": tl(-bd.cikis),
+                    "Kapanış": tl(bd.kapanis)})
+    st.dataframe(pd.DataFrame(gs_satir + [{
         "Hesap": "TOPLAM", "Açılış": tl(sum((h.acilis for h in gs.hesaplar), 0)),
         "Giriş": tl(gs.toplam_giris), "Çıkış": tl(-gs.toplam_cikis),
         "Kapanış": tl(gs.toplam_kapanis),

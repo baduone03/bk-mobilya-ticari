@@ -138,3 +138,13 @@ def test_eski_banka_kayitlari_secilmemis_gorunur(repo):
     assert banka.banka_bakiyeleri(repo) == {"": D("-10.00")}
     d = rapor.kasa_dokumu(repo, hesap="BANKA")
     assert d.hareketler[0].banka_ad == banka.SECILMEMIS_AD
+
+
+def test_gider_listesinde_banka_adi(repo, ortam):
+    z = ortam["z"]
+    gider.gider(repo, K, kategori="Kira", tutar=300, odeme_hesabi="BANKA", banka_id=z)
+    tahsilat.tahsilat(repo, K, cari_id=ortam["m"], tutar=1000, odeme_hesabi="POS",
+                      komisyon_orani="2,99", banka_id=z)
+    nasil = {g.kategori: g.nasil for g in rapor.gider_listesi(repo)}
+    assert nasil["Kira"] == "Banka (Ziraat)"
+    assert nasil["POS komisyonu"] == "QNBpay → Ziraat"
