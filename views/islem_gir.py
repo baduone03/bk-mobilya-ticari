@@ -462,7 +462,8 @@ def tahsilat_ekrani() -> None:
                        help="Cariye aktar: para kasaya girmeden başka bir cariye gitti "
                             "(ör. müşterinin ödemesi doğrudan tedarikçiye yapıldı). "
                             "Kasa değişmez; müşterinin borcu ve tedarikçiye borcumuz azalır.")
-    hedef_id = None
+    hedef_id = pos_hedef_id = None
+    pos_aktar = False
     komisyon_orani, komisyon, oran_hatali, pos_taksit = 0, 0, False, 0
     if t_hesap == "POS":
         # Çekim şekli seçilir; oran Ayarlar > POS komisyon oranları'ndan gelir.
@@ -484,10 +485,25 @@ def tahsilat_ekrani() -> None:
             if komisyon >= t_tutar:
                 st.error("Komisyon tahsilat tutarından küçük olmalı.")
                 oran_hatali = True
-            else:
-                st.info(f"Kesinti ({ayarlar.taksit_adi(pos_taksit)} "
-                        f"{tahsilat.oran_metni(komisyon_orani)}) **gider**: {tl(komisyon)}  \n"
-                        f"POS'a geçen **gelir**: {tl(t_tutar - komisyon)}")
+        pos_aktar = st.toggle(
+            "Parayı cariye aktar", key=f"tah_pos_aktar_{v}",
+            help="Kart bizim POS'umuzdan çekildi ama paranın tamamı bir cariye (ör. "
+                 "tedarikçiye) gitti. Tahsilat, komisyon gideri ve o cariye ödeme tek "
+                 "kayıtta yazılır; silince üçü birlikte geri alınır.")
+        if pos_aktar:
+            pos_hedef_id = aktarim_secimi(f"tah_pos_hedef_{tcid}_{v}", giris=True,
+                                          tutar=t_tutar, haric=tcid)
+        if komisyon > 0 and not oran_hatali and not pos_aktar:
+            st.info(f"Kesinti ({ayarlar.taksit_adi(pos_taksit)} "
+                    f"{tahsilat.oran_metni(komisyon_orani)}) **gider**: {tl(komisyon)}  \n"
+                    f"POS'a geçen **gelir**: {tl(t_tutar - komisyon)}")
+        if pos_aktar and pos_hedef_id and t_tutar > 0 and not oran_hatali:
+            hedef_kisa = cari_etiket.get(pos_hedef_id, "")
+            st.info(f"**Müşteri borcu −{tl(t_tutar)}** · Komisyon {tl(komisyon)} · "
+                    f"**{hedef_kisa} hesabına aktarılan {tl(t_tutar)}**  \n"
+                    f"POS hesabında giriş {tl(t_tutar)} ve çıkış {tl(t_tutar)} görünür; "
+                    + (f"komisyon kadar ({tl(komisyon)}) eksi kalır." if komisyon > 0
+                       else "POS bakiyesi değişmez."))
     if t_hesap == schema.CARI_AKTARIM:
         # Tedarikçiler önce; müşterinin kendisi ve Perakende Müşteri hariç.
         hmap = {c.cari_id: c for c in sorted(
@@ -520,17 +536,22 @@ def tahsilat_ekrani() -> None:
             lambda kimlik: tahsilat.tahsilat(R, K, cari_id=tcid, tutar=t_tutar, odeme_hesabi=t_hesap,
                                              aciklama=t_aciklama, hedef_cari_id=hedef_id,
                                              komisyon_orani=komisyon_orani,
-                                             pos_taksit=pos_taksit, islem_id=kimlik),
+                                             pos_taksit=pos_taksit,
+                                             pos_aktarim_cari_id=pos_hedef_id if pos_aktar else None,
+                                             islem_id=kimlik),
             tur="TAHSILAT",
             hazir=(t_tutar > 0 and not oran_hatali
-                   and (t_hesap != schema.CARI_AKTARIM or bool(hedef_id))),
+                   and (t_hesap != schema.CARI_AKTARIM or bool(hedef_id))
+                   and (not pos_aktar or bool(pos_hedef_id))),
             basari=lambda s: (f"Tahsilat kaydedildi — İşlem no: {s.islem_id} — {tmmap[tcid].ad} "
                               f"{tl(t_tutar)} "
                               + (f"→ {hedef_ad} hesabına aktarıldı" if t_hesap == schema.CARI_AKTARIM
                                  else f"({HESAP_AD[t_hesap]})")
                               + f", {s.taksit_sayisi} taksite işlendi."
                               + (f" POS komisyonu {tl(s.komisyon)} gider yazıldı."
-                                 if s.komisyon > 0 else "")),
+                                 if s.komisyon > 0 else "")
+                              + (f" {tl(s.aktarilan)} {s.aktarim_cari_ad} hesabına aktarıldı."
+                                 if s.aktarilan > 0 else "")),
             temizle=lambda: surum_artir("tahsilat"))
 
 

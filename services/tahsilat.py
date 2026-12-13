@@ -24,6 +24,14 @@ hesabından tutarın TAMAMI düşer (cari alacak + tutar, kasa POS + tutar) ve
 tutar × oran / 100 kadar komisyon, aynı atomik yazımda bağlı bir GİDER işlemi olarak
 yazılır (kategori "POS komisyonu", kasa POS − komisyon). Gider kimliği tahsilattan
 türetilir (THS-… → GDR-…-K); tahsilat iptal edilince bu gider de iptal edilir.
+
+POS TAHSİLATINI CARİYE AKTARMA (yalnızca odeme_hesabi = POS, `pos_aktarim_cari_id`):
+müşteri kartı bizim POS'umuzdan çeker, paranın TAMAMI bir cariye (ör. tedarikçiye)
+aktarılır. Aynı atomik yazımda tahsilat + komisyon gideri + bağlı bir ÖDEME işlemi
+yazılır: kimlik tahsilattan türetilir (THS-… → ODM-…-A), kasa POS − tutar, hedef cariye
+cari borç + tutar (tedarikçiye borcumuz azalır). POS hesabında giriş ve çıkış görünür;
+komisyon bizden düşer (POS'ta −komisyon kalır). Tahsilat iptal edilince bağlı ödeme de
+iptal edilir; ödeme tek başına da iptal edilebilir.
 """
 from __future__ import annotations
 
@@ -49,6 +57,13 @@ def komisyon_gider_id(tahsilat_id: str) -> str:
     kimlik = metin(tahsilat_id)
     govde = kimlik.split("-", 1)[1] if "-" in kimlik else kimlik
     return f"GDR-{govde}-K"
+
+
+def pos_aktarim_id(tahsilat_id: str) -> str:
+    """POS tahsilatının cariye aktarıldığı bağlı ÖDEME işleminin kimliği."""
+    kimlik = metin(tahsilat_id)
+    govde = kimlik.split("-", 1)[1] if "-" in kimlik else kimlik
+    return f"ODM-{govde}-A"
 
 
 def komisyon_orani_coz(oran) -> Decimal:
@@ -163,22 +178,28 @@ class TahsilatSonucu:
     dagitim: Dagitim
     taksit_sayisi: int = 0
     komisyon: Decimal = SIFIR
+    aktarilan: Decimal = SIFIR   # POS tahsilatından cariye aktarılan (bağlı ÖDEME)
+    aktarim_cari_ad: str = ""
     zaten_kayitli: bool = False  # aynı kimlikle önceki deneme yazılmıştı
 
 
 def _mevcut_tahsilat(repo: Repo, islem: dict) -> TahsilatSonucu:
     iid = str(islem["islem_id"])
     kom = repo.find(schema.ISLEMLER, komisyon_gider_id(iid))
+    akt = repo.find(schema.ISLEMLER, pos_aktarim_id(iid))
+    hedef = repo.find(schema.CARILER, str(akt["cari_id"])) if akt else None
     return TahsilatSonucu(islem_id=iid, dagitim=Dagitim(), zaten_kayitli=True,
                           taksit_sayisi=len(dagitimlar(repo, iid)),
-                          komisyon=yuvarla(kom["toplam"]) if kom else SIFIR)
+                          komisyon=yuvarla(kom["toplam"]) if kom else SIFIR,
+                          aktarilan=yuvarla(akt["toplam"]) if akt else SIFIR,
+                          aktarim_cari_ad=metin(hedef["ad"]) if hedef else "")
 
 
 @islem_servisi("TAHSILAT", mevcut=_mevcut_tahsilat)
 def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
              taksit_id: str | None = None, aciklama: str = "", hedef_cari_id: str | None = None,
-             komisyon_orani=0, pos_taksit: int = 0, zaman: datetime | None = None,
-             islem_id: str) -> TahsilatSonucu:
+             komisyon_orani=0, pos_taksit: int = 0, pos_aktarim_cari_id: str | None = None,
+             zaman: datetime | None = None, islem_id: str) -> TahsilatSonucu:
     """Kilit altında çalışır: açık taksitler güncel okunur, dağıtılır ve kasa, cari,
     dağılım ve taksit güncellemeleri TEK atomik yazımda kaydedilir."""
     musteri = _musteri(repo, cari_id)
@@ -194,6 +215,11 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
         raise IsKuraliHatasi("Komisyon yalnızca POS ile tahsilatta girilir.")
     if komisyon >= miktar and komisyon > 0:
         raise IsKuraliHatasi("Komisyon tahsilat tutarından küçük olmalı.")
+    pos_hedef = None
+    if metin(pos_aktarim_cari_id):
+        if hesap != "POS":
+            raise IsKuraliHatasi("Parayı cariye aktarma yalnızca POS ile tahsilatta seçilir.")
+        pos_hedef = _hedef_cari(repo, pos_aktarim_cari_id, musteri)
     dagitim = dagitim_hesapla(taksit_srv.acik_taksitler(repo, musteri["cari_id"]),
                               miktar, taksit_id or None)
     an = zaman or simdi()
@@ -247,10 +273,33 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
         })
         p.ekle(schema.LOG, log_satiri(kullanici, "GIDER", gid,
                                       f"{POS_KOMISYON_KATEGORI} {tl(komisyon)} ({om}, {islem_id})"))
+    if pos_hedef is not None:
+        oid = pos_aktarim_id(islem_id)
+        hedef_ad, musteri_ad = metin(pos_hedef["ad"]), metin(musteri["ad"])
+        p.ekle(schema.ISLEMLER, {
+            "islem_id": oid, "tarih": tarih, "tip": "ODEME", "cari_id": pos_hedef["cari_id"],
+            "ara_toplam": miktar, "indirim": 0, "toplam": miktar, "pesinat": 0,
+            "odeme_hesabi": hesap,
+            "aciklama": f"POS tahsilatı aktarıldı ({musteri_ad} tahsilatı {islem_id})",
+            "kullanici": kullanici, "iptal": 0,
+        })
+        p.ekle(schema.KASA_HAREKETLERI, {
+            "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": hesap,
+            "tutar": -miktar, "islem_id": oid, "aciklama": f"Cariye aktarım: {hedef_ad}",
+        })
+        p.ekle(schema.CARI_HAREKETLERI, {
+            "hareket_id": yeni_id("cari_hareket"), "tarih": tarih,
+            "cari_id": pos_hedef["cari_id"], "borc": miktar, "alacak": 0, "islem_id": oid,
+            "aciklama": f"Ödeme (POS tahsilatından: {musteri_ad})",
+        })
+        p.ekle(schema.LOG, log_satiri(kullanici, "ODEME", oid,
+                                      f"{tl(miktar)} (POS → {hedef_ad}, tahsilat {islem_id})"))
     yer = f"→ {metin(hedef['ad'])} hesabına" if hedef is not None else f"({hesap})"
     detay = f"{tl(miktar)} {yer}, {len(dagitim.uygulamalar)} taksite dağıtıldı"
     if komisyon > 0:
         detay += f", POS komisyonu {tl(komisyon)} gider yazıldı"
+    if pos_hedef is not None:
+        detay += f", tamamı {metin(pos_hedef['ad'])} hesabına aktarıldı"
     if dagitim.dagitilmayan > 0:
         detay += f", {tl(dagitim.dagitilmayan)} fazla ödeme (müşteriye borcumuz)"
     p.ekle(schema.LOG, log_satiri(kullanici, "TAHSILAT", islem_id, detay))
@@ -261,7 +310,9 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
         })
     p.yaz(repo)
     return TahsilatSonucu(islem_id=islem_id, dagitim=dagitim,
-                          taksit_sayisi=len(dagitim.uygulamalar), komisyon=komisyon)
+                          taksit_sayisi=len(dagitim.uygulamalar), komisyon=komisyon,
+                          aktarilan=miktar if pos_hedef is not None else SIFIR,
+                          aktarim_cari_ad=metin(pos_hedef["ad"]) if pos_hedef is not None else "")
 
 
 def aktarim_hedefi(repo: Repo, islem: dict) -> dict | None:

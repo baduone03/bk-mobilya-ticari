@@ -170,9 +170,9 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
         n = len({str(d["taksit_id"]) for d in _bagli(repo, schema.TAHSILAT_DAGITIMLARI, iid)})
         if n:
             o.uyarilar.append(f"{n} taksitin ödenen tutarı geri alınacak.")
-        k = _bagli_komisyon(repo, i)
-        if k is not None:
-            o.uyarilar.append(f"Bu tahsilatın POS komisyonu gideri ({tl(k['toplam'])}, "
+        for k in _bagli_islemler(repo, i):
+            ad = "POS komisyonu gideri" if metin(k["tip"]) == "GIDER" else "cariye aktarılan ödemesi"
+            o.uyarilar.append(f"Bu tahsilatın {ad} ({tl(k['toplam'])}, "
                               f"{k['islem_id']}) de iptal edilecek.")
 
     # Stoktan düşen iptaller (alış, artı sayım) eksi stoğa yol açabilir
@@ -189,12 +189,18 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
 # ---------------------------------------------------------------------------
 # İptal
 # ---------------------------------------------------------------------------
-def _bagli_komisyon(repo: Repo, i: dict) -> dict | None:
-    """Tahsilata bağlı, iptal edilmemiş POS komisyonu gideri (yoksa None)."""
+def _bagli_islemler(repo: Repo, i: dict) -> list[dict]:
+    """Tahsilata bağlı, iptal edilmemiş işlemler: POS komisyonu gideri ve POS
+    tahsilatının cariye aktarıldığı ödeme (tahsilatla birlikte iptal edilir)."""
     if metin(i["tip"]) != "TAHSILAT":
-        return None
-    k = repo.find(schema.ISLEMLER, tahsilat_srv.komisyon_gider_id(str(i["islem_id"])))
-    return k if k is not None and not aktif_mi(k["iptal"]) else None
+        return []
+    iid = str(i["islem_id"])
+    bagli = []
+    for kimlik in (tahsilat_srv.komisyon_gider_id(iid), tahsilat_srv.pos_aktarim_id(iid)):
+        k = repo.find(schema.ISLEMLER, kimlik)
+        if k is not None and not aktif_mi(k["iptal"]):
+            bagli.append(k)
+    return bagli
 
 
 def _iptal_paketle(repo: Repo, p: YazmaPaketi, i: dict, kullanici: str, sebep: str,
@@ -293,8 +299,7 @@ def iptal_et(repo: Repo, kullanici: str, islem_id: str, sebep: str) -> str:
     zaman = iso_zaman()
     p = YazmaPaketi()
     iptal_ref = _iptal_paketle(repo, p, i, kullanici, sebep, zaman)
-    bagli = _bagli_komisyon(repo, i)
-    if bagli is not None:  # POS komisyonu gideri tahsilatla birlikte iptal edilir
+    for bagli in _bagli_islemler(repo, i):  # komisyon gideri ve cariye aktarılan ödeme
         _iptal_paketle(repo, p, bagli, kullanici, f"{sebep} (tahsilat {iid} iptali)",
                        zaman, iptal_ref)
     # Yanıt kaybolursa: işlem bu iptal kimliğiyle işaretlenmiş mi?
