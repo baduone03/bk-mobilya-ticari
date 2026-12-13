@@ -371,16 +371,21 @@ def test_urun_silme_ekrani(at):
 def test_yeni_urun_tek_adimda_fiyat_ve_stokla(at):
     R = at.session_state["repo"]
     at.switch_page("views/stok.py").run()
-    ad = [t for t in at.text_input if t.label == "Ürün adı *"][0]
-    ad.input("Deneme Dolap")
-    [t for t in at.text_input if t.label == "Renk"][0].input("Beyaz")
-    at.text_input(key="yu_alis").input("1000")
-    at.text_input(key="yu_satis").input("2.500")
-    at.number_input(key="yu_acilis").set_value(4)
+    # renk, ebat, kategori, açıklama sorulmaz; form yok (fiyat kutudan çıkınca biçimlenir)
+    yeni = [t.label for t in [*at.text_input, *at.text_area, *at.number_input]
+            if t.key and t.key.startswith("yu_")]
+    assert sorted(yeni) == sorted(["Ürün adı *", "Alış fiyatı (₺)", "Satış fiyatı (₺)",
+                                   "Açılış stoğu", "Kritik seviye"])
+    at.text_input(key="yu_ad_0").input("Deneme Dolap Beyaz")
+    at.text_input(key="yu_alis_0").input("3000").run()
+    assert at.text_input(key="yu_alis_0").value == "3.000,00"   # kutudan çıkınca biçim
+    at.text_input(key="yu_satis_0").input("4500,5")
+    at.number_input(key="yu_acilis_0").set_value(4)
     _dugme(at, "Ürünü kaydet").click().run()
     _hatasiz(at)
-    v = next(x for x in stok.varyant_listesi(R) if x.urun_ad == "Deneme Dolap")
-    assert (v.renk, v.alis_fiyat, v.satis_fiyat, v.stok) == ("Beyaz", 1000, 2500, 4)
+    v = next(x for x in stok.varyant_listesi(R) if x.urun_ad == "Deneme Dolap Beyaz")
+    assert (v.renk, v.alis_fiyat, v.satis_fiyat, v.stok) == ("", 3000, Decimal("4500.50"), 4)
+    assert at.text_input(key="yu_ad_1").value == ""   # kayıttan sonra kutular boş
 
 
 def _sil_penceresi_ekrani():
