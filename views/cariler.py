@@ -87,7 +87,7 @@ with tab_liste:
                     st.caption(f"{len(gecmis)} alışveriş · toplam "
                                f"{tl(sum((i.toplam for i in gecmis), 0))} · "
                                f"güncel durum: {durum(sc.bakiye)} {tl(abs(sc.bakiye))}. "
-                               "Satıra dokunun: fişi açılır.")
+                               "Satırın kutucuğunu işaretleyin: fişi ve işlem kutusu açılır.")
                     gsec = silinebilir_tablo(pd.DataFrame([{
                         "Tarih": gosterim(i.tarih), "İşlem": i.tip_ad,
                         "Ürünler": dokum.urun_ozeti(i), "Tutar": tl(i.toplam),
@@ -181,9 +181,8 @@ with tab_ekstre:
             st.info("Bu cariyle henüz alışveriş ya da ödeme yok." if tum_gecmis
                     else "Bu tarih aralığında hareket yok.")
         else:
-            st.caption("👆 Bir satıra dokunun: o işlemin fişi (ne, ne zaman, ne kadar) "
-                       "tablonun altında açılır. Silmek için satır başındaki kutucuğu "
-                       "işaretleyip sağ üstteki 🗑'e basın.")
+            st.caption("☑️ Satırın başındaki kutucuğu işaretleyin: tablonun altında işlem "
+                       "kutusu (sil) ve o işlemin fişi (ne, ne zaman, ne kadar) açılır.")
             esec = silinebilir_tablo(
                 pd.DataFrame([{
                     "Tarih": gosterim(s.tarih), "İşlem": s.islem, "Ne": s.icerik,

@@ -535,7 +535,7 @@ def gider_ekrani() -> None:
             "Açıklama": i["aciklama"],
         } for i in son]), "son_giderler", [str(i["islem_id"]) for i in son])
         st.caption("İptal edilen (silinen) giderler kasaya ve raporlara yansımaz. Silmek için "
-                   "satır başındaki kutucuğu işaretleyip tablonun sağ üstündeki 🗑'e basın.")
+                   "satır başındaki kutucuğu işaretleyin; tablonun altında işlem kutusu açılır.")
 
 
 # ---------------------------------------------------------------------------

@@ -66,7 +66,7 @@ with tab_hareket:
                 "Çıkış": tl(-h.tutar) if h.tutar < 0 else "",
                 **({"Bakiye": tl(h.bakiye)} if hesap else {}),
             } for h in sirali]
-            st.caption("☑️ Satır başındaki kutucuğu işaretleyin, tablonun sağ üstündeki 🗑 ile silin.")
+            st.caption("☑️ Yanlış girdiğiniz satırın başındaki kutucuğu işaretleyin; tablonun altında ne yapılacağını seçeceğiniz kutu açılır.")
             silinebilir_tablo(pd.DataFrame(satirlar), "kasa_hareket",
                               [h.islem_id for h in sirali])
             if not hesap:
@@ -95,7 +95,7 @@ with tab_gider:
                 kirilim = rapor.gider_kirilimi(R, g_bas, g_bit)
                 st.dataframe(pd.DataFrame([{"Kategori": k, "Toplam": tl(t)}
                                            for k, t in kirilim.items()]), hide_index=True)
-            st.caption("☑️ Satır başındaki kutucuğu işaretleyin, tablonun sağ üstündeki 🗑 ile silin.")
+            st.caption("☑️ Yanlış girdiğiniz satırın başındaki kutucuğu işaretleyin; tablonun altında ne yapılacağını seçeceğiniz kutu açılır.")
             silinebilir_tablo(pd.DataFrame([{
                 "Tarih": gosterim(x.tarih), "Kategori": x.kategori, "Tutar": tl(x.tutar),
                 "Nasıl": x.nasil, "Açıklama": x.aciklama, "İşlem no": x.islem_id,
