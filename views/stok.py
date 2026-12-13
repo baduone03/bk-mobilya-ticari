@@ -146,40 +146,34 @@ with tab_liste:
                     urun_sil_penceresi([v.varyant_id for v in secilen])
 
 # ---------------------------------------------------------------------------
-# Yeni ürün: ad + renk + ebat + fiyatlar + açılış stoğu → satışa hazır
+# Yeni ürün: ad + fiyatlar + açılış stoğu → satışa hazır
+# Form KULLANILMAZ: fiyat kutusundan çıkınca "3.000,00" biçimine girsin (form içinde
+# kutular yalnızca kaydette yenilenir). Kayıttan sonra sürüm artar, kutular boşalır.
 # ---------------------------------------------------------------------------
 with tab_yeni:
-    st.caption("Her renk/ebat ayrı ürün olarak girilir. Aynı adla farklı renk veya ebatta "
-               "ürün açabilirsiniz.")
-    with st.form("urun_ekle", clear_on_submit=True):
-        ad = st.text_input("Ürün adı *", placeholder="ör. Gardırop 3 Kapılı")
-        c1, c2 = st.columns(2)
-        renk = c1.text_input("Renk", placeholder="ör. Ceviz")
-        ebat = c2.text_input("Ebat", placeholder="ör. 180x60x210")
-        c3, c4 = st.columns(2)
-        with c3:
-            alis = tutar_girisi("Alış fiyatı", key="yu_alis")
-        with c4:
-            satis = tutar_girisi("Satış fiyatı", key="yu_satis")
-        c5, c6 = st.columns(2)
-        with c5:
-            acilis = adet_girisi("Açılış stoğu", key="yu_acilis",
-                                 yardim="Elde mevcut adet. Sayım kaydı olarak girilir.")
-        with c6:
-            kritik = adet_girisi("Kritik seviye", key="yu_kritik",
-                                 yardim="Stok bu sayıya veya altına düşünce uyarı verilir. 0 = uyarı yok.")
-        kat = st.text_input("Kategori", placeholder="ör. Yatak Odası",
-                            help="Mevcut: " + (", ".join(kategoriler) or "—"))
-        acik = st.text_area("Açıklama", height=80)
-        if st.form_submit_button("Ürünü kaydet", type="primary"):
-            etiket = " – ".join(x for x in (ad.strip(), renk.strip(), ebat.strip()) if x)
-            kaydet("urun_ekle",
-                   lambda: stok.urun_ekle_tam(R, K, ad=ad, kategori=kat, aciklama=acik,
-                                              renk=renk, ebat=ebat, alis_fiyat=alis,
-                                              satis_fiyat=satis, kritik_seviye=kritik,
-                                              acilis_stogu=acilis),
-                   basari=f"Ürün eklendi: {etiket}",
-                   imza=(ad.strip().casefold(), renk.strip().casefold(), ebat.strip().casefold()))
+    yv = st.session_state.setdefault("yu_surum", 0)
+    st.caption("Renk veya ebat farklıysa ürün adına yazın (ör. Gardırop 3 Kapılı Ceviz).")
+    ad = st.text_input("Ürün adı *", placeholder="ör. Gardırop 3 Kapılı", key=f"yu_ad_{yv}")
+    c3, c4 = st.columns(2)
+    with c3:
+        alis = tutar_girisi("Alış fiyatı", key=f"yu_alis_{yv}")
+    with c4:
+        satis = tutar_girisi("Satış fiyatı", key=f"yu_satis_{yv}")
+    c5, c6 = st.columns(2)
+    with c5:
+        acilis = adet_girisi("Açılış stoğu", key=f"yu_acilis_{yv}",
+                             yardim="Elde mevcut adet. Sayım kaydı olarak girilir.")
+    with c6:
+        kritik = adet_girisi("Kritik seviye", key=f"yu_kritik_{yv}",
+                             yardim="Stok bu sayıya veya altına düşünce uyarı verilir. 0 = uyarı yok.")
+    if st.button("Ürünü kaydet", type="primary", key=f"yu_kaydet_{yv}"):
+        def _ekle():
+            vid = stok.urun_ekle_tam(R, K, ad=ad, alis_fiyat=alis, satis_fiyat=satis,
+                                     kritik_seviye=kritik, acilis_stogu=acilis)
+            st.session_state["yu_surum"] = yv + 1   # başarıda kutular boşalır
+            return vid
+        kaydet("urun_ekle", _ekle, basari=f"Ürün eklendi: {ad.strip()}",
+               imza=(ad.strip().casefold(),))
 
 
 # ---------------------------------------------------------------------------
