@@ -214,6 +214,34 @@ _RAKAM_KLAVYESI = """
 """
 
 
+# Seçim kutuları (selectbox/multiselect) aynı zamanda arama kutusudur: telefonda dokununca
+# klavye açılır ve seçimden sonra imleç kutuda kalır. Listeden bir seçenek seçilince kutudan
+# çıkılır (blur): klavye kapanır, imleç kaybolur. Yazarak arama aynen çalışır.
+_SECIM_KLAVYESI = """
+<script>
+(function () {
+  if (window.__bkSecimKlavyesi) return;
+  window.__bkSecimKlavyesi = true;
+  function birak() {
+    var el = document.activeElement;
+    if (el && el.tagName === "INPUT" &&
+        el.closest('[data-testid="stSelectbox"], [data-testid="stMultiSelect"]')) {
+      el.blur();
+    }
+  }
+  function sonra() { setTimeout(birak, 60); setTimeout(birak, 300); }
+  document.addEventListener("click", function (e) {
+    if (e.target.closest && e.target.closest('[role="option"]')) sonra();
+  }, true);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && e.target.closest &&
+        e.target.closest('[data-testid="stSelectbox"], [data-testid="stMultiSelect"]')) sonra();
+  }, true);
+})();
+</script>
+"""
+
+
 # Telefonda "Ana Ekrana Ekle" ile uygulama gibi açılsın: simge, ad, manifest.
 # Dosyalar static/ klasöründen sunulur (config.toml: server.enableStaticServing).
 # Streamlit Cloud uygulamayı aynı alan adındaki bir çerçevede çalıştırdığı için etiketler
@@ -255,6 +283,7 @@ def stil_yukle() -> None:
     st.session_state[_HATALI_TUTAR] = set()     # her çalıştırmanın başında
     st.markdown(_STIL, unsafe_allow_html=True)
     st.html(_RAKAM_KLAVYESI, unsafe_allow_javascript=True)
+    st.html(_SECIM_KLAVYESI, unsafe_allow_javascript=True)
     st.html(_UYGULAMA_KIMLIGI, unsafe_allow_javascript=True)
 
 
