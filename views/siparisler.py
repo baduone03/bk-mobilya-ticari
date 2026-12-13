@@ -1,5 +1,4 @@
 """Siparişler: tedarikçiye kime ne sipariş edildiği, kalem kalem; teslim alma ve iptal."""
-from datetime import timedelta
 from decimal import Decimal
 
 import pandas as pd
@@ -10,7 +9,7 @@ from services import cari, stok
 from services import kart as kart_srv
 from services import siparis as srv
 from utils.para import tl
-from utils.tarih import bugun, gosterim
+from utils.tarih import gosterim
 from views.ortak import (
     adet_girisi, bekleyen_bildirimi_goster, kaydet, kayit_dugmesi, kayit_sonucu_goster,
     kullanici, repo, tutar_girisi, tutar_hatasi_var,
@@ -28,7 +27,6 @@ ODEME_AD = {"VERESIYE": "Veresiye (tedarikçiye borç)", "NAKIT": "Nakit", "BANK
             "POS": "POS", **{kid: k.etiket for kid, k in KARTLAR.items()}}
 tum = srv.siparisler(R)
 acik = [s for s in tum if s.acik]
-g = bugun()
 
 
 def surum(ad: str) -> int:
@@ -40,10 +38,8 @@ def surum_artir(ad: str) -> None:
 
 
 def durum_metni(s, k) -> str:
-    d = srv.DURUM_AD.get(k.durum, k.durum)
-    if k.kalan > 0 and s.gecikmis(g):
-        return f"⚠️ Gecikti · {d}"
-    return d
+    # Beklenen teslim tarihi ekranda kullanılmaz (kullanıcı isteği); gecikme gösterilmez
+    return srv.DURUM_AD.get(k.durum, k.durum)
 
 
 st.title("📦 Siparişler")
@@ -52,9 +48,8 @@ tab_liste, tab_yeni, tab_teslim, tab_iptal = st.tabs(
 
 # ---------------------------------------------------------------------------
 with tab_liste:
-    gecikmis = [s for s in acik if s.gecikmis(g)]
     st.markdown(f"**{len(acik)}** açık sipariş · **{sum(k.kalan for s in acik for k in s.kalemler)}**"
-                f" adet ürün bekliyor" + (f" · ⚠️ **{len(gecikmis)}** sipariş gecikti" if gecikmis else ""))
+                f" adet ürün bekliyor")
     c1, c2 = st.columns([1, 1])
     filtre = c1.radio("Göster", ["Bekleyenler", "Tümü"], horizontal=True, key="sip_filtre")
     ted_sec = c2.selectbox("Tedarikçi", ["*"] + sorted({s.tedarikci_id for s in tum}),
@@ -79,7 +74,6 @@ with tab_liste:
             "Tedarikçi": s.tedarikci_ad, "Ürün": k.urun, "Adet": k.adet, "Gelen": k.gelen,
             "Kalan": k.kalan, "Durum": durum_metni(s, k), "Kimin için": s.musteri_ad,
             "Sipariş tarihi": gosterim(s.tarih),
-            "Beklenen": gosterim(s.beklenen_tarih) if s.beklenen_tarih else "",
             "Birim fiyat": tl(k.birim_fiyat) if k.birim_fiyat else "",
             "Not": k.notlar, "Sipariş no": s.siparis_id,
         } for s, kalemler in gosterilen for k in kalemler]), hide_index=True)
@@ -88,8 +82,6 @@ with tab_liste:
             with st.container(border=True):
                 ust = f"**{s.tedarikci_ad}**" + (f" · {s.musteri_ad} için" if s.musteri_ad else "")
                 alt = [f"Sipariş {gosterim(s.tarih)}"]
-                if s.beklenen_tarih:
-                    alt.append(("⚠️ " if s.gecikmis(g) else "") + f"beklenen {gosterim(s.beklenen_tarih)}")
                 alt.append(srv.DURUM_AD.get(s.durum, s.durum))
                 st.markdown(f"{ust}  \n:gray[{' · '.join(alt)}]")
                 for k in kalemler:
@@ -126,10 +118,6 @@ with tab_yeni:
         mus_id = st.selectbox("Kimin için (müşteri, isteğe bağlı)", list(musteriler), index=None,
                               placeholder="Mağaza için ise boş bırakın", key=f"sip_yeni_mus_{v}",
                               format_func=lambda i: musteriler[i].etiket)
-        tarihli = st.toggle("Beklenen teslim tarihi var", key=f"sip_yeni_tarihli_{v}")
-        beklenen = (st.date_input("Beklenen tarih", value=g + timedelta(days=14),
-                                  format="DD.MM.YYYY", key=f"sip_yeni_tarih_{v}")
-                    if tarihli else None)
 
         sepet: list[dict] = st.session_state.setdefault("sip_sepet", [])
         vid = st.selectbox("Kalem ekle", list(varyantlar), index=None, key=f"sip_yeni_var_{v}",
@@ -184,7 +172,7 @@ with tab_yeni:
         kayit_dugmesi(
             "siparis", "✔ Siparişi kaydet",
             lambda kimlik: srv.siparis_ver(R, K, tedarikci_id=ted_id, musteri_id=mus_id,
-                                           beklenen_tarih=beklenen, kalemler=list(sepet),
+                                           beklenen_tarih=None, kalemler=list(sepet),
                                            aciklama=aciklama, siparis_id=kimlik),
             tur="siparis", hazir=bool(ted_id and sepet), durum_sorgu=sorgu, temizle=temizle,
             basari=lambda sid: (f"Sipariş kaydedildi — {tedarikciler[ted_id].ad}, "
