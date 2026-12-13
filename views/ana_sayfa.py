@@ -1,7 +1,8 @@
 """Ana Sayfa: işletme logosu, ortalanmış kalın "BK Mobilya" başlığı ve kritik stok.
 
-Logo `static/logo.png` (enableStaticServing ile /app/static/): özgün logonun tam
-çözünürlüklü, koyu arka planı kaldırılmış (saydam) hali; telefonda keskin görünür.
+Logo `static/logo.jpg` (enableStaticServing ile /app/static/) özgün dosyadır, yeniden
+sıkıştırılmaz. Logonun kendi koyu zeminiyle aynı tonda bir kartın içinde durur; kenarları
+kart zeminine yumuşakça erir.
 """
 import html
 
@@ -15,21 +16,33 @@ R = repo()
 
 st.html("""
 <style>
-  .bk-kapak { display: flex; flex-direction: column; align-items: center;
-              text-align: center; padding: 8px 0 4px; }
-  .bk-kapak img { width: min(240px, 62vw); height: auto;
-                  filter: drop-shadow(0 4px 10px rgba(0,0,0,.15)); }
-  .bk-kapak h1 { margin: 18px 0 0; padding: 0; font-weight: 800; font-size: 2.1rem;
-                 letter-spacing: .02em; line-height: 1.15; }
+  /* Logonun kendi koyu zemini ile aynı tonda kart: logo kenarları bu zemine erir. */
+  .bk-kapak { display: flex; flex-direction: column; align-items: center; text-align: center;
+              border-radius: 20px; padding: 18px 12px 22px; overflow: hidden;
+              background: linear-gradient(160deg, #31353a 0%, #25282c 40%, #16191c 72%,
+                                          #121417 100%);
+              box-shadow: 0 10px 28px rgba(0,0,0,.25); }
+  .bk-kapak img { display: block; width: min(300px, 76vw); height: auto;
+                  -webkit-mask-image:
+                    linear-gradient(to right, transparent, #000 7%, #000 93%, transparent),
+                    linear-gradient(to bottom, transparent, #000 6%, #000 98.5%, transparent);
+                  -webkit-mask-composite: source-in;
+                  mask-image:
+                    linear-gradient(to right, transparent, #000 7%, #000 93%, transparent),
+                    linear-gradient(to bottom, transparent, #000 6%, #000 98.5%, transparent);
+                  mask-composite: intersect; }
+  .bk-kapak h1 { margin: 14px 0 0; padding: 0; font-weight: 800; font-size: 2.1rem;
+                 letter-spacing: .03em; line-height: 1.15; color: #e7c9a2; }
   .bk-kapak .cizgi { width: 56px; height: 3px; border-radius: 2px; margin: 12px auto 0;
-                     background: linear-gradient(90deg, #b08354, #1f6b4a); }
+                     background: linear-gradient(90deg, #b08354, #1f8a5c); }
 </style>
 <div class="bk-kapak">
-  <img src="app/static/logo.png" alt="BK Mobilya logosu">
+  <img src="app/static/logo.jpg" alt="BK Mobilya logosu">
   <h1>BK Mobilya</h1>
   <div class="cizgi"></div>
 </div>
 """)
+
 
 # --- Kritik stok -----------------------------------------------------------------
 kritik = stok.kritik_varyantlar(R)

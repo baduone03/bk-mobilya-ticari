@@ -61,7 +61,7 @@ def test_ana_sayfa_logo_baslik_ve_kritik_stok(at):
     assert not [b for b in at.button if "Satış gir" in b.label or "Tahsil et" in b.label]
     assert not at.expander and not at.metric
     metin = " ".join(str(h.proto.body) for h in at.get("html"))
-    assert "app/static/logo.png" in metin and "<h1>BK Mobilya</h1>" in metin
+    assert "app/static/logo.jpg" in metin and "<h1>BK Mobilya</h1>" in metin
     assert "Kritik stok" in metin and "🏠" not in metin
 
 
