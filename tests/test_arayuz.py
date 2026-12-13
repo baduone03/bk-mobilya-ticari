@@ -217,6 +217,29 @@ def test_tahsilat_cariye_aktar(at):
     assert any("hesabına aktarıldı" in s.value for s in at.success)
 
 
+def test_tahsilat_pos_komisyonu(at):
+    """POS seçilince komisyon oranı sorulur; kesinti gider, kalanı POS'a gelir. Taksit seçimi yok."""
+    R = at.session_state["repo"]
+    from tests.yardimci import kasa as kasa_bakiye
+    m = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
+    mb, pos = cari.bakiye(R, m), kasa_bakiye(R).get("POS", 0)
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
+    at.selectbox(key="tah_musteri_0").set_value(m).run()
+    assert not [s for s in at.selectbox if s.label == "Uygulanacak taksit"]
+    at.text_input(key=f"tah_tutar_{m}_0").input("1000").run()
+    assert not [t for t in at.text_input if t.key == "tah_pos_oran"]   # yalnızca POS'ta
+    at.radio(key="tah_hesap_0").set_value("POS").run()
+    at.text_input(key="tah_pos_oran").input("2,5").run()
+    _hatasiz(at)
+    assert any("gelir" in x.value and "975,00" in x.value for x in at.info)
+    _dugme(at, "Tahsilatı kaydet").click().run()
+    _hatasiz(at)
+    assert cari.bakiye(R, m) == mb - 1000
+    assert kasa_bakiye(R)["POS"] == pos + 975
+    assert any("POS komisyonu 25,00" in s.value for s in at.success)
+
+
 def test_kartla_gider_ve_kart_borcu_odemesi(at):
     """Gider ödeme hesabında kart seçilir; kasa değişmez, kart borcu artar; kart ekranından ödenir."""
     from services import kart

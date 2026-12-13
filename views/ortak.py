@@ -194,7 +194,7 @@ _STIL = """
 
 
 # Telefonda tutar kutularında rakam klavyesi açılsın (kutu metin kutusu olduğu için).
-# Etiketi "(₺)" ile biten girişlere inputmode="decimal" verilir; yeniden çizimlerde
+# Etiketi "(₺)" veya "(%)" ile biten girişlere inputmode="decimal" verilir; yeniden çizimlerde
 # MutationObserver ile korunur. Yalnızca bir kez kurulur.
 _RAKAM_KLAVYESI = """
 <script>
@@ -202,7 +202,7 @@ _RAKAM_KLAVYESI = """
   if (window.__bkRakamKlavyesi) return;
   window.__bkRakamKlavyesi = true;
   function uygula() {
-    document.querySelectorAll('input[aria-label$="(₺)"]').forEach(function (el) {
+    document.querySelectorAll('input[aria-label$="(₺)"], input[aria-label$="(%)"]').forEach(function (el) {
       if (el.getAttribute("inputmode") !== "decimal") el.setAttribute("inputmode", "decimal");
     });
   }

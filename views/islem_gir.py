@@ -432,14 +432,8 @@ def tahsilat_ekrani() -> None:
 
     t_tutar = tutar_girisi("Tutar *", key=f"tah_tutar_{tcid}_{v}",
                            deger=acik[0].kalan if acik else 0)
-    amap = {t.taksit_id: t for t in acik}
-    secili = st.selectbox(
-        "Uygulanacak taksit", [""] + list(amap), key=f"tah_taksit_{tcid}_{v}",
-        format_func=lambda i: ("Otomatik: en eski vadeden başla" if not i else
-                               f"{amap[i].sira}/{amap[i].taksit_sayisi} — {gosterim(amap[i].vade)}"
-                               f" — kalan {tl(amap[i].kalan)}"))
-    if t_tutar > 0:
-        dagitim = tahsilat.dagitim_hesapla(acik, t_tutar, secili or None)
+    if t_tutar > 0:   # taksitlere en eski vadeden başlayarak otomatik dağıtılır
+        dagitim = tahsilat.dagitim_hesapla(acik, t_tutar)
         if dagitim.uygulamalar:
             st.caption("Dağıtım: " + ", ".join(
                 f"{u.taksit.sira}/{u.taksit.taksit_sayisi} ({gosterim(u.taksit.vade)}) {tl(u.tutar)}"
@@ -454,6 +448,28 @@ def tahsilat_ekrani() -> None:
                             "(ör. müşterinin ödemesi doğrudan tedarikçiye yapıldı). "
                             "Kasa değişmez; müşterinin borcu ve tedarikçiye borcumuz azalır.")
     hedef_id = None
+    komisyon_orani, komisyon, oran_hatali = 0, 0, False
+    if t_hesap == "POS":
+        # Oran oturum boyunca hatırlanır (anahtar sürümsüz)
+        oran_yazi = st.text_input(
+            "POS komisyon oranı (%)", key="tah_pos_oran", placeholder="ör. 2,5",
+            help="Bankanın POS kesintisi. Kesinti tutarı 'POS komisyonu' gideri olarak yazılır, "
+                 "kalanı POS hesabına gelir olarak geçer. Müşterinin hesabından tutarın "
+                 "tamamı düşer. Kesinti yoksa boş bırakın.")
+        try:
+            komisyon_orani = tahsilat.komisyon_orani_coz(oran_yazi.strip() or 0)
+            komisyon = tahsilat.komisyon_hesapla(t_tutar, komisyon_orani)
+        except IsKuraliHatasi as e:
+            st.error(str(e))
+            oran_hatali = True
+        else:
+            if komisyon > 0:
+                if komisyon >= t_tutar:
+                    st.error("Komisyon tahsilat tutarından küçük olmalı.")
+                    oran_hatali = True
+                else:
+                    st.info(f"Kesinti ({tahsilat.oran_metni(komisyon_orani)}) **gider**: {tl(komisyon)}  \n"
+                            f"POS'a geçen **gelir**: {tl(t_tutar - komisyon)}")
     if t_hesap == schema.CARI_AKTARIM:
         # Tedarikçiler önce; müşterinin kendisi ve Perakende Müşteri hariç.
         hmap = {c.cari_id: c for c in sorted(
@@ -484,15 +500,18 @@ def tahsilat_ekrani() -> None:
         kayit_dugmesi(
             "tahsilat", f"✔ Tahsilatı kaydet ({tl(t_tutar)})",
             lambda kimlik: tahsilat.tahsilat(R, K, cari_id=tcid, tutar=t_tutar, odeme_hesabi=t_hesap,
-                                             taksit_id=secili or None, aciklama=t_aciklama,
-                                             hedef_cari_id=hedef_id, islem_id=kimlik),
+                                             aciklama=t_aciklama, hedef_cari_id=hedef_id,
+                                             komisyon_orani=komisyon_orani, islem_id=kimlik),
             tur="TAHSILAT",
-            hazir=t_tutar > 0 and (t_hesap != schema.CARI_AKTARIM or bool(hedef_id)),
+            hazir=(t_tutar > 0 and not oran_hatali
+                   and (t_hesap != schema.CARI_AKTARIM or bool(hedef_id))),
             basari=lambda s: (f"Tahsilat kaydedildi — İşlem no: {s.islem_id} — {tmmap[tcid].ad} "
                               f"{tl(t_tutar)} "
                               + (f"→ {hedef_ad} hesabına aktarıldı" if t_hesap == schema.CARI_AKTARIM
                                  else f"({HESAP_AD[t_hesap]})")
-                              + f", {s.taksit_sayisi} taksite işlendi."),
+                              + f", {s.taksit_sayisi} taksite işlendi."
+                              + (f" POS komisyonu {tl(s.komisyon)} gider yazıldı."
+                                 if s.komisyon > 0 else "")),
             temizle=lambda: surum_artir("tahsilat"))
 
 

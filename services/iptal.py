@@ -23,6 +23,7 @@ from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
 from services import ayarlar, stok
+from services import tahsilat as tahsilat_srv
 from services import taksit as taksit_srv
 from services.ortak import (
     SIFIR, IsKuraliHatasi, YazmaPaketi, aktif_mi, kilitli, log_satiri, metin, tamsayi,
@@ -169,6 +170,10 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
         n = len({str(d["taksit_id"]) for d in _bagli(repo, schema.TAHSILAT_DAGITIMLARI, iid)})
         if n:
             o.uyarilar.append(f"{n} taksitin ödenen tutarı geri alınacak.")
+        k = _bagli_komisyon(repo, i)
+        if k is not None:
+            o.uyarilar.append(f"Bu tahsilatın POS komisyonu gideri ({tl(k['toplam'])}, "
+                              f"{k['islem_id']}) de iptal edilecek.")
 
     # Stoktan düşen iptaller (alış, artı sayım) eksi stoğa yol açabilir
     etki = _stok_etkisi(_eksik_tersler(schema.STOK_HAREKETLERI, stok_h))
@@ -184,34 +189,28 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
 # ---------------------------------------------------------------------------
 # İptal
 # ---------------------------------------------------------------------------
-@kilitli
-def iptal_et(repo: Repo, kullanici: str, islem_id: str, sebep: str) -> str:
-    """İşlemi iptal eder; iptal kimliğini (IPT-...) döner.
+def _bagli_komisyon(repo: Repo, i: dict) -> dict | None:
+    """Tahsilata bağlı, iptal edilmemiş POS komisyonu gideri (yoksa None)."""
+    if metin(i["tip"]) != "TAHSILAT":
+        return None
+    k = repo.find(schema.ISLEMLER, tahsilat_srv.komisyon_gider_id(str(i["islem_id"])))
+    return k if k is not None and not aktif_mi(k["iptal"]) else None
 
-    Ters kayıtlar, taksit/teslimat durumları ve `islemler.iptal` işareti TEK atomik
-    yazımda kaydedilir. Eski sürümlerden kalmış yarım bir iptal varsa yalnızca eksik
-    ters kayıtlar yazılır (önceki iptal kimliği kullanılır).
-    """
-    sebep = metin(sebep)
-    if not sebep:
-        raise IsKuraliHatasi("İptal sebebi yazın.")
-    o = onizleme(repo, islem_id)
-    if o.engel:
-        raise IsKuraliHatasi(o.engel)
-    i = o.islem
+
+def _iptal_paketle(repo: Repo, p: YazmaPaketi, i: dict, kullanici: str, sebep: str,
+                   zaman: str, iptal_ref: str | None = None) -> str:
+    """Bir işlemin tüm ters kayıtlarını, durum güncellemelerini ve log satırını pakete ekler."""
     iid, tip = str(i["islem_id"]), metin(i["tip"])
-    zaman = iso_zaman()
 
     hareketler = {sekme: _bagli(repo, sekme, iid) for sekme in (
         schema.STOK_HAREKETLERI, schema.KASA_HAREKETLERI, schema.CARI_HAREKETLERI,
         schema.KART_HAREKETLERI)}
     dagitimlar = _bagli(repo, schema.TAHSILAT_DAGITIMLARI, iid) if tip == "TAHSILAT" else []
-    iptal_ref = (_iptal_ref_bul(hareketler[schema.KASA_HAREKETLERI]
+    iptal_ref = iptal_ref or (_iptal_ref_bul(hareketler[schema.KASA_HAREKETLERI]
                                 + hareketler[schema.CARI_HAREKETLERI]
                                 + hareketler[schema.KART_HAREKETLERI]) or yeni_id("iptal"))
     not_ = f"{IPTAL_ONEKI} ({iptal_ref})"
 
-    p = YazmaPaketi()
     for h in _eksik_tersler(schema.STOK_HAREKETLERI, hareketler[schema.STOK_HAREKETLERI]):
         p.ekle(schema.STOK_HAREKETLERI, {
             "hareket_id": yeni_id("stok_hareket"), "tarih": zaman,
@@ -274,6 +273,32 @@ def iptal_et(repo: Repo, kullanici: str, islem_id: str, sebep: str) -> str:
     p.ekle(schema.LOG, log_satiri(
         kullanici, "IPTAL", iid,
         f"{TIP_AD.get(tip, tip)} {tl(i['toplam'])} iptal edildi ({iptal_ref}). Sebep: {sebep}"))
+    return iptal_ref
+
+
+@kilitli
+def iptal_et(repo: Repo, kullanici: str, islem_id: str, sebep: str) -> str:
+    """İşlemi iptal eder; iptal kimliğini (IPT-...) döner.
+
+    Ters kayıtlar, taksit/teslimat durumları ve `islemler.iptal` işareti TEK atomik
+    yazımda kaydedilir. Eski sürümlerden kalmış yarım bir iptal varsa yalnızca eksik
+    ters kayıtlar yazılır (önceki iptal kimliği kullanılır).
+    """
+    sebep = metin(sebep)
+    if not sebep:
+        raise IsKuraliHatasi("İptal sebebi yazın.")
+    o = onizleme(repo, islem_id)
+    if o.engel:
+        raise IsKuraliHatasi(o.engel)
+    i = o.islem
+    iid = str(i["islem_id"])
+    zaman = iso_zaman()
+    p = YazmaPaketi()
+    iptal_ref = _iptal_paketle(repo, p, i, kullanici, sebep, zaman)
+    bagli = _bagli_komisyon(repo, i)
+    if bagli is not None:  # POS komisyonu gideri tahsilatla birlikte iptal edilir
+        _iptal_paketle(repo, p, bagli, kullanici, f"{sebep} (tahsilat {iid} iptali)",
+                       zaman, iptal_ref)
     # Yanıt kaybolursa: işlem bu iptal kimliğiyle işaretlenmiş mi?
     p.kontrol = lambda r: metin((r.find(schema.ISLEMLER, iid) or {}).get("iptal_ref")) == iptal_ref
     p.yaz(repo)

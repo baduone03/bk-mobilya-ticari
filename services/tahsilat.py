@@ -18,6 +18,12 @@ cariye gider (ör. Suat'ın ödemesi doğrudan tedarikçi Anka Metal'e). Kasa ha
 YAZILMAZ; müşteriye cari alacak + tutar (taksit dağıtımı aynen), hedef cariye
 cari borç + tutar (tedarikçiye borcumuz azalır). Tek işlemdir: iptal edilince iki
 cari hareketi de birlikte geri alınır.
+
+POS KOMİSYONU (yalnızca odeme_hesabi = POS): komisyon_orani > 0 ise müşterinin
+hesabından tutarın TAMAMI düşer (cari alacak + tutar, kasa POS + tutar) ve
+tutar × oran / 100 kadar komisyon, aynı atomik yazımda bağlı bir GİDER işlemi olarak
+yazılır (kategori "POS komisyonu", kasa POS − komisyon). Gider kimliği tahsilattan
+türetilir (THS-… → GDR-…-K); tahsilat iptal edilince bu gider de iptal edilir.
 """
 from __future__ import annotations
 
@@ -34,6 +40,38 @@ from services.ortak import (
 )
 from services.ortak import tutar as tutar_dogrula
 from utils.para import tl, yuvarla
+
+POS_KOMISYON_KATEGORI = "POS komisyonu"
+
+
+def komisyon_gider_id(tahsilat_id: str) -> str:
+    """Tahsilata bağlı POS komisyonu giderinin kimliği (tahsilattan türetilir)."""
+    kimlik = metin(tahsilat_id)
+    govde = kimlik.split("-", 1)[1] if "-" in kimlik else kimlik
+    return f"GDR-{govde}-K"
+
+
+def komisyon_orani_coz(oran) -> Decimal:
+    """Oran (%): 0 ≤ oran < 100, en çok 2 ondalık."""
+    try:
+        o = Decimal(str(oran if oran not in (None, "") else 0).replace(",", "."))
+    except Exception:
+        raise IsKuraliHatasi("Komisyon oranı sayı olmalı.") from None
+    if not o.is_finite() or o < 0 or o >= 100:
+        raise IsKuraliHatasi("Komisyon oranı 0 ile 100 arasında olmalı.")
+    return yuvarla(o)
+
+
+def oran_metni(oran) -> str:
+    """%2,5 biçimi (gereksiz sıfırlar atılır)."""
+    o = komisyon_orani_coz(oran)
+    m = f"{o:.2f}".rstrip("0").rstrip(".")
+    return "%" + m.replace(".", ",")
+
+
+def komisyon_hesapla(miktar, oran) -> Decimal:
+    """Komisyon tutarı = tutar × oran / 100 (2 hane, ROUND_HALF_UP)."""
+    return yuvarla(yuvarla(miktar) * komisyon_orani_coz(oran) / 100)
 from utils.tarih import iso_tarih, iso_zaman, simdi
 
 
@@ -122,19 +160,23 @@ class TahsilatSonucu:
     islem_id: str
     dagitim: Dagitim
     taksit_sayisi: int = 0
+    komisyon: Decimal = SIFIR
     zaten_kayitli: bool = False  # aynı kimlikle önceki deneme yazılmıştı
 
 
 def _mevcut_tahsilat(repo: Repo, islem: dict) -> TahsilatSonucu:
     iid = str(islem["islem_id"])
+    kom = repo.find(schema.ISLEMLER, komisyon_gider_id(iid))
     return TahsilatSonucu(islem_id=iid, dagitim=Dagitim(), zaten_kayitli=True,
-                          taksit_sayisi=len(dagitimlar(repo, iid)))
+                          taksit_sayisi=len(dagitimlar(repo, iid)),
+                          komisyon=yuvarla(kom["toplam"]) if kom else SIFIR)
 
 
 @islem_servisi("TAHSILAT", mevcut=_mevcut_tahsilat)
 def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
              taksit_id: str | None = None, aciklama: str = "", hedef_cari_id: str | None = None,
-             zaman: datetime | None = None, islem_id: str) -> TahsilatSonucu:
+             komisyon_orani=0, zaman: datetime | None = None,
+             islem_id: str) -> TahsilatSonucu:
     """Kilit altında çalışır: açık taksitler güncel okunur, dağıtılır ve kasa, cari,
     dağılım ve taksit güncellemeleri TEK atomik yazımda kaydedilir."""
     musteri = _musteri(repo, cari_id)
@@ -145,6 +187,11 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
     else:
         hesap = kasa_hesabi(odeme_hesabi)
         hedef = None
+    komisyon = komisyon_hesapla(miktar, komisyon_orani)
+    if komisyon > 0 and hesap != "POS":
+        raise IsKuraliHatasi("Komisyon yalnızca POS ile tahsilatta girilir.")
+    if komisyon >= miktar and komisyon > 0:
+        raise IsKuraliHatasi("Komisyon tahsilat tutarından küçük olmalı.")
     dagitim = dagitim_hesapla(taksit_srv.acik_taksitler(repo, musteri["cari_id"]),
                               miktar, taksit_id or None)
     an = zaman or simdi()
@@ -180,8 +227,26 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
             "dagitim_id": yeni_id("dagitim"), "islem_id": islem_id,
             "taksit_id": u.taksit.taksit_id, "tutar": u.tutar,
         })
+    if komisyon > 0:
+        gid = komisyon_gider_id(islem_id)
+        om = oran_metni(komisyon_orani)
+        p.ekle(schema.ISLEMLER, {
+            "islem_id": gid, "tarih": tarih, "tip": "GIDER", "cari_id": "",
+            "ara_toplam": komisyon, "indirim": 0, "toplam": komisyon, "pesinat": 0,
+            "odeme_hesabi": hesap, "gider_kategori": POS_KOMISYON_KATEGORI,
+            "aciklama": f"{om} POS komisyonu ({metin(musteri['ad'])} tahsilatı {islem_id})",
+            "kullanici": kullanici, "iptal": 0,
+        })
+        p.ekle(schema.KASA_HAREKETLERI, {
+            "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": hesap,
+            "tutar": -komisyon, "islem_id": gid, "aciklama": f"Gider: {POS_KOMISYON_KATEGORI}",
+        })
+        p.ekle(schema.LOG, log_satiri(kullanici, "GIDER", gid,
+                                      f"{POS_KOMISYON_KATEGORI} {tl(komisyon)} ({om}, {islem_id})"))
     yer = f"→ {metin(hedef['ad'])} hesabına" if hedef is not None else f"({hesap})"
     detay = f"{tl(miktar)} {yer}, {len(dagitim.uygulamalar)} taksite dağıtıldı"
+    if komisyon > 0:
+        detay += f", POS komisyonu {tl(komisyon)} gider yazıldı"
     if dagitim.dagitilmayan > 0:
         detay += f", {tl(dagitim.dagitilmayan)} fazla ödeme (müşteriye borcumuz)"
     p.ekle(schema.LOG, log_satiri(kullanici, "TAHSILAT", islem_id, detay))
@@ -192,7 +257,7 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
         })
     p.yaz(repo)
     return TahsilatSonucu(islem_id=islem_id, dagitim=dagitim,
-                          taksit_sayisi=len(dagitim.uygulamalar))
+                          taksit_sayisi=len(dagitim.uygulamalar), komisyon=komisyon)
 
 
 def aktarim_hedefi(repo: Repo, islem: dict) -> dict | None:
