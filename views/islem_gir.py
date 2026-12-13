@@ -26,6 +26,7 @@ from services import (
     tahsilat,
     taksit,
 )
+from services import banka as banka_srv
 from services import kart as kart_srv
 from services import odeme as odeme_srv
 from services.ortak import IsKuraliHatasi, aktif_mi, islem_durumu, satirlari_coz
@@ -75,6 +76,7 @@ cariler = cari.cari_listesi(R)
 musteriler = [c for c in cariler if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id)]
 tedarikciler = [c for c in cariler if c.tip == "TEDARIKCI"]
 cari_etiket = {c.cari_id: c.ad for c in cariler}
+BANKA_AD = banka_srv.banka_adlari(R)
 
 
 def surum(ad: str) -> int:
@@ -130,6 +132,38 @@ def yer_metni(hesap: str, karsi: str | None) -> str:
     return f"({CIKIS_AD.get(hesap) or HESAP_AD.get(hesap, hesap)})"
 
 
+def banka_sec(key: str, *, etiket: str = "Hangi banka? *", zorunlu: bool = True,
+              tutar=None, cikis: bool = False) -> str | None:
+    """Banka > Bankalar'da tanımlı aktif bankalardan dokunarak seçim.
+
+    Seçilen bankanın kimliğini döner; hiç banka tanımlı değilse "" (eski davranış:
+    banka seçilmeden kaydedilir), seçim yapılmadıysa None."""
+    aktif = banka_srv.bankalar(R, pasifler=False)
+    if not aktif:
+        if zorunlu:
+            st.caption("🏦 Banka > Bankalar'dan banka eklerseniz burada hangi banka olduğunu "
+                       "seçersiniz.")
+        return ""
+    secenek = {b.banka_id: b for b in aktif}
+    bid = st.segmented_control(
+        etiket, list(secenek), format_func=lambda i: secenek[i].ad, key=key,
+        default=next(iter(secenek)) if zorunlu and len(secenek) == 1 else None)
+    if bid in secenek:
+        b = secenek[bid]
+        st.caption(f"🏦 {b.ad} bakiyesi: {tl(b.bakiye)}")
+        if cikis and tutar and (u := kasa.bakiye_uyarisi(R, "BANKA", tutar, bid)):
+            st.warning(u)
+        return bid
+    if zorunlu:
+        st.warning("Hangi banka olduğunu seçin.")
+    return None
+
+
+def banka_degeri(key: str, hesap: str) -> str:
+    """banka_sec ile seçilen banka (hesap Banka değilse "")."""
+    return (st.session_state.get(key) or "") if hesap == "BANKA" else ""
+
+
 def cikis_hesabi_sec(etiket: str, key: str, tutar, *, aktarim_key: str | None = None,
                      haric: str | None = None) -> tuple[str, bool, str | None]:
     """Nakit/Banka/POS, kredi kartı veya "Cariye aktar" seçimi.
@@ -148,6 +182,8 @@ def cikis_hesabi_sec(etiket: str, key: str, tutar, *, aktarim_key: str | None = 
     if hesap == AKTAR:
         karsi = aktarim_secimi(aktarim_key, giris=False, tutar=tutar, haric=haric)
         return hesap, not karsi, karsi
+    if hesap == "BANKA":
+        return hesap, banka_sec(f"{key}_banka", tutar=tutar, cikis=True) is None, None
     if hesap not in KARTLAR:
         return hesap, False, None
     k = KARTLAR[hesap]
@@ -463,8 +499,10 @@ def tahsilat_ekrani() -> None:
                        help="Cariye aktar: para kasaya girmeden başka bir cariye gitti "
                             "(ör. müşterinin ödemesi doğrudan tedarikçiye yapıldı). "
                             "Kasa değişmez; müşterinin borcu ve tedarikçiye borcumuz azalır.")
-    hedef_id = pos_hedef_id = None
-    pos_aktar = False
+    hedef_id = None
+    t_banka: str | None = ""
+    if t_hesap == "BANKA":
+        t_banka = banka_sec(f"tah_banka_{v}")
     komisyon_orani, komisyon, oran_hatali, pos_taksit = 0, 0, False, 0
     if t_hesap == "POS":
         # Çekim şekli seçilir; oran Ayarlar > POS komisyon oranları'ndan gelir.
@@ -486,25 +524,18 @@ def tahsilat_ekrani() -> None:
             if komisyon >= t_tutar:
                 st.error("Komisyon tahsilat tutarından küçük olmalı.")
                 oran_hatali = True
-        pos_aktar = st.toggle(
-            "Parayı cariye aktar", key=f"tah_pos_aktar_{v}",
-            help="Kart bizim POS'umuzdan çekildi ama paranın tamamı bir cariye (ör. "
-                 "tedarikçiye) gitti. Tahsilat, komisyon gideri ve o cariye ödeme tek "
-                 "kayıtta yazılır; silince üçü birlikte geri alınır.")
-        if pos_aktar:
-            pos_hedef_id = aktarim_secimi(f"tah_pos_hedef_{tcid}_{v}", giris=True,
-                                          tutar=t_tutar, haric=tcid)
-        if komisyon > 0 and not oran_hatali and not pos_aktar:
-            st.info(f"Kesinti ({ayarlar.taksit_adi(pos_taksit)} "
-                    f"{tahsilat.oran_metni(komisyon_orani)}) **gider**: {tl(komisyon)}  \n"
-                    f"POS'a geçen **gelir**: {tl(t_tutar - komisyon)}")
-        if pos_aktar and pos_hedef_id and t_tutar > 0 and not oran_hatali:
-            hedef_kisa = cari_etiket.get(pos_hedef_id, "")
-            st.info(f"**Müşteri borcu −{tl(t_tutar)}** · Komisyon {tl(komisyon)} · "
-                    f"**{hedef_kisa} hesabına aktarılan {tl(t_tutar)}**  \n"
-                    f"POS hesabında giriş {tl(t_tutar)} ve çıkış {tl(t_tutar)} görünür; "
-                    + (f"komisyon kadar ({tl(komisyon)}) eksi kalır." if komisyon > 0
-                       else "POS bakiyesi değişmez."))
+        # QNBpay parası hangi bankaya geçti: dokunarak seçilir (seçilmezse POS'ta kalır).
+        t_banka = banka_sec(f"tah_pos_banka_{v}", etiket="Bankaya aktar", zorunlu=False) or ""
+        if t_banka:
+            ad = BANKA_AD.get(t_banka, "")
+            yer = f"**{ad}** " + ("hesabına" if "bank" in ad.casefold() else "bankasına")
+        else:
+            yer = "POS'a"
+        if not oran_hatali and t_tutar > 0:
+            st.info((f"Kesinti ({ayarlar.taksit_adi(pos_taksit)} "
+                     f"{tahsilat.oran_metni(komisyon_orani)}) **gider**: {tl(komisyon)}  \n"
+                     if komisyon > 0 else "")
+                    + f"{yer} geçen **gelir**: {tl(t_tutar - komisyon)}")
     if t_hesap == schema.CARI_AKTARIM:
         # Tedarikçiler önce; müşterinin kendisi ve Perakende Müşteri hariç.
         hmap = {c.cari_id: c for c in sorted(
@@ -538,21 +569,21 @@ def tahsilat_ekrani() -> None:
                                              aciklama=t_aciklama, hedef_cari_id=hedef_id,
                                              komisyon_orani=komisyon_orani,
                                              pos_taksit=pos_taksit,
-                                             pos_aktarim_cari_id=pos_hedef_id if pos_aktar else None,
+                                             banka_id=t_banka or "",
                                              islem_id=kimlik),
             tur="TAHSILAT",
             hazir=(t_tutar > 0 and not oran_hatali
                    and (t_hesap != schema.CARI_AKTARIM or bool(hedef_id))
-                   and (not pos_aktar or bool(pos_hedef_id))),
+                   and t_banka is not None),
             basari=lambda s: (f"Tahsilat kaydedildi — İşlem no: {s.islem_id} — {tmmap[tcid].ad} "
                               f"{tl(t_tutar)} "
                               + (f"→ {hedef_ad} hesabına aktarıldı" if t_hesap == schema.CARI_AKTARIM
-                                 else f"({HESAP_AD[t_hesap]})")
+                                 else f"({hesap_secenek[t_hesap]}"
+                                      + (f" → {s.banka_ad}" if s.banka_ad else "") + ")")
                               + f", {s.taksit_sayisi} taksite işlendi."
                               + (f" POS komisyonu {tl(s.komisyon)} gider yazıldı."
                                  if s.komisyon > 0 else "")
-                              + (f" {tl(s.aktarilan)} {s.aktarim_cari_ad} hesabına aktarıldı."
-                                 if s.aktarilan > 0 else "")),
+                              ),
             temizle=lambda: surum_artir("tahsilat"))
 
 
@@ -572,6 +603,7 @@ def gider_ekrani() -> None:
         kayit_dugmesi(
             "gider", f"✔ Gideri kaydet ({tl(tutar_g)})",
             lambda kimlik: gider.gider(R, K, kategori=kategori, tutar=tutar_g, odeme_hesabi=hesap_g,
+                                        banka_id=banka_degeri(f"gid_hesap_{v}_banka", hesap_g),
                                        aciklama=aciklama_g, aktarim_cari_id=karsi_g,
                                        islem_id=kimlik),
             tur="GIDER", hazir=tutar_g > 0 and not asim_g,
@@ -631,6 +663,8 @@ def alis_ekrani() -> None:
             "alis", f"✔ Alışı kaydet ({tl(ara_a)})",
             lambda kimlik: alis.alis(R, K, cari_id=tedarikci_id, satirlar=list(satirlar_a),
                                      pesin=odeme == "PESIN", odeme_hesabi=hesap_a,
+                                     banka_id=banka_degeri(f"alis_hesap_{v}_banka", hesap_a)
+                                     if odeme == "PESIN" else "",
                                      aciklama=aciklama_a, aktarim_cari_id=karsi_a,
                                      islem_id=kimlik),
             tur="ALIS", hazir=bool(tedarikci_id) and not asim_a,
@@ -668,6 +702,7 @@ def odeme_ekrani() -> None:
         kayit_dugmesi(
             "odeme", f"✔ Ödemeyi kaydet ({tl(o_tutar)})",
             lambda kimlik: odeme_srv.odeme(R, K, cari_id=ocid, tutar=o_tutar, odeme_hesabi=o_hesap,
+                                            banka_id=banka_degeri(f"odm_hesap_{v}_banka", o_hesap),
                                            aciklama=o_aciklama, aktarim_cari_id=karsi_o,
                                            islem_id=kimlik),
             tur="ODEME", hazir=o_tutar > 0 and not asim_o,
@@ -725,29 +760,35 @@ def stok_devir_ekrani() -> None:
 def kasa_devir_ekrani() -> None:
     kayit_sonucu_goster("kasa_devir")
     st.caption("Programı kullanmaya başlamadan önce kasada (nakit), bankada ve POS'ta olan "
-               "para. Her hesap için bir kez girilir; gelir sayılmaz.")
+               "para. Her hesap (her banka) için bir kez girilir; gelir sayılmaz.")
     acilislar = kasa.gecerli_acilislar(R)
     v = surum("kasa_devir")
     hesap = st.radio("Hesap *", list(HESAP_AD), format_func=HESAP_AD.get, horizontal=True,
                      index=1, key=f"kdv_hesap_{v}")
-    if hesap in acilislar:
-        a = acilislar[hesap]
-        st.info(f"{HESAP_AD[hesap]} devri zaten girilmiş: {tl(a['toplam'])} "
+    k_banka = banka_sec(f"kdv_banka_{v}") if hesap == "BANKA" else ""
+    if k_banka is None:
+        return
+    ad = kasa.hesap_etiketi(R, hesap, k_banka)
+    anahtar = kasa.acilis_anahtari(hesap, k_banka)
+    if anahtar in acilislar:
+        a = acilislar[anahtar]
+        st.info(f"{ad} devri zaten girilmiş: {tl(a['toplam'])} "
                 f"({gosterim(a['tarih'])}). Değiştirmek için Kasa > Açılış tablosunda satırı "
                 "işaretleyip silin, sonra yeniden girin.")
         return
-    k_tutar = tutar_girisi("Tutar *", key=f"kdv_tutar_{hesap}_{v}",
+    k_tutar = tutar_girisi("Tutar *", key=f"kdv_tutar_{anahtar}_{v}",
                            yardim="Devir tarihindeki hesap bakiyesi.")
     k_tarih = st.date_input("Devir tarihi *", value=bugun(), max_value=bugun(),
                             format="DD.MM.YYYY", key=f"kdv_tarih_{v}")
     k_aciklama = st.text_input("Açıklama", key=f"kdv_aciklama_{v}")
     with alt_cubuk("kasa_devir"):
         kayit_dugmesi(
-            "kasa_devir", f"✔ {HESAP_AD[hesap]} devrini kaydet ({tl(k_tutar)})",
+            "kasa_devir", f"✔ {ad} devrini kaydet ({tl(k_tutar)})",
             lambda kimlik: kasa.acilis_bakiyesi(R, K, hesap=hesap, tutar=k_tutar, tarih=k_tarih,
-                                                aciklama=k_aciklama, islem_id=kimlik),
+                                                aciklama=k_aciklama, banka_id=k_banka,
+                                                islem_id=kimlik),
             tur="ACILIS", hazir=k_tutar > 0,
-            basari=lambda iid: f"{HESAP_AD[hesap]} devri kaydedildi — İşlem no: {iid} — {tl(k_tutar)}",
+            basari=lambda iid: f"{ad} devri kaydedildi — İşlem no: {iid} — {tl(k_tutar)}",
             temizle=lambda: surum_artir("kasa_devir"))
 
 

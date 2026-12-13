@@ -42,6 +42,7 @@ from decimal import Decimal
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
+from services import banka as banka_srv
 from services import taksit as taksit_srv
 from services.ortak import (
     SIFIR, IsKuraliHatasi, YazmaPaketi, islem_servisi, kasa_hesabi, log_satiri, metin, silinmis_cari_engeli,
@@ -180,6 +181,7 @@ class TahsilatSonucu:
     komisyon: Decimal = SIFIR
     aktarilan: Decimal = SIFIR   # POS tahsilatından cariye aktarılan (bağlı ÖDEME)
     aktarim_cari_ad: str = ""
+    banka_ad: str = ""           # para hangi bankaya geçti (Banka ya da QNBpay → banka)
     zaten_kayitli: bool = False  # aynı kimlikle önceki deneme yazılmıştı
 
 
@@ -188,18 +190,22 @@ def _mevcut_tahsilat(repo: Repo, islem: dict) -> TahsilatSonucu:
     kom = repo.find(schema.ISLEMLER, komisyon_gider_id(iid))
     akt = repo.find(schema.ISLEMLER, pos_aktarim_id(iid))
     hedef = repo.find(schema.CARILER, str(akt["cari_id"])) if akt else None
+    bid = next((metin(k.get("banka_id", "")) for k in repo.read(schema.KASA_HAREKETLERI)
+                if str(k["islem_id"]) == iid and metin(k.get("banka_id", ""))), "")
     return TahsilatSonucu(islem_id=iid, dagitim=Dagitim(), zaten_kayitli=True,
                           taksit_sayisi=len(dagitimlar(repo, iid)),
                           komisyon=yuvarla(kom["toplam"]) if kom else SIFIR,
                           aktarilan=yuvarla(akt["toplam"]) if akt else SIFIR,
-                          aktarim_cari_ad=metin(hedef["ad"]) if hedef else "")
+                          aktarim_cari_ad=metin(hedef["ad"]) if hedef else "",
+                          banka_ad=banka_srv.banka_adi(repo, bid) if bid else "")
 
 
 @islem_servisi("TAHSILAT", mevcut=_mevcut_tahsilat)
 def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
              taksit_id: str | None = None, aciklama: str = "", hedef_cari_id: str | None = None,
              komisyon_orani=0, pos_taksit: int = 0, pos_aktarim_cari_id: str | None = None,
-             zaman: datetime | None = None, islem_id: str) -> TahsilatSonucu:
+             banka_id: str = "", zaman: datetime | None = None,
+             islem_id: str) -> TahsilatSonucu:
     """Kilit altında çalışır: açık taksitler güncel okunur, dağıtılır ve kasa, cari,
     dağılım ve taksit güncellemeleri TEK atomik yazımda kaydedilir."""
     musteri = _musteri(repo, cari_id)
@@ -220,6 +226,18 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
         if hesap != "POS":
             raise IsKuraliHatasi("Parayı cariye aktarma yalnızca POS ile tahsilatta seçilir.")
         pos_hedef = _hedef_cari(repo, pos_aktarim_cari_id, musteri)
+    # Kasa hareketlerinin yazıldığı hesap. QNBpay (POS) tahsilatı bir bankaya
+    # aktarılırsa para (ve komisyon kesintisi) o bankada görünür; işlem yine POS'tur.
+    kasa_h, bid = hesap, ""
+    if hesap == "POS" and metin(banka_id):
+        if pos_hedef is not None:
+            raise IsKuraliHatasi("POS tahsilatı aynı anda hem bankaya hem cariye aktarılamaz.")
+        kasa_h, bid = "BANKA", banka_srv.banka_dogrula(repo, banka_id)
+    elif hesap != schema.CARI_AKTARIM:
+        bid = banka_srv.hesap_bankasi(repo, hesap, banka_id)
+    elif metin(banka_id):
+        raise IsKuraliHatasi("Cariye aktarımda banka seçilmez.")
+    banka_ad = banka_srv.banka_adi(repo, bid) if bid else ""
     dagitim = dagitim_hesapla(taksit_srv.acik_taksitler(repo, musteri["cari_id"]),
                               miktar, taksit_id or None)
     an = zaman or simdi()
@@ -234,8 +252,10 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
     })
     if hedef is None:
         p.ekle(schema.KASA_HAREKETLERI, {
-            "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": hesap,
-            "tutar": miktar, "islem_id": islem_id, "aciklama": "Tahsilat",
+            "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": kasa_h,
+            "tutar": miktar, "islem_id": islem_id,
+            "aciklama": "Tahsilat (QNBpay)" if kasa_h != hesap else "Tahsilat",
+            "banka_id": bid,
         })
     p.ekle(schema.CARI_HAREKETLERI, {
         "hareket_id": yeni_id("cari_hareket"), "tarih": tarih,
@@ -268,8 +288,9 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
             "kullanici": kullanici, "iptal": 0,
         })
         p.ekle(schema.KASA_HAREKETLERI, {
-            "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": hesap,
+            "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": kasa_h,
             "tutar": -komisyon, "islem_id": gid, "aciklama": f"Gider: {POS_KOMISYON_KATEGORI}",
+            "banka_id": bid,
         })
         p.ekle(schema.LOG, log_satiri(kullanici, "GIDER", gid,
                                       f"{POS_KOMISYON_KATEGORI} {tl(komisyon)} ({om}, {islem_id})"))
@@ -295,6 +316,8 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
         p.ekle(schema.LOG, log_satiri(kullanici, "ODEME", oid,
                                       f"{tl(miktar)} (POS → {hedef_ad}, tahsilat {islem_id})"))
     yer = f"→ {metin(hedef['ad'])} hesabına" if hedef is not None else f"({hesap})"
+    if banka_ad:
+        yer = f"({hesap} → {banka_ad})" if kasa_h != hesap else f"(Banka: {banka_ad})"
     detay = f"{tl(miktar)} {yer}, {len(dagitim.uygulamalar)} taksite dağıtıldı"
     if komisyon > 0:
         detay += f", POS komisyonu {tl(komisyon)} gider yazıldı"
@@ -312,7 +335,8 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
     return TahsilatSonucu(islem_id=islem_id, dagitim=dagitim,
                           taksit_sayisi=len(dagitim.uygulamalar), komisyon=komisyon,
                           aktarilan=miktar if pos_hedef is not None else SIFIR,
-                          aktarim_cari_ad=metin(pos_hedef["ad"]) if pos_hedef is not None else "")
+                          aktarim_cari_ad=metin(pos_hedef["ad"]) if pos_hedef is not None else "",
+                          banka_ad=banka_ad)
 
 
 def aktarim_hedefi(repo: Repo, islem: dict) -> dict | None:

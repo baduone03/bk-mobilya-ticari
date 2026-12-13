@@ -81,7 +81,7 @@ def _eksik_tersler(sekme: str, hareketler: list[dict]) -> list[dict]:
             return (str(h["varyant_id"]), -m if ters else m)
         if sekme == schema.KASA_HAREKETLERI:
             t = yuvarla(h["tutar"])
-            return (metin(h["hesap"]), -t if ters else t)
+            return (metin(h["hesap"]), metin(h.get("banka_id", "")), -t if ters else t)
         if sekme == schema.KART_HAREKETLERI:
             t = yuvarla(h["tutar"])
             return (str(h["kart_id"]), -t if ters else t)
@@ -228,6 +228,7 @@ def _iptal_paketle(repo: Repo, p: YazmaPaketi, i: dict, kullanici: str, sebep: s
             "hareket_id": yeni_id("kasa_hareket"), "tarih": zaman, "hesap": h["hesap"],
             "tutar": -yuvarla(h["tutar"]), "islem_id": iid,
             "aciklama": f"{not_}: {metin(h['aciklama'])}",
+            "banka_id": metin(h.get("banka_id", "")),
         })
     for h in _eksik_tersler(schema.KART_HAREKETLERI, hareketler[schema.KART_HAREKETLERI]):
         p.ekle(schema.KART_HAREKETLERI, {

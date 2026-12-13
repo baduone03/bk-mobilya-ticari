@@ -161,6 +161,19 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
                               grupla(schema.CARI_HAREKETLERI))
     kart_h = grupla(schema.KART_HAREKETLERI)
     kart_ad = {str(k["kart_id"]): metin(k["ad"]) for k in repo.read(schema.KREDI_KARTLARI)}
+    banka_ad = {str(b["banka_id"]): metin(b["ad"]) for b in repo.read(schema.BANKALAR)}
+
+    def kasa_etiketi(h: dict, islem: dict) -> str:
+        """NAKIT/BANKA/POS; bankası seçilmiş hareket "Banka (Ad)", QNBpay → banka
+        "QNBpay → Ad"."""
+        hesap, bid = metin(h["hesap"]), metin(h.get("banka_id", ""))
+        if hesap != "BANKA" or not bid:
+            return hesap
+        ad = banka_ad.get(bid, "?")
+        if metin(islem.get("odeme_hesabi")) == "POS":
+            return f"QNBpay → {ad}"
+        return f"Banka ({ad})"
+
     taksit_kayit = grupla(schema.TAKSITLER)
     dagitimlar = grupla(schema.TAHSILAT_DAGITIMLARI)
     varyant_ad = {v.varyant_id: " – ".join(x for x in (v.urun_ad, v.renk, v.ebat) if x)
@@ -204,7 +217,7 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
         odemeler: dict[str, Decimal] = defaultdict(lambda: SIFIR)
         for h in kasa[iid]:
             if not metin(h["aciklama"]).startswith(IPTAL_ONEKI):
-                odemeler[metin(h["hesap"])] += yuvarla(h["tutar"])
+                odemeler[kasa_etiketi(h, i)] += yuvarla(h["tutar"])
         for h in kart_h[iid]:   # kartla ödeme: kart borcu +, işletmeden çıkış −
             if not metin(h["aciklama"]).startswith(IPTAL_ONEKI):
                 odemeler[f"{KART_ETIKETI} ({kart_ad.get(str(h['kart_id']), '?')})"] -= \
