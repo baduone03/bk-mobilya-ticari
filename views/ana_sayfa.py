@@ -1,7 +1,7 @@
 """Ana Sayfa: işletme logosu, ortalanmış kalın "BK Mobilya" başlığı ve kritik stok.
 
-Logo `static/logo.jpg` dosyasından (enableStaticServing ile /app/static/) özgün haliyle
-sunulur; yeniden sıkıştırılmaz, telefonda keskin görünür.
+Logo `static/logo.png` (enableStaticServing ile /app/static/): özgün logonun tam
+çözünürlüklü, koyu arka planı kaldırılmış (saydam) hali; telefonda keskin görünür.
 """
 import html
 
@@ -17,15 +17,15 @@ st.html("""
 <style>
   .bk-kapak { display: flex; flex-direction: column; align-items: center;
               text-align: center; padding: 8px 0 4px; }
-  .bk-kapak img { width: min(260px, 66vw); height: auto; border-radius: 18px;
-                  box-shadow: 0 6px 22px rgba(0,0,0,.18); }
+  .bk-kapak img { width: min(240px, 62vw); height: auto;
+                  filter: drop-shadow(0 4px 10px rgba(0,0,0,.15)); }
   .bk-kapak h1 { margin: 18px 0 0; padding: 0; font-weight: 800; font-size: 2.1rem;
                  letter-spacing: .02em; line-height: 1.15; }
   .bk-kapak .cizgi { width: 56px; height: 3px; border-radius: 2px; margin: 12px auto 0;
                      background: linear-gradient(90deg, #b08354, #1f6b4a); }
 </style>
 <div class="bk-kapak">
-  <img src="app/static/logo.jpg" alt="BK Mobilya logosu">
+  <img src="app/static/logo.png" alt="BK Mobilya logosu">
   <h1>BK Mobilya</h1>
   <div class="cizgi"></div>
 </div>
