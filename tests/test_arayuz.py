@@ -245,6 +245,13 @@ def test_tahsilat_pos_komisyonu(at):
     assert [t.label for t in at.tabs] == ["Hareketler", "Giderler", "Gün sonu", "Virman", "Açılış"]
     tablolar = [d.value for d in at.dataframe if "Kategori" in d.value.columns and "Nasıl" in d.value.columns]
     assert tablolar and "POS komisyonu" in set(tablolar[0]["Kategori"])
+    # Tarih aralığı yalnızca başlıktaki takvimde; ayrı Başlangıç/Bitiş kutusu yok
+    assert [d.label for d in at.date_input if d.label in ("Başlangıç", "Bitiş")] == []
+    from datetime import date
+    at.date_input(key="kasa_aralik").set_value((date(2020, 1, 1), date(2020, 1, 31))).run()
+    _hatasiz(at)
+    assert any("01.01.2020 – 31.01.2020" in c.value for c in at.caption)
+    assert any("Bu aralıkta gider yok" in i.value for i in at.info)
 
 
 def test_kartla_gider_ve_kart_borcu_odemesi(at):
