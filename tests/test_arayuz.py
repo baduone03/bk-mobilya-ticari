@@ -11,7 +11,7 @@ import pytest
 
 from core import schema
 from core.repo import BelirsizKayitHatasi
-from services import cari, stok
+from services import cari, iptal, stok
 
 st_testing = pytest.importorskip("streamlit.testing.v1")
 UYGULAMA = Path(__file__).resolve().parent.parent / "app.py"
@@ -217,6 +217,29 @@ def test_tahsilat_cariye_aktar(at):
     assert any("hesabına aktarıldı" in s.value for s in at.success)
 
 
+def test_tahsilat_pos_komisyonu(at):
+    """POS seçilince komisyon oranı sorulur; kesinti gider, kalanı POS'a gelir. Taksit seçimi yok."""
+    R = at.session_state["repo"]
+    from tests.yardimci import kasa as kasa_bakiye
+    m = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
+    mb, pos = cari.bakiye(R, m), kasa_bakiye(R).get("POS", 0)
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
+    at.selectbox(key="tah_musteri_0").set_value(m).run()
+    assert not [s for s in at.selectbox if s.label == "Uygulanacak taksit"]
+    at.text_input(key=f"tah_tutar_{m}_0").input("1000").run()
+    assert not [t for t in at.text_input if t.key == "tah_pos_oran"]   # yalnızca POS'ta
+    at.radio(key="tah_hesap_0").set_value("POS").run()
+    at.text_input(key="tah_pos_oran").input("2,5").run()
+    _hatasiz(at)
+    assert any("gelir" in x.value and "975,00" in x.value for x in at.info)
+    _dugme(at, "Tahsilatı kaydet").click().run()
+    _hatasiz(at)
+    assert cari.bakiye(R, m) == mb - 1000
+    assert kasa_bakiye(R)["POS"] == pos + 975
+    assert any("POS komisyonu 25,00" in s.value for s in at.success)
+
+
 def test_kartla_gider_ve_kart_borcu_odemesi(at):
     """Gider ödeme hesabında kart seçilir; kasa değişmez, kart borcu artar; kart ekranından ödenir."""
     from services import kart
@@ -330,12 +353,30 @@ def test_stok_sekmeleri_ve_hareketler(at):
     v = next(x for x in stok.varyant_listesi(R, sadece_aktif=True) if x.stok > 0)
     at.switch_page("views/stok.py").run()
     _hatasiz(at)
-    assert [t.label for t in at.tabs] == ["📋 Liste", "🪑 Ürün / Varyant / Fiyat", "📜 Hareketler"]
-    basliklar = [h.value for h in at.subheader]
-    assert {"Yeni ürün", "Ürün düzenle", "Varyant ekle (renk / ebat)", "Fiyat / Durum"} <= set(basliklar)
+    assert [t.label for t in at.tabs] == [
+        "Liste", "Yeni ürün", "Düzenle", "Varyant/Fiyat", "Hareketler"]
+    # Varyant / Fiyat: ürün seçilince ilk seçenek yeni varyant formu
+    at.selectbox(key="vf_urun").set_value(v.urun_id).run()
+    _hatasiz(at)
+    assert "Yeni varyant (renk / ebat)" in [h.value for h in at.subheader]
+    # mevcut varyant seçilince fiyat formu
+    at.selectbox(key=f"vf_varyant_{v.urun_id}").set_value(v.varyant_id).run()
+    _hatasiz(at)
+    assert "Fiyat / Durum" in [h.value for h in at.subheader]
+    at.text_input(key=f"f_satis_{v.varyant_id}").input("9999")
+    _dugme(at, "Fiyatı güncelle").click().run()
+    _hatasiz(at)
+    assert next(x for x in stok.varyant_listesi(R) if x.varyant_id == v.varyant_id).satis_fiyat == 9999
+    # Hareketler: iptal edilen işlem varsayılan olarak gizli
+    iid = stok.depodan_cikis(R, "test", sebep="Diğer",
+                             satirlar=[{"varyant_id": v.varyant_id, "adet": 1}])
+    iptal.iptal_et(R, "test", iid, "deneme")
     at.selectbox(key="hareket_varyant").set_value(v.varyant_id).run()
     _hatasiz(at)
-    assert at.dataframe[-1].value.iloc[0]["Kalan"] == v.stok
+    tablo = at.dataframe[-1].value
+    assert tablo.iloc[0]["Kalan"] == v.stok and iid not in set(tablo["İşlem no"])
+    at.toggle(key="stok_hareket_iptal").set_value(True).run()
+    assert iid in set(at.dataframe[-1].value["İşlem no"])
 
 
 def test_cari_virman_ekrani(at):
