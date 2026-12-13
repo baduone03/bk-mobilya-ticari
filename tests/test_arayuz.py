@@ -40,7 +40,14 @@ def _dugme(a, metin):
     return next(b for b in a.button if metin in b.label)
 
 
+def _satis_musterisi_sec(a, R):
+    """Satış faturasında önce müşteri seçilir; ürün kutusu sonra açılır."""
+    if a.selectbox(key="sat_musteri").value is None:
+        a.selectbox(key="sat_musteri").set_value(_musteri(R)).run()
+
+
 def _sepete_ekle(a, R):
+    _satis_musterisi_sec(a, R)
     vid = stok.varyant_listesi(R, sadece_aktif=True)[0].varyant_id
     a.selectbox(key="sepet_satis_varyant").set_value(vid).run()
     _dugme(a, "Sepete ekle").click().run()
@@ -57,35 +64,46 @@ def test_ana_sayfa_hizli_dugmeler_ve_kasa_ozeti(at):
     assert at.session_state["islem_secim"] == "💵 Tahsilat"
 
 
-def test_satis_adimlari_degerleri_korur_ve_kaydeder(at):
+def _musteri(R):
+    return next(c.cari_id for c in cari.cari_listesi(R)
+                if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
+
+
+def test_satis_once_musteri_sonra_urun_ve_yalniz_acik_hesap(at):
     R = at.session_state["repo"]
     at.switch_page("views/islem_gir.py").run()
+    _hatasiz(at)
+    assert "sepet_satis_varyant" not in [x.key for x in at.selectbox]  # önce müşteri
+    m = _musteri(R)
+    at.selectbox(key="sat_musteri").set_value(m).run()
     _sepete_ekle(at, R)
     at.text_input(key="sat_indirim").input("100").run()
-    at.button(key="satbtn_ileri_1").click().run()
-    m = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
-    at.radio(key="sat_sekil").set_value("TAKSITLI").run()
-    at.selectbox(key="sat_musteri").set_value(m).run()
-    at.text_input(key="sat_pesinat").input("500").run()
-    at.number_input(key="sat_taksit_sayisi").set_value(5).run()
-    at.button(key="satbtn_geri_2").click().run()            # geri: sepet adımı
-    assert at.text_input(key="sat_indirim").value == "100,00"
+    # Ödeme şekli yalnızca açık hesap; peşin/taksit/peşinat/vade yok
+    assert at.radio(key="sat_odeme_sekli").options == ["Açık hesap (veresiye)"]
+    assert not at.date_input and not [x for x in at.number_input if "taksit" in x.key]
+    assert "sat_pesinat" not in [x.key for x in at.text_input]
+    assert any("hesabına borç yazılır" in x.value for x in at.markdown)
     at.switch_page("views/stok.py").run()                   # başka sayfaya git, dön
     at.switch_page("views/islem_gir.py").run()
-    at.button(key="satbtn_ileri_1").click().run()
-    _hatasiz(at)
-    assert (at.radio(key="sat_sekil").value, at.selectbox(key="sat_musteri").value,
-            at.text_input(key="sat_pesinat").value, at.number_input(key="sat_taksit_sayisi").value) \
-        == ("TAKSITLI", m, "500,00", 5)
-    at.button(key="satbtn_ileri_2").click().run()
+    assert at.selectbox(key="sat_musteri").value == m
+    assert at.text_input(key="sat_indirim").value == "100,00"
+    onceki = cari.bakiye(R, m)
     n = len(R.read(schema.ISLEMLER))
     _dugme(at, "Satışı kaydet").click().run()
     _hatasiz(at)
     assert len(R.read(schema.ISLEMLER)) == n + 1
-    iid = R.read(schema.ISLEMLER)[-1]["islem_id"]
+    isl = R.read(schema.ISLEMLER)[-1]
+    iid = isl["islem_id"]
+    assert cari.bakiye(R, m) == onceki + isl["toplam"] and isl["pesinat"] == 0
+    assert len([t for t in R.read(schema.TAKSITLER) if t["islem_id"] == iid]) == 1
+    # 2. sayfa: satış özeti + PDF paylaş
+    assert any("Satış özeti" in x.value for x in at.subheader)
     assert any(iid in s.value for s in at.success)          # işlem no ekranda kalır
-    assert at.session_state["sat_adim"] == 1 and at.session_state["sepet_satis"] == []
-    assert len([t for t in R.read(schema.TAKSITLER) if t["islem_id"] == iid]) == 5
+    assert any("WhatsApp" in h.proto.body for h in at.get("html"))
+    assert at.session_state["sepet_satis"] == []
+    _dugme(at, "Yeni satış").click().run()
+    _hatasiz(at)
+    assert at.selectbox(key="sat_musteri").value is None
 
 
 def test_baglanti_koparsa_durum_sorgusu_ve_cift_kayit_yok(at, monkeypatch):
@@ -163,6 +181,7 @@ def test_form_icinde_hatali_tutar_kaydi_engeller(at):
     """Sepet formunda hatalı fiyat 0 TL'lik satır eklemez; düzeltince eklenir."""
     R = at.session_state["repo"]
     at.switch_page("views/islem_gir.py").run()
+    _satis_musterisi_sec(at, R)
     vid = stok.varyant_listesi(R, sadece_aktif=True)[0].varyant_id
     at.selectbox(key="sepet_satis_varyant").set_value(vid).run()
     kutu = f"sepet_satis_fiyat_{vid}"
@@ -278,20 +297,6 @@ def test_gider_ve_pesin_satis_cariye_aktar(at):
     assert cari.bakiye(R, t) == tb - 300 and kasa_bakiye(R) == kb
     assert any("hesabına aktarıldı" in s.value for s in at.success)
 
-    at.segmented_control(key="islem_secim").set_value("📄 Fatura").run()
-    _sepete_ekle(at, R)
-    at.button(key="satbtn_ileri_1").click().run()
-    at.radio(key="sat_hesap").set_value("CARI").run()
-    assert at.button(key="satbtn_ileri_2").disabled           # cari seçilmeden ilerlemez
-    at.selectbox(key="sat_aktar").set_value(t).run()
-    _hatasiz(at)
-    at.button(key="satbtn_ileri_2").click().run()
-    _dugme(at, "Satışı kaydet").click().run()
-    _hatasiz(at)
-    toplam = R.read(schema.ISLEMLER)[-1]["toplam"]
-    assert R.read(schema.ISLEMLER)[-1]["odeme_hesabi"] == "CARI"
-    assert cari.bakiye(R, t) == tb - 300 + toplam and kasa_bakiye(R) == kb
-
 
 def test_stok_sekmeleri_ve_hareketler(at):
     R = at.session_state["repo"]
@@ -337,24 +342,6 @@ def test_cari_virman_ekrani(at):
     assert cari.bakiye(R, m.cari_id) == m.bakiye - 1000
     assert cari.bakiye(R, t.cari_id) == t.bakiye + 1000
     assert any("Cari virman kaydedildi" in s.value for s in at.success)
-
-
-def test_acik_hesap_satista_vade_sorulmaz(at):
-    R = at.session_state["repo"]
-    at.switch_page("views/islem_gir.py").run()
-    _sepete_ekle(at, R)
-    at.button(key="satbtn_ileri_1").click().run()
-    m = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
-    onceki = cari.bakiye(R, m)
-    at.radio(key="sat_sekil").set_value("ACIK").run()
-    at.selectbox(key="sat_musteri").set_value(m).run()
-    _hatasiz(at)
-    assert not any("Vade" in d.label for d in at.date_input)
-    assert any("hesabına borç yazılır" in x.value for x in at.markdown)
-    at.button(key="satbtn_ileri_2").click().run()
-    _dugme(at, "Satışı kaydet").click().run()
-    _hatasiz(at)
-    assert cari.bakiye(R, m) > onceki
 
 
 def test_urun_silme_ekrani(at):
@@ -449,7 +436,7 @@ def test_fatura_satis_ve_alis_ayrimi(at):
     _hatasiz(at)
     assert at.segmented_control(key="islem_secim").options[0] == "📄 Fatura"
     assert not [o for o in at.segmented_control(key="islem_secim").options if "Alış" in o]
-    assert at.selectbox(key="sepet_satis_varyant")              # varsayılan: satış faturası
+    assert at.selectbox(key="sat_musteri")                     # varsayılan: satış faturası
     at.segmented_control(key="fatura_tur").set_value("Alış").run()
     _hatasiz(at)
     t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
