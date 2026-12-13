@@ -286,9 +286,7 @@ def teslim_al(repo: Repo, kullanici: str, *, siparis_id: str, gelenler: dict,
 
 @kilitli
 def kalem_iptal(repo: Repo, kullanici: str, *, satir_id: str, sebep: str) -> None:
-    sebep = metin(sebep)
-    if not sebep:
-        raise IsKuraliHatasi("İptal sebebi zorunludur.")
+    sebep = metin(sebep) or "—"
     k = repo.find(schema.SIPARIS_SATIRLARI, metin(satir_id))
     if k is None:
         raise IsKuraliHatasi("Kalem bulunamadı.")
@@ -309,8 +307,6 @@ def kalem_iptal(repo: Repo, kullanici: str, *, satir_id: str, sebep: str) -> Non
 def siparis_iptal(repo: Repo, kullanici: str, *, siparis_id: str, sebep: str) -> None:
     """Siparişin bekleyen kalemlerini iptal eder; gelmiş adetler olduğu gibi kalır."""
     sebep = metin(sebep)
-    if not sebep:
-        raise IsKuraliHatasi("İptal sebebi zorunludur.")
     s = siparis(repo, siparis_id)
     if s.iptal:
         raise IsKuraliHatasi("Bu sipariş zaten iptal edilmiş.")
@@ -318,7 +314,7 @@ def siparis_iptal(repo: Repo, kullanici: str, *, siparis_id: str, sebep: str) ->
         raise IsKuraliHatasi("Bu siparişin bekleyen kalemi yok; iptal edilecek bir şey kalmadı.")
     p = YazmaPaketi()
     p.guncelle(schema.SIPARISLER, s.siparis_id, {"iptal": 1, "iptal_sebebi": sebep})
-    p.ekle(schema.LOG, log_satiri(kullanici, "SIPARIS_IPTAL", s.siparis_id, f"Sebep: {sebep}"))
+    p.ekle(schema.LOG, log_satiri(kullanici, "SIPARIS_IPTAL", s.siparis_id, f"Sebep: {sebep or '—'}"))
     p.yaz(repo)
 
 

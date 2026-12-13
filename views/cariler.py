@@ -263,7 +263,7 @@ with tab_virman:
                              [i for i in secilebilir if i != kaynak], index=None,
                              key=f"cv_hedef_{vv}", format_func=_etiket, placeholder="Cari seçin…")
         cv_tutar = tutar_girisi("Tutar", key=f"cv_tutar_{vv}")
-        cv_acik = st.text_input("Açıklama *", key=f"cv_acik_{vv}",
+        cv_acik = st.text_input("Açıklama", key=f"cv_acik_{vv}",
                                 placeholder="ör. Mağaza A borcu Kayseri borcundan mahsup")
         if kaynak and hedef and cv_tutar > 0:
             on = cari_virman.onizleme(R, kaynak, hedef, cv_tutar)
@@ -282,7 +282,7 @@ with tab_virman:
             lambda kimlik: cari_virman.cari_virman(
                 R, K, kaynak_id=kaynak, hedef_id=hedef, tutar=cv_tutar, aciklama=cv_acik,
                 islem_id=kimlik),
-            tur="CARI_VIRMAN", hazir=bool(kaynak and hedef and cv_tutar > 0 and cv_acik.strip()),
+            tur="CARI_VIRMAN", hazir=bool(kaynak and hedef and cv_tutar > 0),
             temizle=temizle_cv,
             basari=lambda iid: (f"Cari virman kaydedildi — {secilebilir[kaynak].ad} → "
                                 f"{secilebilir[hedef].ad}, {tl(cv_tutar)} — İşlem no: {iid}"))

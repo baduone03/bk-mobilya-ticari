@@ -96,8 +96,8 @@ def test_sayim_duzeltme_fark_kadar_hareket(repo, urun):
 
 def test_sayim_kurallari(repo, urun):
     vid = stok.varyant_ekle(repo, K, urun_id=urun, renk="A", acilis_stogu=2)
-    with pytest.raises(IsKuraliHatasi, match="Açıklama"):
-        stok.sayim_duzelt(repo, K, varyant_id=vid, sayilan=1, aciklama=" ")
+    stok.sayim_duzelt(repo, K, varyant_id=vid, sayilan=1, aciklama=" ")   # açıklama isteğe bağlı
+    stok.sayim_duzelt(repo, K, varyant_id=vid, sayilan=2, aciklama="")
     with pytest.raises(IsKuraliHatasi, match="Fark yok"):
         stok.sayim_duzelt(repo, K, varyant_id=vid, sayilan=2, aciklama="x")
     with pytest.raises(IsKuraliHatasi):

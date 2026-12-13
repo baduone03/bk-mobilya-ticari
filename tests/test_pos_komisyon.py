@@ -73,3 +73,18 @@ def test_komisyon_kurallari(repo, borclu):
     assert tahsilat.oran_metni("2.50") == "%2,5" and tahsilat.oran_metni(3) == "%3"
     tahsilat.tahsilat(repo, K, cari_id=borclu, tutar=100, odeme_hesabi="POS")  # oran yok
     assert len([i for i in repo.read(schema.ISLEMLER) if i["tip"] == "GIDER"]) == 0
+
+
+def test_gider_listesi_komisyon_ve_giderler(repo, borclu):
+    from services import gider
+    s = tahsilat.tahsilat(repo, K, cari_id=borclu, tutar=1000, odeme_hesabi="POS",
+                          komisyon_orani=2)
+    gider.gider(repo, K, kategori="Kira", tutar=500, odeme_hesabi="NAKIT", aciklama="Aralık")
+    iptal_edilen = gider.gider(repo, K, kategori="Yakıt", tutar=100, odeme_hesabi="NAKIT")
+    iptal.iptal_et(repo, K, iptal_edilen, "")
+    liste = rapor.gider_listesi(repo)
+    assert {(x.kategori, x.tutar, x.nasil) for x in liste} == {
+        ("POS komisyonu", D("20.00"), "POS"), ("Kira", D("500.00"), "Nakit")}
+    assert any(x.islem_id == tahsilat.komisyon_gider_id(s.islem_id) for x in liste)
+    with pytest.raises(IsKuraliHatasi):
+        rapor.gider_listesi(repo, date(2026, 12, 2), date(2026, 12, 1))

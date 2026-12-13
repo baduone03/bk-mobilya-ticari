@@ -72,8 +72,7 @@ def test_toplu_sayim(repo, depo):
     assert len(sayim) == 1                                   # tek kayıt
     with pytest.raises(IsKuraliHatasi, match="Değişen sayım yok"):
         stok.toplu_sayim(repo, K, aciklama="tekrar", sayimlar={depo["lila"]: 37})
-    with pytest.raises(IsKuraliHatasi, match="Açıklama"):
-        stok.toplu_sayim(repo, K, aciklama="", sayimlar={depo["lila"]: 1})
+    stok.toplu_sayim(repo, K, aciklama="", sayimlar={depo["lila"]: 1})   # açıklama isteğe bağlı
 
 
 def test_hareket_gecmisi(repo, depo):

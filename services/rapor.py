@@ -14,6 +14,7 @@ from decimal import Decimal
 
 from core import schema
 from core.repo import Repo
+from services import kart
 from services.ortak import SIFIR, IsKuraliHatasi, aktif_mi, metin
 from utils.para import yuvarla
 from utils.tarih import bugun as bugun_, tarih_coz
@@ -387,3 +388,42 @@ def excel_disa_aktar(repo: Repo) -> bytes:
     tampon = io.BytesIO()
     wb.save(tampon)
     return tampon.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# Gider listesi (Kasa > Giderler)
+# ---------------------------------------------------------------------------
+@dataclass
+class GiderSatiri:
+    islem_id: str
+    tarih: str
+    kategori: str
+    tutar: Decimal
+    nasil: str          # Nakit / Banka / POS / 💳 Kart / Cari adı
+    aciklama: str
+
+
+def gider_listesi(repo: Repo, baslangic: date | None = None,
+                  bitis: date | None = None) -> list[GiderSatiri]:
+    """İptal edilmemiş tüm GİDER işlemleri (POS komisyonları dahil), en yeni önce.
+
+    Ödeme şekli ne olursa olsun (kasa, kredi kartı, cariye aktarım) listelenir.
+    """
+    if baslangic and bitis and baslangic > bitis:
+        raise IsKuraliHatasi("Başlangıç tarihi bitiş tarihinden sonra olamaz.")
+    giderler = _gecerli_islemler(repo, "GIDER", baslangic, bitis)
+    aktarim_cari: dict[str, str] = {}
+    if any(metin(i["odeme_hesabi"]) == schema.CARI_AKTARIM for i in giderler):
+        cari_ad = {str(c["cari_id"]): metin(c["ad"]) for c in repo.read(schema.CARILER)}
+        for h in repo.read(schema.CARI_HAREKETLERI):
+            aktarim_cari.setdefault(str(h["islem_id"]), cari_ad.get(str(h["cari_id"]), ""))
+    sonuc = []
+    for i in giderler:
+        iid, hesap = str(i["islem_id"]), metin(i["odeme_hesabi"])
+        nasil = (f"Cari: {aktarim_cari.get(iid, '')}" if hesap == schema.CARI_AKTARIM
+                 else kart.hesap_adi(repo, hesap))
+        sonuc.append(GiderSatiri(
+            islem_id=iid, tarih=str(i["tarih"]), kategori=metin(i["gider_kategori"]) or "Diğer",
+            tutar=yuvarla(i["toplam"]), nasil=nasil, aciklama=metin(i["aciklama"])))
+    sonuc.sort(key=lambda g: g.tarih, reverse=True)
+    return sonuc

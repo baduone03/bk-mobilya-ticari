@@ -274,8 +274,8 @@ with tab_iptal:
                                format_func=lambda i: f"{kmap[i].urun} · bekleyen {kmap[i].kalan}")
         else:
             st.caption("Bekleyen tüm kalemler iptal olur; gelmiş olanlar olduğu gibi kalır.")
-        sebep = st.text_input("İptal sebebi *", key=f"sip_iptal_sebep_{sid}")
-        if st.button("✖ İptal et", type="primary", disabled=not sebep.strip(),
+        sebep = st.text_input("İptal sebebi", key=f"sip_iptal_sebep_{sid}")
+        if st.button("✖ İptal et", type="primary",
                      key=f"sip_iptal_dugme_{sid}"):
             if ne == "KALEM":
                 kaydet("sip_iptal", lambda: srv.kalem_iptal(R, K, satir_id=kid, sebep=sebep),

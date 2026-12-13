@@ -24,8 +24,9 @@ for i, h in enumerate(schema.KASA_HESAPLARI):
     c[i].metric(HESAP_AD[h], tl(bakiye[h]))
 c[3].metric("Toplam", tl(sum(bakiye.values())))
 
-tab_hareket, tab_gunsonu, tab_virman, tab_acilis = st.tabs(
-    ["📋 Hareketler", "🧮 Gün sonu", "🔁 Virman", "🏁 Açılış bakiyesi"])
+# Emojisiz kısa etiketler: telefonda (390 px) beşi tek satıra sığsın
+tab_hareket, tab_gider, tab_gunsonu, tab_virman, tab_acilis = st.tabs(
+    ["Hareketler", "Giderler", "Gün sonu", "Virman", "Açılış"])
 
 with tab_hareket:
     f1, f2, f3 = st.columns([2, 1, 1])
@@ -62,6 +63,35 @@ with tab_hareket:
             if not hesap:
                 st.caption("Yürüyen bakiye için tek bir hesap seçin. Tüm hesaplar birlikte "
                            "gösterilirken virmanlar giriş/çıkış toplamına katılmaz.")
+
+with tab_gider:
+    st.caption("Tüm giderler: İşlem Gir > Gider ile girilenler ve tahsilattaki POS kesintileri "
+               "(kategori 'POS komisyonu'). Kartla veya cariye aktarımla ödenenler de listelenir. "
+               "İptal edilenler gösterilmez.")
+    g1, g2 = st.columns(2)
+    g_bas = g1.date_input("Başlangıç", value=g.replace(day=1), format="DD.MM.YYYY", key="gider_bas")
+    g_bit = g2.date_input("Bitiş", value=g, format="DD.MM.YYYY", key="gider_bit")
+    try:
+        giderler = rapor.gider_listesi(R, g_bas, g_bit)
+    except ValueError as e:
+        st.error(str(e))
+    else:
+        kategoriler = sorted({x.kategori for x in giderler})
+        g_kat = st.selectbox("Kategori", ["", *kategoriler], key="gider_kat",
+                             format_func=lambda k: k or "Tümü")
+        gosterilen = [x for x in giderler if not g_kat or x.kategori == g_kat]
+        st.metric("Toplam gider", tl(sum((x.tutar for x in gosterilen), 0)))
+        if not gosterilen:
+            st.info("Bu aralıkta gider yok.")
+        else:
+            if not g_kat and len(kategoriler) > 1:
+                kirilim = rapor.gider_kirilimi(R, g_bas, g_bit)
+                st.dataframe(pd.DataFrame([{"Kategori": k, "Toplam": tl(t)}
+                                           for k, t in kirilim.items()]), hide_index=True)
+            st.dataframe(pd.DataFrame([{
+                "Tarih": gosterim(x.tarih), "Kategori": x.kategori, "Tutar": tl(x.tutar),
+                "Nasıl": x.nasil, "Açıklama": x.aciklama, "İşlem no": x.islem_id,
+            } for x in gosterilen]), hide_index=True)
 
 with tab_gunsonu:
     gun = st.date_input("Gün", value=g, format="DD.MM.YYYY", key="gunsonu_gun")

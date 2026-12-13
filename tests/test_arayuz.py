@@ -227,6 +227,7 @@ def test_tahsilat_pos_komisyonu(at):
     at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
     at.selectbox(key="tah_musteri_0").set_value(m).run()
     assert not [s for s in at.selectbox if s.label == "Uygulanacak taksit"]
+    assert not [x for x in at.metric if x.label == "Açık taksit"]
     at.text_input(key=f"tah_tutar_{m}_0").input("1000").run()
     assert not [t for t in at.text_input if t.key == "tah_pos_oran"]   # yalnızca POS'ta
     at.radio(key="tah_hesap_0").set_value("POS").run()
@@ -238,6 +239,12 @@ def test_tahsilat_pos_komisyonu(at):
     assert cari.bakiye(R, m) == mb - 1000
     assert kasa_bakiye(R)["POS"] == pos + 975
     assert any("POS komisyonu 25,00" in s.value for s in at.success)
+    # Kasa > Giderler: komisyon listede
+    at.switch_page("views/kasa.py").run()
+    _hatasiz(at)
+    assert [t.label for t in at.tabs] == ["Hareketler", "Giderler", "Gün sonu", "Virman", "Açılış"]
+    tablolar = [d.value for d in at.dataframe if "Kategori" in d.value.columns and "Nasıl" in d.value.columns]
+    assert tablolar and "POS komisyonu" in set(tablolar[0]["Kategori"])
 
 
 def test_kartla_gider_ve_kart_borcu_odemesi(at):
