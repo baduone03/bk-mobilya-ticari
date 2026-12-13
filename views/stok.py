@@ -238,4 +238,4 @@ with tab_hareket:
                 } for h in gecmis]), f"stok_hareket_{hid}", [h.islem_id for h in gecmis])
                 st.caption("En yeni en üstte. Adet: + depoya girdi, − depodan çıktı. "
                            "'Kalan', o hareketten sonra depoda kalan adettir. "
-                           "Silmek için satır başındaki kutucuğu işaretleyip sağ üstteki 🗑'e basın.")
+                           "Silmek için satır başındaki kutucuğu işaretleyin; tablonun altında işlem kutusu açılır.")

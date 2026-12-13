@@ -250,74 +250,11 @@ _UYGULAMA_KIMLIGI = """
 """
 
 
-# Silinebilir tabloların (anahtarı "silt_" ile başlayan) sağ üst araç çubuğuna 🗑 simgesi
-# eklenir. Basılınca aynı tablonun gizli "silb_" düğmesine tıklanır; Python tarafı onay
-# penceresini açar. Streamlit araç çubuğuna resmi bir ekleme yolu sunmadığı için DOM'a
-# eklenir; yeniden çizimlerde MutationObserver ile korunur. Yalnızca bir kez kurulur.
-_COP_KUTUSU = """
-<script>
-(function () {
-  if (window.__bkCopKutusu) return;
-  window.__bkCopKutusu = true;
-  var stil = document.createElement("style");
-  stil.textContent = '[class*="st-key-silb_"]{display:none !important}';
-  document.head.appendChild(stil);
-  var NS = "http://www.w3.org/2000/svg";
-  function simge() {
-    var svg = document.createElementNS(NS, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("width", "18");
-    svg.setAttribute("height", "18");
-    svg.setAttribute("fill", "currentColor");
-    svg.setAttribute("aria-hidden", "true");
-    var yol = document.createElementNS(NS, "path");
-    yol.setAttribute("d", "M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h1.5v-8H10zm3.5 0v8H15v-8h-1.5z");
-    svg.appendChild(yol);
-    return svg;
-  }
-  function anahtar(kap) {
-    var m = (kap.className || "").match(/st-key-silt_(\S+)/);
-    return m ? m[1] : null;
-  }
-  function uygula() {
-    document.querySelectorAll('[class*="st-key-silt_"]').forEach(function (kap) {
-      var k = anahtar(kap);
-      if (!k) return;
-      var cubuk = kap.querySelector('[data-testid="stElementToolbarButtonContainer"]');
-      if (!cubuk || cubuk.querySelector(".bk-cop")) return;
-      var ornek = cubuk.querySelector('button');
-      var sar = document.createElement("div");
-      sar.setAttribute("data-testid", "stElementToolbarButton");
-      var d = document.createElement("button");
-      d.type = "button";
-      d.className = "bk-cop " + (ornek ? ornek.className : "");
-      d.setAttribute("kind", "elementToolbar");
-      d.setAttribute("aria-label", "Seçili işlemi sil");
-      d.title = "Seçili işlemi sil";
-      d.style.color = "#b42318";
-      d.appendChild(simge());
-      d.addEventListener("click", function (e) {
-        e.preventDefault(); e.stopPropagation();
-        var tetik = document.querySelector('.st-key-silb_' + CSS.escape(k) + ' button');
-        if (tetik) tetik.click();
-      });
-      sar.appendChild(d);
-      cubuk.insertBefore(sar, cubuk.firstChild);
-    });
-  }
-  uygula();
-  new MutationObserver(uygula).observe(document.body, {childList: true, subtree: true});
-})();
-</script>
-"""
-
-
 def stil_yukle() -> None:
     st.session_state[_HATALI_TUTAR] = set()     # her çalıştırmanın başında
     st.markdown(_STIL, unsafe_allow_html=True)
     st.html(_RAKAM_KLAVYESI, unsafe_allow_javascript=True)
     st.html(_UYGULAMA_KIMLIGI, unsafe_allow_javascript=True)
-    st.html(_COP_KUTUSU, unsafe_allow_javascript=True)
 
 
 # ---------------------------------------------------------------------------
@@ -497,37 +434,41 @@ def secili_satir(olay) -> int | None:
     return hucreler[0][0] if hucreler else None
 
 
-_SIL_ONEK = "silt_"      # silinebilir tablo anahtarı öneki (JS çöp kutusunu buna ekler)
-_SIL_DUGME = "silb_"     # gizli tetik düğmesi öneki
-
-
 def secili_satirlar(olay) -> list[int]:
-    """İşaretli satırlar (kutucuk); yoksa dokunulan hücrenin satırı."""
+    """st.dataframe(on_select=...) olayından seçili satırların sıraları (tekrarsız)."""
     secim = getattr(olay, "selection", None)
     if secim is None:
         return []
-    if secim.rows:
-        return list(secim.rows)
-    hucreler = getattr(secim, "cells", None)
-    return [hucreler[0][0]] if hucreler else []
+    sira = list(secim.rows or [])
+    sira += [h[0] for h in (getattr(secim, "cells", None) or [])]
+    return list(dict.fromkeys(sira))
 
 
 def silinebilir_tablo(df, ad: str, islem_idleri: list[str], **kw) -> list[int]:
-    """Satır başında kutucuklu tablo; sağ üst araç çubuğunda 🗑 (çöp kutusu) simgesi.
+    """Satır başında kutucuklu tablo. Kutucuk işaretlenince tablonun hemen altında
+    işlem kutusu açılır: "🗑 Sil" (onay penceresi) veya "Seçimi kaldır".
 
-    Kutucukla bir ya da birkaç satır işaretlenir, 🗑'e basılınca onay penceresi açılır ve
-    işaretli satırların işlemleri silinir (iptal + ters kayıt; kayıt tablodan silinmez).
-    Seçili satırların sıralarını döner (fiş göstermek vb. için).
+    Silme = iptal + ters kayıt (kayıt tablodan silinmez). Seçili satırların
+    sıralarını döner (fiş göstermek vb. için).
     """
     anahtar = tablo_anahtari(ad)
     olay = st.dataframe(df, hide_index=True, on_select="rerun",
-                        selection_mode=["multi-row", "single-cell"],
-                        key=_SIL_ONEK + anahtar, **kw)
+                        selection_mode="multi-row", key=f"tablo_{anahtar}", **kw)
     satirlar = [n for n in secili_satirlar(olay) if 0 <= n < len(islem_idleri)]
-    # Araç çubuğundaki 🗑 bu gizli düğmeye basar (CSS ile gizli, JS ile tetiklenir)
-    if st.button("Seçili işlemi sil", key=_SIL_DUGME + anahtar):
-        idler = list(dict.fromkeys(str(islem_idleri[n]) for n in satirlar if islem_idleri[n]))
-        _sil_penceresi(idler, ad)
+    idler = list(dict.fromkeys(str(islem_idleri[n]) for n in satirlar if islem_idleri[n]))
+    if satirlar:
+        with st.container(border=True):
+            st.markdown(f"☑️ **{len(satirlar)} satır seçildi** — ne yapılsın?")
+            c1, c2 = st.columns(2)
+            if c1.button("🗑 Sil", type="primary", key=f"sil_ac_{anahtar}",
+                         disabled=not idler, width="stretch"):
+                _sil_penceresi(idler, ad)
+            if c2.button("✖ Seçimi kaldır", key=f"sec_kaldir_{anahtar}",
+                         width="stretch"):
+                st.session_state[_TABLO_SURUM] = st.session_state.get(_TABLO_SURUM, 0) + 1
+                st.rerun()
+            if not idler:
+                st.caption("Seçilen satırlar zaten silinmiş.")
     return satirlar
 
 
@@ -538,8 +479,8 @@ def _sil_penceresi_govde(idler: list[str], ad: str) -> None:
 
     R = repo()
     if not idler:
-        st.info("Önce silmek istediğiniz satırın başındaki kutucuğu işaretleyin, "
-                "sonra 🗑 simgesine basın.")
+        st.info("Önce silmek istediğiniz satırın başındaki kutucuğu işaretleyin; "
+                "tablonun altında açılan kutudan 🗑 Sil'e basın.")
         return
     silinecek, engelli = [], False
     for iid in idler:

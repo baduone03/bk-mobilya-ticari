@@ -78,7 +78,7 @@ with tab_har:
         if not hs:
             st.info("Bu tarih aralığında hareket yok.")
         else:
-            st.caption("☑️ Satır başındaki kutucuğu işaretleyin, tablonun sağ üstündeki 🗑 ile silin.")
+            st.caption("☑️ Yanlış girdiğiniz satırın başındaki kutucuğu işaretleyin; tablonun altında ne yapılacağını seçeceğiniz kutu açılır.")
             silinebilir_tablo(pd.DataFrame([{
                 "Tarih": gosterim(h.tarih), "İşlem": h.tur, "Kime / Kategori": h.kime,
                 "Harcama": tl(h.tutar) if h.tutar > 0 else "",

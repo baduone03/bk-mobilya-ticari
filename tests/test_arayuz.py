@@ -478,10 +478,8 @@ def test_sil_penceresi_birden_fazla_islemi_iptal_eder():
     assert any("kutucuğu işaretleyin" in i.value for i in a.info)
 
 
-def test_silinebilir_tablolarda_gizli_tetik_var(at):
-    """Kasa hareketleri silinebilir tablo: 'silt_' anahtarlı tablo + gizli 'silb_' düğmesi."""
+def test_silinebilir_tablo_kutucuklu(at):
+    """Kasa hareketleri: satır kutucuklu (çoklu seçim) tablo; seçim yokken işlem kutusu yok."""
     at.switch_page("views/kasa.py").run()
     _hatasiz(at)
-    assert any(str(b.key).startswith("silb_kasa_hareket") for b in at.button)
-    _dugme(at, "Seçili işlemi sil").click().run()     # seçim yokken pencere uyarır
-    assert not at.exception
+    assert not [b for b in at.button if "Sil" in b.label]
