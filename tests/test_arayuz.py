@@ -343,6 +343,7 @@ def test_siparis_ver_ve_teslim_al(at):
     at.switch_page("views/siparisler.py").run()
     _hatasiz(at)
     assert _dugme(at, "Siparişi kaydet").disabled
+    assert not [x for x in at.toggle if "Beklenen" in x.label]   # beklenen tarih sorulmaz
     at.selectbox(key="sip_yeni_ted_0").set_value(t).run()
     at.selectbox(key="sip_yeni_var_0").set_value(v.varyant_id).run()
     at.number_input(key=f"sip_adet_{v.varyant_id}_0").set_value(2)
