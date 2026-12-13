@@ -13,7 +13,7 @@ from core.ids import yeni_id
 from core.repo import Repo
 from services import aktarim, cari
 from services.ortak import (
-    SIFIR, IsKuraliHatasi, YazmaPaketi, islem_servisi, kasa_hesabi, log_satiri, metin,
+    SIFIR, IsKuraliHatasi, YazmaPaketi, islem_servisi, kasa_hesabi, log_satiri, metin, silinmis_cari_engeli,
 )
 from services.ortak import tutar as tutar_dogrula
 from utils.para import tl, yuvarla
@@ -47,6 +47,7 @@ def iade(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
     c = repo.find(schema.CARILER, metin(cari_id))
     if c is None:
         raise IsKuraliHatasi("Müşteri bulunamadı.")
+    silinmis_cari_engeli(c)
     if metin(c["tip"]) != "MUSTERI":
         raise IsKuraliHatasi("İade yalnızca müşteriye yapılır.")
     miktar = tutar_dogrula(tutar, "İade tutarı")

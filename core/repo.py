@@ -113,7 +113,8 @@ class Repo(ABC):
     def sekme_hazirla(self, sekme: str) -> str:
         """Sekme yoksa oluşturur, başlık yoksa yazar. Mevcut veriye dokunmaz.
 
-        Dönüş: "olusturuldu" | "baslik_yazildi" | "mevcut".
+        Dönüş: "olusturuldu" | "baslik_yazildi" | "kolon_eklendi" | "mevcut".
+        Şemaya sonradan eklenen kolonlar mevcut başlığın sonuna eklenir.
         Başlık şemadan farklıysa RepoHatasi fırlatır.
         """
 
@@ -585,6 +586,16 @@ class SheetsRepo(Repo):
                 raise RepoHatasi(f"'{sekme}' sekmesinde başlık yok ama veri var; elle kontrol edin.")
             self._dene(lambda: ws.update([kolonlar], "A1", value_input_option="RAW"))
             return "baslik_yazildi"
+        dolu = list(baslik)
+        while dolu and not dolu[-1]:
+            dolu.pop()
+        if len(dolu) < len(kolonlar) and dolu == kolonlar[: len(dolu)]:
+            # Şemaya sonradan eklenen kolonlar (ör. cariler.aktif): yalnızca başlık
+            # satırının sonuna eklenir; mevcut satırlar ve değerleri değişmez.
+            if getattr(ws, "col_count", len(kolonlar)) < len(kolonlar):
+                self._dene(lambda: ws.add_cols(len(kolonlar) - ws.col_count))
+            self._dene(lambda: ws.update([kolonlar], "A1", value_input_option="RAW"))
+            return "kolon_eklendi"
         if baslik[: len(kolonlar)] != kolonlar:
             raise RepoHatasi(
                 f"'{sekme}' sekmesinin başlıkları şemadan farklı.\n"

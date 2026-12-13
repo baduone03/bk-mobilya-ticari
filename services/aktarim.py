@@ -18,6 +18,7 @@ from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
 from services.ortak import IsKuraliHatasi, YazmaPaketi, metin
+from services.ortak import silinmis_cari_engeli
 
 CARI = schema.CARI_AKTARIM
 # Parası bize gelen işlem tipleri (karşı cariye borç yazılır); diğerleri çıkıştır.
@@ -40,6 +41,7 @@ def karsi_cari(repo: Repo, cari_id, *, haric: str | None = None) -> dict:
     c = repo.find(schema.CARILER, kid)
     if c is None:
         raise IsKuraliHatasi("Aktarılacak cari bulunamadı.")
+    silinmis_cari_engeli(c)
     return c
 
 

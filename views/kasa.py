@@ -148,14 +148,15 @@ with tab_virman:
 
 with tab_acilis:
     st.caption("Programa geçmeden önce hesaplarda bulunan para. Her hesap için bir kez girilir; "
-               "yanlış girildiyse Ayarlar > İşlem iptali ekranından iptal edilip yeniden girilir.")
+               "yanlış girildiyse satırın kutucuğunu işaretleyip silin ve yeniden girin.")
     acilislar = kasa.gecerli_acilislar(R)
-    st.dataframe(pd.DataFrame([{
+    silinebilir_tablo(pd.DataFrame([{
         "Hesap": HESAP_AD[h],
         "Açılış bakiyesi": tl(acilislar[h]["toplam"]) if h in acilislar else "—",
         "Tarih": gosterim(acilislar[h]["tarih"]) if h in acilislar else "",
         "Kayıt": str(acilislar[h]["islem_id"]) if h in acilislar else "",
-    } for h in HESAP_AD]), hide_index=True)
+    } for h in HESAP_AD]), "kasa_acilis",
+        [str(acilislar[h]["islem_id"]) if h in acilislar else "" for h in HESAP_AD])
     girilmemis = [h for h in HESAP_AD if h not in acilislar]
     if not girilmemis:
         st.info("Tüm hesapların açılış bakiyesi girilmiş.")

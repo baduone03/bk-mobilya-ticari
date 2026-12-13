@@ -8,6 +8,7 @@ from core.ids import yeni_id
 from core.repo import Repo
 from services import aktarim, kart
 from services.ortak import IsKuraliHatasi, YazmaPaketi, islem_servisi, log_satiri, metin
+from services.ortak import silinmis_cari_engeli
 from services.ortak import tutar as tutar_dogrula
 from utils.para import tl
 from utils.tarih import iso_zaman
@@ -27,6 +28,7 @@ def odeme(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
     c = repo.find(schema.CARILER, metin(cari_id))
     if c is None:
         raise IsKuraliHatasi("Tedarikçi bulunamadı.")
+    silinmis_cari_engeli(c)
     if metin(c["tip"]) != "TEDARIKCI":
         raise IsKuraliHatasi("Ödeme yalnızca tedarikçiye yapılır; müşteriden para için Tahsilat'ı kullanın.")
     miktar = tutar_dogrula(tutar, "Tutar")

@@ -6,8 +6,8 @@ from services.ortak import aktif_mi
 from utils.para import tl
 from utils.tarih import gosterim
 from views.ortak import (
-    adet_girisi, bekleyen_bildirimi_goster, kaydet, kullanici, repo, silinebilir_tablo,
-    tutar_girisi,
+    adet_girisi, bekleyen_bildirimi_goster, islem_kutusu, kaydet, kullanici, repo,
+    secimi_temizle, secimli_tablo, silinebilir_tablo, tutar_girisi,
 )
 
 bekleyen_bildirimi_goster()
@@ -21,8 +21,38 @@ urun_kayitlari = stok.urunler(R)
 aktif_urunler = [u for u in urun_kayitlari if aktif_mi(u["aktif"])]
 kategoriler = sorted({str(u["kategori"]).strip() for u in urun_kayitlari if str(u["kategori"]).strip()})
 
+SEKMELER = ["Liste", "Yeni ürün", "Düzenle", "Varyant/Fiyat", "Hareketler"]
+
+
+def sekmeye_git(sekme: str, degerler: dict) -> None:
+    """Listede seçilen ürünle başka sekmeye geçer (düğme geri çağrısı)."""
+    st.session_state["stok_sekme"] = sekme
+    st.session_state.update(degerler)
+
+
+@st.dialog("🗑 Ürünü sil")
+def urun_sil_penceresi(uidler: list[str]) -> None:
+    for uid in uidler:
+        u = next(u for u in urun_kayitlari if str(u["urun_id"]) == uid)
+        u_var = [v for v in varyantlar if v.urun_id == uid]
+        st.markdown(f"**{u['ad']}** · {len(u_var)} varyant · stokta {sum(v.stok for v in u_var)} adet")
+    st.caption("Ürün ve varyantları listelerden kalkar. Geçmiş satış/alış kayıtları, fişler ve "
+               "cari ekstreleri bozulmaz. Silinen ürün geri getirilemez; geçici gizlemek için "
+               "'Pasifleştir'i kullanın.")
+    c1, c2 = st.columns(2)
+    if c1.button(f"Evet, sil ({len(uidler)})", type="primary", key="urun_sil_evet"):
+        def sil():
+            for uid in uidler:
+                stok.urun_sil(R, K, uid)
+            secimi_temizle()
+        st.session_state.pop("urun_duzenle_sec", None)
+        kaydet("urun_sil", sil, basari=f"{len(uidler)} ürün silindi.")
+    if c2.button("Vazgeç", key="urun_sil_vazgec"):
+        st.rerun()
+
+
 tab_liste, tab_yeni, tab_duzenle, tab_varyant, tab_hareket = st.tabs(
-    ["Liste", "Yeni ürün", "Düzenle", "Varyant/Fiyat", "Hareketler"])
+    SEKMELER, key="stok_sekme", on_change="rerun")
 
 # ---------------------------------------------------------------------------
 # Liste
@@ -70,7 +100,45 @@ with tab_liste:
                 stil = ""
             return [stil] * len(satir)
 
-        st.dataframe(df.style.apply(_renk, axis=1), hide_index=True)
+        st.caption("☑️ Ürünün başındaki kutucuğu işaretleyin: altta ne yapılacağını seçeceğiniz "
+                   "kutu açılır.")
+        ssec = secimli_tablo(df.style.apply(_renk, axis=1), "stok_liste")
+        if ssec:
+            secilen = [gosterilen[n] for n in ssec]
+            v0 = secilen[0]
+            with islem_kutusu("stok_liste", f"**{len(secilen)} ürün seçildi**" if len(secilen) > 1
+                              else f"**{v0.etiket}** seçildi"):
+                if len(secilen) == 1:
+                    d1, d2 = st.columns(2)
+                    d1.button("💲 Fiyat / kritik seviye", key="stok_kutu_fiyat", width="stretch",
+                              on_click=sekmeye_git, args=(SEKMELER[3], {
+                                  "vf_urun": v0.urun_id, f"vf_varyant_{v0.urun_id}": v0.varyant_id}))
+                    d2.button("📜 Hareketler", key="stok_kutu_hareket", width="stretch",
+                              on_click=sekmeye_git, args=(SEKMELER[4], {
+                                  "hareket_varyant": v0.varyant_id}))
+                    st.button("✏️ Ürünü düzenle", key="stok_kutu_duzenle", width="stretch",
+                              on_click=sekmeye_git, args=(SEKMELER[2], {
+                                  "urun_duzenle_sec": v0.urun_id}))
+                aktifler_ = [v for v in secilen if v.aktif]
+                d3, d4 = st.columns(2)
+                if aktifler_:
+                    if d3.button(f"⏸ Pasifleştir ({len(aktifler_)})", key="stok_kutu_pasif",
+                                 width="stretch", help="Satış listelerinde görünmez. Kayıt silinmez."):
+                        def pasif():
+                            for v in aktifler_:
+                                stok.varyant_aktiflik(R, K, v.varyant_id, False)
+                            secimi_temizle()
+                        kaydet("varyant_aktif", pasif, basari=f"{len(aktifler_)} varyant pasifleştirildi.")
+                else:
+                    if d3.button(f"▶ Aktifleştir ({len(secilen)})", key="stok_kutu_aktif",
+                                 width="stretch"):
+                        def aktif():
+                            for v in secilen:
+                                stok.varyant_aktiflik(R, K, v.varyant_id, True)
+                            secimi_temizle()
+                        kaydet("varyant_aktif", aktif, basari=f"{len(secilen)} varyant aktifleştirildi.")
+                if d4.button("🗑 Ürünü sil", type="primary", key="stok_kutu_sil", width="stretch"):
+                    urun_sil_penceresi(list(dict.fromkeys(v.urun_id for v in secilen)))
 
 # ---------------------------------------------------------------------------
 # Yeni ürün

@@ -23,7 +23,7 @@ from services import alis as alis_srv
 from services import stok
 from services.ortak import (
     SIFIR, IsKuraliHatasi, YazmaPaketi, aktif_mi, islem_servisi, kilitli, log_satiri, metin,
-    tamsayi,
+    tamsayi, silinmis_cari_engeli,
 )
 from services.ortak import tutar as tutar_dogrula
 from utils.para import tl, yuvarla
@@ -157,6 +157,7 @@ def _cari(repo: Repo, cari_id, tip: str, alan: str) -> dict:
     c = repo.find(schema.CARILER, metin(cari_id)) if metin(cari_id) else None
     if c is None:
         raise IsKuraliHatasi(f"{alan} bulunamadı.")
+    silinmis_cari_engeli(c)
     if metin(c["tip"]) != tip:
         raise IsKuraliHatasi(f"{alan} olarak yalnızca "
                              f"{'tedarikçi' if tip == 'TEDARIKCI' else 'müşteri'} seçilebilir.")

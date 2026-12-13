@@ -164,15 +164,17 @@ with tab_tanim:
 with tab_acilis:
     st.caption("Programa geçmeden önce kartta birikmiş borç (bir kez girilir). Kasaya dokunmaz, "
                "gider sayılmaz; yalnızca kart borcunu ve kalan limiti doğru başlatır. Yanlış "
-               "girildiyse Ayarlar > İşlem iptali'nden iptal edip yeniden girin.")
+               "girildiyse satırın kutucuğunu işaretleyip silin ve yeniden girin.")
     if not aktifler:
         st.info("Aktif kart yok.")
     else:
-        st.dataframe(pd.DataFrame([{
+        acilislar = {k.kart_id: kart.gecerli_acilis(R, k.kart_id) for k in aktifler}
+        silinebilir_tablo(pd.DataFrame([{
             "Kart": k.ad,
-            "Başlangıç borcu": tl(a["toplam"]) if (a := kart.gecerli_acilis(R, k.kart_id)) else "—",
+            "Başlangıç borcu": tl(a["toplam"]) if (a := acilislar[k.kart_id]) else "—",
             "Tarih": gosterim(a["tarih"]) if a else "",
-        } for k in aktifler]), hide_index=True)
+        } for k in aktifler]), "kart_acilis",
+            [str(a["islem_id"]) if (a := acilislar[k.kart_id]) else "" for k in aktifler])
         girilmemis = {k.kart_id: k for k in aktifler if kart.gecerli_acilis(R, k.kart_id) is None}
         if not girilmemis:
             st.info("Tüm kartların başlangıç borcu girilmiş.")

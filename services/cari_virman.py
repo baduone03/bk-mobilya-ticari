@@ -17,6 +17,7 @@ from core.ids import yeni_id
 from core.repo import Repo
 from services import cari
 from services.ortak import IsKuraliHatasi, YazmaPaketi, islem_servisi, log_satiri, metin
+from services.ortak import silinmis_cari_engeli
 from services.ortak import tutar as tutar_dogrula
 from utils.para import tl
 from utils.tarih import iso_zaman
@@ -36,6 +37,8 @@ def cari_virman(repo: Repo, kullanici: str, *, kaynak_id: str, hedef_id: str, tu
     hedef = repo.find(schema.CARILER, metin(hedef_id)) if metin(hedef_id) else None
     if kaynak is None or hedef is None:
         raise IsKuraliHatasi("İki cariyi de seçin.")
+    silinmis_cari_engeli(kaynak)
+    silinmis_cari_engeli(hedef)
     kid, hid = metin(kaynak["cari_id"]), metin(hedef["cari_id"])
     if kid == hid:
         raise IsKuraliHatasi("Aynı cari seçilemez; iki farklı cari seçin.")

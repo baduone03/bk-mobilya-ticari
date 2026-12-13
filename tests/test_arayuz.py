@@ -355,6 +355,10 @@ def test_siparis_ver_ve_teslim_al(at):
     assert s.tedarikci_id == t and [(k.varyant_id, k.adet) for k in s.kalemler] == [(v.varyant_id, 2)]
     ad = " – ".join([v.urun_ad] + [x for x in (v.renk, v.ebat) if x])
     assert any(ad in m.value and "2 adet" in m.value for m in at.markdown)   # kalem listede
+    at.toggle(key="sip_tablo").set_value(True).run()   # tablo görünümü (kutucuklu)
+    _hatasiz(at)
+    assert s.siparis_id in set(at.dataframe[-1].value["Sipariş no"])
+    at.toggle(key="sip_tablo").set_value(False).run()
     at.selectbox(key="sip_teslim_sec").set_value(s.siparis_id).run()
     _hatasiz(at)
     _dugme(at, "Teslim al ve alışı kaydet").click().run()

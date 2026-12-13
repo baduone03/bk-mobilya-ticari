@@ -178,3 +178,40 @@ def test_islemi_olan_carinin_tipi_degistirilemez(repo):
         cari.cari_guncelle(repo, K, cid, ad="Veli", tip="TEDARIKCI")
     cari.cari_guncelle(repo, K, cid, ad="Veli Bey", tip="MUSTERI")  # aynı tip: sorun yok
     assert repo.find(schema.CARILER, cid)["ad"] == "Veli Bey"
+
+
+# ---------------------------------------------------------------------------
+# Cari silme (kayıt tabloda kalır, aktif = -1)
+# ---------------------------------------------------------------------------
+def test_cari_sil_listelerden_kalkar_kayit_kalir(repo):
+    from services.ortak import cari_silindi_mi
+    r = repo
+    cid = cari.cari_ekle(r, "test", tip="MUSTERI", ad="Yanlış Kayıt")
+    assert cari.silme_engeli(r, cid) is None
+    cari.cari_sil(r, "test", cid)
+    assert cid not in {c.cari_id for c in cari.cari_listesi(r)}
+    assert cid in {c.cari_id for c in cari.cari_listesi(r, silinenler=True)}
+    assert cari_silindi_mi(r.find(schema.CARILER, cid))
+    assert any(l["eylem"] == "CARI_SIL" and l["kayit_id"] == cid for l in r.read(schema.LOG))
+    with pytest.raises(IsKuraliHatasi, match="zaten silinmiş"):
+        cari.cari_sil(r, "test", cid)
+    with pytest.raises(IsKuraliHatasi, match="silinmiş"):
+        cari.cari_guncelle(r, "test", cid, ad="X")
+    # aynı adla yeni cari açılabilir (silinen sayılmaz)
+    assert cari.ayni_ad_uyarisi(r, "MUSTERI", "Yanlış Kayıt") is None
+    cari.cari_ekle(r, "test", tip="MUSTERI", ad="Yanlış Kayıt")
+
+
+def test_cari_sil_engelleri_ve_yeni_islem_engeli(repo):
+    from services import devir, tahsilat
+    r = repo
+    with pytest.raises(IsKuraliHatasi, match="sabit"):
+        cari.cari_sil(r, "test", schema.PERAKENDE_CARI_ID)
+    cid = cari.cari_ekle(r, "test", tip="MUSTERI", ad="Borçlu")
+    devir.devir(r, "test", cari_id=cid, tutar=500, bize_borclu=True)
+    with pytest.raises(IsKuraliHatasi, match="hesabı kapalı değil"):
+        cari.cari_sil(r, "test", cid)
+    tahsilat.tahsilat(r, "test", cari_id=cid, tutar=500, odeme_hesabi="NAKIT")
+    cari.cari_sil(r, "test", cid)   # hesap kapandı: silinebilir
+    with pytest.raises(Exception, match="silinmiş bir cari"):   # modül yeniden yüklenebilir
+        tahsilat.tahsilat(r, "test", cari_id=cid, tutar=10, odeme_hesabi="NAKIT")

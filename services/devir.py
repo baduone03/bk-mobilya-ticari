@@ -20,7 +20,7 @@ from core.ids import yeni_id
 from core.repo import Repo
 from services import taksit
 from services.ortak import (
-    IsKuraliHatasi, YazmaPaketi, aktif_mi, islem_servisi, log_satiri, metin, tamsayi,
+    IsKuraliHatasi, YazmaPaketi, aktif_mi, islem_servisi, log_satiri, metin, tamsayi, silinmis_cari_engeli,
 )
 from services.ortak import tutar as tutar_dogrula
 from utils.para import tl
@@ -54,6 +54,7 @@ def devir(repo: Repo, kullanici: str, *, cari_id: str, tutar, bize_borclu: bool,
     c = repo.find(schema.CARILER, metin(cari_id)) if metin(cari_id) else None
     if c is None:
         raise IsKuraliHatasi("Cari seçin.")
+    silinmis_cari_engeli(c)
     if metin(c["cari_id"]) == schema.PERAKENDE_CARI_ID:
         raise IsKuraliHatasi("Perakende Müşteri'ye devir girilemez; müşteriyi adıyla kaydedin.")
     tip = metin(c["tip"])
