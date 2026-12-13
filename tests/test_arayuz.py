@@ -46,12 +46,13 @@ def _satis_musterisi_sec(a, R):
         a.selectbox(key="sat_musteri").set_value(_musteri(R)).run()
 
 
-def _sepete_ekle(a, R):
+def _sepete_ekle(a, R, sira=0):
+    """Satışta ürün seçmek yeter: "Sepete ekle" düğmesi yok, tabloya satır eklenir."""
     _satis_musterisi_sec(a, R)
-    vid = stok.varyant_listesi(R, sadece_aktif=True)[0].varyant_id
-    a.selectbox(key="sepet_satis_varyant").set_value(vid).run()
-    _dugme(a, "Sepete ekle").click().run()
+    vid = stok.varyant_listesi(R, sadece_aktif=True)[sira].varyant_id
+    a.selectbox(key="sat_urun_sec").set_value(vid).run()
     _hatasiz(a)
+    return vid
 
 
 def test_ana_sayfa_hizli_dugmeler_ve_kasa_ozeti(at):
@@ -73,11 +74,17 @@ def test_satis_once_musteri_sonra_urun_ve_yalniz_acik_hesap(at):
     R = at.session_state["repo"]
     at.switch_page("views/islem_gir.py").run()
     _hatasiz(at)
-    assert "sepet_satis_varyant" not in [x.key for x in at.selectbox]  # önce müşteri
+    assert "sat_urun_sec" not in [x.key for x in at.selectbox]  # önce müşteri
     m = _musteri(R)
     at.selectbox(key="sat_musteri").set_value(m).run()
-    _sepete_ekle(at, R)
-    at.text_input(key="sat_indirim").input("100").run()
+    v1 = _sepete_ekle(at, R)
+    assert at.selectbox(key="sat_urun_sec").value is None      # seçim kutusu boşalır
+    assert not [b for b in at.button if "Sepete ekle" in b.label]
+    assert "sat_indirim" not in [x.key for x in at.text_input]   # indirim yok
+    v2 = _sepete_ekle(at, R, 1)
+    _sepete_ekle(at, R)                                          # aynı ürün: adet artar
+    assert [(x["varyant_id"], x["adet"]) for x in at.session_state["sepet_satis"]] \
+        == [(v1, 2), (v2, 1)]
     # Ödeme şekli yalnızca açık hesap; peşin/taksit/peşinat/vade yok
     assert at.radio(key="sat_odeme_sekli").options == ["Açık hesap (veresiye)"]
     assert not at.date_input and not [x for x in at.number_input if "taksit" in x.key]
@@ -86,7 +93,7 @@ def test_satis_once_musteri_sonra_urun_ve_yalniz_acik_hesap(at):
     at.switch_page("views/stok.py").run()                   # başka sayfaya git, dön
     at.switch_page("views/islem_gir.py").run()
     assert at.selectbox(key="sat_musteri").value == m
-    assert at.text_input(key="sat_indirim").value == "100,00"
+    assert len(at.session_state["sepet_satis"]) == 2
     onceki = cari.bakiye(R, m)
     n = len(R.read(schema.ISLEMLER))
     _dugme(at, "Satışı kaydet").click().run()
@@ -178,23 +185,25 @@ def test_tutar_kutusu_binlik_ayiraci_gosterir_ve_hatayi_engeller(at):
 
 
 def test_form_icinde_hatali_tutar_kaydi_engeller(at):
-    """Sepet formunda hatalı fiyat 0 TL'lik satır eklemez; düzeltince eklenir."""
+    """Alış sepet formunda hatalı fiyat 0 TL'lik satır eklemez; düzeltince eklenir."""
     R = at.session_state["repo"]
     at.switch_page("views/islem_gir.py").run()
-    _satis_musterisi_sec(at, R)
+    at.segmented_control(key="fatura_tur").set_value("Alış").run()
+    t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
+    at.selectbox(key="alis_tedarikci_0").set_value(t).run()
     vid = stok.varyant_listesi(R, sadece_aktif=True)[0].varyant_id
-    at.selectbox(key="sepet_satis_varyant").set_value(vid).run()
-    kutu = f"sepet_satis_fiyat_{vid}"
+    at.selectbox(key="sepet_alis_varyant").set_value(vid).run()
+    kutu = f"sepet_alis_fiyat_{vid}"
     assert "," in at.text_input(key=kutu).value              # varsayılan fiyat biçimli
     at.text_input(key=kutu).set_value("1.5000")
     _dugme(at, "Sepete ekle").click().run()
     assert any("Düzeltmeden kaydedilmez" in e.value for e in at.error)
-    assert at.session_state["sepet_satis"] == []
-    at.selectbox(key="sepet_satis_varyant").set_value(vid).run()
+    assert at.session_state["sepet_alis"] == []
+    at.selectbox(key="sepet_alis_varyant").set_value(vid).run()
     at.text_input(key=kutu).set_value("22.500")
     _dugme(at, "Sepete ekle").click().run()
     _hatasiz(at)
-    assert [s["birim_fiyat"] for s in at.session_state["sepet_satis"]] == ["22500.00"]
+    assert [s["birim_fiyat"] for s in at.session_state["sepet_alis"]] == ["22500.00"]
 
 
 def test_cari_duzenle_islemsiz_carinin_tipini_degistirir(at):
