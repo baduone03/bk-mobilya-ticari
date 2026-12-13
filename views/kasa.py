@@ -17,7 +17,17 @@ g = bugun()
 
 HESAP_AD = kasa.HESAP_AD
 
-st.title("💰 Kasa")
+# Başlık ve yanında takvim simgesi: Hareketler ve Giderler bu tarih aralığını kullanır
+with st.container(horizontal=True, vertical_alignment="center"):
+    st.title("💰 Kasa", width="content")
+    with st.popover("📅", help="Tarih aralığı", key="kasa_takvim"):
+        secim = st.date_input("Tarih aralığı", value=(g - timedelta(days=30), g),
+                              format="DD.MM.YYYY", key="kasa_aralik")
+        st.caption("Önce başlangıç, sonra bitiş gününe dokunun.")
+secim = tuple(secim) if isinstance(secim, (tuple, list)) else (secim,)
+bas = secim[0] if secim else g - timedelta(days=30)
+bit = secim[1] if len(secim) > 1 else g   # yalnızca başlangıç seçiliyken bugüne kadar
+st.caption(f"📅 {gosterim(bas)} – {gosterim(bit)}")
 bakiye = rapor.kasa_bakiyeleri(R)
 c = st.columns(4)
 for i, h in enumerate(schema.KASA_HESAPLARI):
@@ -29,12 +39,8 @@ tab_hareket, tab_gider, tab_gunsonu, tab_virman, tab_acilis = st.tabs(
     ["Hareketler", "Giderler", "Gün sonu", "Virman", "Açılış"])
 
 with tab_hareket:
-    f1, f2, f3 = st.columns([2, 1, 1])
-    hesap = f1.radio("Hesap", ["", *schema.KASA_HESAPLARI], horizontal=True, key="kasa_hesap",
+    hesap = st.radio("Hesap", ["", *schema.KASA_HESAPLARI], horizontal=True, key="kasa_hesap",
                      format_func=lambda h: HESAP_AD.get(h, "Tümü"))
-    bas = f2.date_input("Başlangıç", value=g - timedelta(days=30), format="DD.MM.YYYY",
-                        key="kasa_bas")
-    bit = f3.date_input("Bitiş", value=g, format="DD.MM.YYYY", key="kasa_bit")
     iptal_goster = st.toggle("İptal edilenleri göster", key="kasa_iptal",
                              help="Kapalıyken iptal edilen işlem ve iptal kaydı listede görünmez; "
                                   "bakiyeler değişmez.")
@@ -68,9 +74,7 @@ with tab_gider:
     st.caption("Tüm giderler: İşlem Gir > Gider ile girilenler ve tahsilattaki POS kesintileri "
                "(kategori 'POS komisyonu'). Kartla veya cariye aktarımla ödenenler de listelenir. "
                "İptal edilenler gösterilmez.")
-    g1, g2 = st.columns(2)
-    g_bas = g1.date_input("Başlangıç", value=g.replace(day=1), format="DD.MM.YYYY", key="gider_bas")
-    g_bit = g2.date_input("Bitiş", value=g, format="DD.MM.YYYY", key="gider_bit")
+    g_bas, g_bit = bas, bit
     try:
         giderler = rapor.gider_listesi(R, g_bas, g_bit)
     except ValueError as e:
