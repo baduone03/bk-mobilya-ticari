@@ -31,7 +31,6 @@ from services import odeme as odeme_srv
 from services.ortak import IsKuraliHatasi, aktif_mi, islem_durumu, satirlari_coz
 from utils.para import tl
 from utils.tarih import bugun, gosterim
-from utils.telefon import uluslararasi
 from views.ortak import (
     adet_girisi,
     bekleyen_bildirimi_goster,
@@ -41,6 +40,7 @@ from views.ortak import (
     kayit_sonucu_goster,
     kullanici,
     metrik,
+    pdf_paylas,
     repo,
     silinebilir_tablo,
     tutar_girisi,
@@ -323,74 +323,10 @@ def satis_ozeti_sayfasi(cari_id: str, islem_id: str) -> None:
     if i.aciklama:
         st.caption(f"Açıklama: {i.aciklama}")
 
-    pdf, ad = fis_pdf.fis_pdf(d, i), fis_pdf.fis_pdf_adi(d, i)
-    tel = next((c.telefon for c in cariler if c.cari_id == cari_id), "")
-    pdf_paylas(pdf, ad, telefon=tel)
-    st.download_button("⬇ PDF indir", data=pdf, file_name=ad, mime="application/pdf",
-                       key="satbtn_pdf", width="stretch")
+    pdf_paylas(fis_pdf.fis_pdf(d, i), fis_pdf.fis_pdf_adi(d, i), "satbtn_pdf",
+               telefon=d.telefon)
     st.caption("Fiş bilgi amaçlıdır; fatura yerine geçmez.")
     genis_dugme("➕ Yeni satış", key="satbtn_yeni", type="primary", on_click=yeni_satis)
-
-
-_PAYLAS_JS = """
-<div class="bk-paylas"><button id="__ID__" type="button">📲 PDF'i WhatsApp'tan paylaş</button></div>
-<style>
-.bk-paylas button{width:100%;padding:.7rem 1rem;border-radius:.5rem;border:0;cursor:pointer;
- background:#25D366;color:#fff;font-size:1rem;font-weight:600}
-</style>
-<script>
-(function () {
-  var b = document.getElementById("__ID__");
-  if (!b || b.dataset.hazir) return;
-  b.dataset.hazir = "1";
-  var veri = "__VERI__", ad = "__AD__", wa = "__WA__";
-  function dosya(W) {
-    var ham = atob(veri), dizi = new Uint8Array(ham.length);
-    for (var k = 0; k < ham.length; k++) dizi[k] = ham.charCodeAt(k);
-    return new W.File([dizi], ad, {type: "application/pdf"});
-  }
-  function indir() {
-    var a = document.createElement("a");
-    a.href = "data:application/pdf;base64," + veri; a.download = ad;
-    document.body.appendChild(a); a.click(); a.remove();
-  }
-  b.addEventListener("click", function () {
-    var pencereler = [window];
-    try { if (window.top !== window && window.top.navigator) pencereler.unshift(window.top); }
-    catch (e) { /* farklı alan adı */ }
-    for (var n = 0; n < pencereler.length; n++) {
-      var W = pencereler[n], f;
-      try { f = dosya(W); } catch (e) { continue; }
-      if (W.navigator.canShare && W.navigator.canShare({files: [f]})) {
-        W.navigator.share({files: [f], title: ad}).catch(function (h) {
-          if (h && h.name !== "AbortError") { indir(); if (wa) window.open(wa, "_blank"); }
-        });
-        return;
-      }
-    }
-    // Paylaşım desteklenmiyor (ör. bilgisayar): PDF iner, WhatsApp açılır, dosya eklenir.
-    indir();
-    if (wa) window.open(wa, "_blank");
-  });
-})();
-</script>
-"""
-
-
-def pdf_paylas(pdf: bytes, ad: str, *, telefon: str = "") -> None:
-    """Telefonun paylaş menüsünü PDF ile açar (WhatsApp seçilir). Desteklemeyen
-    tarayıcıda PDF indirilir ve WhatsApp (müşterinin numarası varsa onun sohbeti) açılır."""
-    import base64
-
-    try:
-        numara = uluslararasi(telefon) if telefon else ""
-    except ValueError:
-        numara = ""
-    wa = f"https://wa.me/{numara}" if numara else "https://wa.me/"
-    st.html(_PAYLAS_JS.replace("__ID__", f"bk-paylas-{abs(hash(ad)) % 10**8}")
-            .replace("__VERI__", base64.b64encode(pdf).decode("ascii"))
-            .replace("__AD__", ad).replace("__WA__", wa),
-            unsafe_allow_javascript=True)
 
 
 # ---------------------------------------------------------------------------

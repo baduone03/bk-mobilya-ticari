@@ -2,14 +2,14 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from services import cari, cari_virman, dokum, taksit
+from services import cari, cari_virman, dokum, fis_pdf, taksit
 from services.ortak import IsKuraliHatasi
 from utils import telefon
 from utils.para import tl
 from utils.tarih import gosterim
 from views.ortak import (
     bekleyen_bildirimi_goster, kaydet, kayit_dugmesi, kayit_sonucu_goster, kullanici, metrik,
-    islem_kutusu, repo, secimi_temizle, secimli_tablo, silinebilir_tablo, takvim, tutar_girisi,
+    islem_kutusu, pdf_paylas, repo, secimi_temizle, secimli_tablo, silinebilir_tablo, takvim, tutar_girisi,
 )
 
 bekleyen_bildirimi_goster()
@@ -31,10 +31,7 @@ def fis_goster(d, i, anahtar: str) -> None:
     fis = dokum.fis_html(d, i)
     yukseklik = 300 + 50 * len(i.urunler) + (40 if i.indirim else 0)
     components.html(fis, height=min(yukseklik, 800), scrolling=True)
-    st.download_button("🖨 Yazdır / gönder", data=fis.encode("utf-8"),
-                       file_name=dokum.fis_dosya_adi(d, i), mime="text/html", key=anahtar,
-                       help="Açınca Paylaş → Yazdır ile PDF kaydedebilir veya WhatsApp'tan "
-                            "gönderebilirsiniz. Fatura yerine geçmez.")
+    pdf_paylas(fis_pdf.fis_pdf(d, i), fis_pdf.fis_pdf_adi(d, i), anahtar, telefon=d.telefon)
 
 
 def sekmeye_git(sekme: str, alan: str, cari_id: str) -> None:
@@ -210,6 +207,10 @@ with tab_ekstre:
             st.markdown(f"**Kalan: {dokum.kalan_metni(e.kalan)}**"
                         + (f"  \n:gray[Dönem başında: {dokum.kalan_metni(e.devir)}]"
                            if e.donem_var else ""))
+            if e.satirlar:
+                pdf_paylas(fis_pdf.ekstre_pdf(e, bas, bit), fis_pdf.ekstre_pdf_adi(e),
+                           f"ekstre_pdf_{eid}", telefon=emap[eid].telefon,
+                           etiket="📲 Ekstreyi PDF olarak WhatsApp'tan gönder")
         if not e.satirlar:
             st.info("Bu cariyle henüz alışveriş ya da ödeme yok." if tum_gecmis
                     else "Bu tarih aralığında hareket yok.")

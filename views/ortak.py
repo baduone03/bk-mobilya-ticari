@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import html
 import logging
 import time
 from contextlib import contextmanager
@@ -617,3 +618,81 @@ def takvim(key: str, *, gun: int = 30, tum_gecmis: bool = False):
         bit = secim[1] if len(secim) > 1 else g
         st.caption(f"📅 {gosterim(bas)} – {gosterim(bit)}")
         return bas, bit
+
+
+# ---------------------------------------------------------------------------
+# PDF'i WhatsApp'tan gönderme (paylaş menüsü)
+# ---------------------------------------------------------------------------
+_PAYLAS_JS = """
+<div class="bk-paylas"><button id="__ID__" type="button">__ETIKET__</button></div>
+<style>
+.bk-paylas button{width:100%;padding:.7rem 1rem;border-radius:.5rem;border:0;cursor:pointer;
+ background:#25D366;color:#fff;font-size:1rem;font-weight:600}
+</style>
+<script>
+(function () {
+  var b = document.getElementById("__ID__");
+  if (!b || b.dataset.hazir) return;
+  b.dataset.hazir = "1";
+  var veri = "__VERI__", ad = "__AD__", wa = "__WA__";
+  function dosya(W) {
+    var ham = atob(veri), dizi = new Uint8Array(ham.length);
+    for (var k = 0; k < ham.length; k++) dizi[k] = ham.charCodeAt(k);
+    return new W.File([dizi], ad, {type: "application/pdf"});
+  }
+  function indir() {
+    var a = document.createElement("a");
+    a.href = "data:application/pdf;base64," + veri; a.download = ad;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  b.addEventListener("click", function () {
+    var pencereler = [window];
+    try { if (window.top !== window && window.top.navigator) pencereler.unshift(window.top); }
+    catch (e) { /* farklı alan adı */ }
+    for (var n = 0; n < pencereler.length; n++) {
+      var W = pencereler[n], f;
+      try { f = dosya(W); } catch (e) { continue; }
+      if (W.navigator.canShare && W.navigator.canShare({files: [f]})) {
+        W.navigator.share({files: [f], title: ad}).catch(function (h) {
+          if (h && h.name !== "AbortError") { indir(); if (wa) window.open(wa, "_blank"); }
+        });
+        return;
+      }
+    }
+    // Paylaşım desteklenmiyor (ör. bilgisayar): PDF iner, WhatsApp açılır, dosya eklenir.
+    indir();
+    if (wa) window.open(wa, "_blank");
+  });
+})();
+</script>
+"""
+
+
+def pdf_paylas(pdf: bytes, ad: str, key: str, *, telefon: str = "",
+               etiket: str = "📲 PDF'i WhatsApp'tan gönder") -> None:
+    """WhatsApp'tan PDF gönderme düğmesi + "⬇ PDF indir".
+
+    Telefonun paylaş menüsünü PDF dosyasıyla açar (WhatsApp seçilir). Desteklemeyen
+    tarayıcıda PDF iner ve WhatsApp (carinin numarası varsa onun sohbeti) açılır.
+    Hiçbir mesaj otomatik gönderilmez."""
+    import base64
+
+    from utils.telefon import uluslararasi
+
+    try:
+        numara = uluslararasi(telefon) if telefon else ""
+    except ValueError:
+        numara = ""
+    wa = f"https://wa.me/{numara}" if numara else "https://wa.me/"
+    guvenli = "".join(ch if ch.isascii() and ch.isalnum() else "-" for ch in key)
+    st.html(_PAYLAS_JS.replace("__ID__", f"bk-paylas-{guvenli}")
+            .replace("__ETIKET__", html.escape(etiket))
+            .replace("__VERI__", base64.b64encode(pdf).decode("ascii"))
+            .replace("__AD__", ad).replace("__WA__", wa),
+            unsafe_allow_javascript=True)
+    try:
+        st.download_button("⬇ PDF indir", data=pdf, file_name=ad, mime="application/pdf",
+                           key=f"{key}_indir", width="stretch")
+    except TypeError:  # eski sürüm: width yok
+        st.download_button("⬇ PDF indir", data=pdf, file_name=ad, mime="application/pdf",
+                           key=f"{key}_indir", use_container_width=True)

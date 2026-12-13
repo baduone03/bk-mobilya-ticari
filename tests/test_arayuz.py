@@ -497,3 +497,18 @@ def test_islem_gecmisi_tablosu_secilebilir_ve_durum_gosterir(at):
     assert "log_eylem" not in [x.key for x in at.selectbox]
     assert "log_kul" not in [x.key for x in at.multiselect]
     assert set(tablo.loc[tablo["Kayıt"] == gid, "Durum"]) == {"❌ İptal edildi"}
+
+
+def test_ekstre_ve_fiste_pdf_whatsapp_gonderme(at):
+    R = at.session_state["repo"]
+    m = next(c for c in cari.cari_listesi(R)
+             if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id) and c.bakiye)
+    at.session_state["ekstre_cari"] = m.cari_id
+    at.switch_page("views/cariler.py").run()
+    _hatasiz(at)
+    govdeler = [h.proto.body for h in at.get("html")]
+    assert any("Ekstreyi PDF olarak WhatsApp" in g for g in govdeler)     # ekstre
+    assert any("PDF&#x27;i WhatsApp&#x27;tan gönder" in g or "PDF'i WhatsApp'tan gönder" in g
+               for g in govdeler)                                      # son alışveriş fişi
+    indir = [b for b in at.get("download_button") if "PDF indir" in b.proto.label]
+    assert len(indir) >= 2
