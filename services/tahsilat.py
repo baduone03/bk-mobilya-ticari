@@ -177,7 +177,7 @@ def _mevcut_tahsilat(repo: Repo, islem: dict) -> TahsilatSonucu:
 @islem_servisi("TAHSILAT", mevcut=_mevcut_tahsilat)
 def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
              taksit_id: str | None = None, aciklama: str = "", hedef_cari_id: str | None = None,
-             komisyon_orani=0, zaman: datetime | None = None,
+             komisyon_orani=0, pos_taksit: int = 0, zaman: datetime | None = None,
              islem_id: str) -> TahsilatSonucu:
     """Kilit altında çalışır: açık taksitler güncel okunur, dağıtılır ve kasa, cari,
     dağılım ve taksit güncellemeleri TEK atomik yazımda kaydedilir."""
@@ -232,6 +232,8 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
     if komisyon > 0:
         gid = komisyon_gider_id(islem_id)
         om = oran_metni(komisyon_orani)
+        if pos_taksit:  # ör. "3 taksit %7,98"
+            om = ("Tek çekim " if int(pos_taksit) == 1 else f"{int(pos_taksit)} taksit ") + om
         p.ekle(schema.ISLEMLER, {
             "islem_id": gid, "tarih": tarih, "tip": "GIDER", "cari_id": "",
             "ara_toplam": komisyon, "indirim": 0, "toplam": komisyon, "pesinat": 0,

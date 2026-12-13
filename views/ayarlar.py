@@ -15,6 +15,7 @@ bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
 g = bugun()
 A = ayarlar.oku(R)
+AYAR_POS = A.pos_secenekleri()
 
 st.title("⚙️ Ayarlar")
 tab_genel, tab_iptal, tab_log = st.tabs(["🛠️ Genel", "↩️ İşlem iptali", "📜 İşlem geçmişi"])
@@ -39,6 +40,20 @@ with tab_genel:
         if st.form_submit_button("Kaydet"):
             kaydet("ayar_gider", lambda: ayarlar.gider_kategorileri_ayarla(R, K, kat),
                    basari="Gider kategorileri kaydedildi.")
+
+    st.subheader("POS komisyon oranları (%)")
+    st.caption("Tahsilatta POS seçilince çekim şekline göre bu oran kesilir ve "
+               "'POS komisyonu' gideri yazılır. Değişiklik eski kayıtları etkilemez.")
+    with st.form("ayar_pos"):
+        sutunlar = st.columns(3)
+        yeni_oranlar = []
+        for n, o in AYAR_POS:
+            with sutunlar[(n - 1) % 3]:
+                yeni_oranlar.append(st.text_input(
+                    ayarlar.taksit_adi(n), value=str(o).replace(".", ","), key=f"pos_oran_{n}"))
+        if st.form_submit_button("Kaydet"):
+            kaydet("ayar_pos", lambda: ayarlar.pos_oranlari_ayarla(R, K, yeni_oranlar),
+                   basari="POS komisyon oranları kaydedildi.")
 
     st.subheader("WhatsApp hatırlatma mesajı")
     st.caption("Kullanılabilecek alanlar: `{ad}` `{sira}` `{taksit_sayisi}` `{vade}` `{kalan}`. "
