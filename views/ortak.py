@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import time
+from contextlib import contextmanager
 from decimal import Decimal
 from typing import Any, Callable
 
@@ -444,31 +445,51 @@ def secili_satirlar(olay) -> list[int]:
     return list(dict.fromkeys(sira))
 
 
+def secimi_temizle() -> None:
+    """Tüm tablolardaki satır seçimlerini temizler (tablo anahtarlarının sürümü artar)."""
+    st.session_state[_TABLO_SURUM] = st.session_state.get(_TABLO_SURUM, 0) + 1
+
+
+def secimli_tablo(df, ad: str, *, tek: bool = False, **kw) -> list[int]:
+    """Satır başında kutucuklu tablo; seçili satırların sıralarını döner."""
+    veri = getattr(df, "data", df)  # pandas Styler da olabilir
+    olay = st.dataframe(df, hide_index=True, on_select="rerun",
+                        selection_mode="single-row" if tek else "multi-row",
+                        key=f"tablo_{tablo_anahtari(ad)}", **kw)
+    return [n for n in secili_satirlar(olay) if 0 <= n < len(veri)]
+
+
+@contextmanager
+def islem_kutusu(ad: str, baslik: str):
+    """Seçili satırlar için tablonun altında çerçeveli işlem kutusu.
+
+    İçine işlem düğmeleri yazılır; en altta "Seçimi kaldır" düğmesi eklenir.
+    """
+    with st.container(border=True, key=f"islem_kutusu_{tablo_anahtari(ad)}"):
+        st.markdown(f"☑️ {baslik} — ne yapılsın?")
+        yield
+        if st.button("✖ Seçimi kaldır", key=f"sec_kaldir_{tablo_anahtari(ad)}", width="stretch"):
+            secimi_temizle()
+            st.rerun()
+
+
 def silinebilir_tablo(df, ad: str, islem_idleri: list[str], **kw) -> list[int]:
-    """Satır başında kutucuklu tablo. Kutucuk işaretlenince tablonun hemen altında
-    işlem kutusu açılır: "🗑 Sil" (onay penceresi) veya "Seçimi kaldır".
+    """Satır başında kutucuklu işlem tablosu. Kutucuk işaretlenince tablonun hemen
+    altında işlem kutusu açılır: "🗑 Sil" (onay penceresi) veya "Seçimi kaldır".
 
     Silme = iptal + ters kayıt (kayıt tablodan silinmez). Seçili satırların
-    sıralarını döner (fiş göstermek vb. için).
+    sıralarını döner (fiş göstermek vb. için). Kimliği boş satırlar silinemez.
     """
-    anahtar = tablo_anahtari(ad)
-    olay = st.dataframe(df, hide_index=True, on_select="rerun",
-                        selection_mode="multi-row", key=f"tablo_{anahtar}", **kw)
-    satirlar = [n for n in secili_satirlar(olay) if 0 <= n < len(islem_idleri)]
+    satirlar = secimli_tablo(df, ad, **kw)
+    satirlar = [n for n in satirlar if n < len(islem_idleri)]
     idler = list(dict.fromkeys(str(islem_idleri[n]) for n in satirlar if islem_idleri[n]))
     if satirlar:
-        with st.container(border=True):
-            st.markdown(f"☑️ **{len(satirlar)} satır seçildi** — ne yapılsın?")
-            c1, c2 = st.columns(2)
-            if c1.button("🗑 Sil", type="primary", key=f"sil_ac_{anahtar}",
+        with islem_kutusu(ad, f"**{len(satirlar)} satır seçildi**"):
+            if st.button("🗑 Sil", type="primary", key=f"sil_ac_{tablo_anahtari(ad)}",
                          disabled=not idler, width="stretch"):
                 _sil_penceresi(idler, ad)
-            if c2.button("✖ Seçimi kaldır", key=f"sec_kaldir_{anahtar}",
-                         width="stretch"):
-                st.session_state[_TABLO_SURUM] = st.session_state.get(_TABLO_SURUM, 0) + 1
-                st.rerun()
             if not idler:
-                st.caption("Seçilen satırlar zaten silinmiş.")
+                st.caption("Seçilen satırlarda silinecek kayıt yok.")
     return satirlar
 
 
@@ -524,7 +545,7 @@ def _sil_penceresi_govde(idler: list[str], ad: str) -> None:
                 tamam.append(tip_ad)
             except (IsKuraliHatasi, RepoHatasi) as e:
                 hatalar.append(f"{tip_ad}: {e}")
-        st.session_state[_TABLO_SURUM] = st.session_state.get(_TABLO_SURUM, 0) + 1
+        secimi_temizle()
         if tamam:
             st.session_state["_bildirim"] = (f"{len(tamam)} işlem silindi: " + ", ".join(tamam))
         if hatalar:

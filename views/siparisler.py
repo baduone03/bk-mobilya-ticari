@@ -11,8 +11,8 @@ from services import siparis as srv
 from utils.para import tl
 from utils.tarih import gosterim
 from views.ortak import (
-    adet_girisi, bekleyen_bildirimi_goster, kaydet, kayit_dugmesi, kayit_sonucu_goster,
-    kullanici, repo, tutar_girisi, tutar_hatasi_var,
+    adet_girisi, bekleyen_bildirimi_goster, islem_kutusu, kaydet, kayit_dugmesi, kayit_sonucu_goster,
+    kullanici, repo, secimi_temizle, secimli_tablo, tutar_girisi, tutar_hatasi_var,
 )
 
 bekleyen_bildirimi_goster()
@@ -42,9 +42,32 @@ def durum_metni(s, k) -> str:
     return srv.DURUM_AD.get(k.durum, k.durum)
 
 
+def teslime_git(siparis_id: str) -> None:
+    st.session_state["sip_sekme"] = SEKMELER[2]
+    st.session_state["sip_teslim_sec"] = siparis_id
+
+
+@st.dialog("✖️ Kalemi iptal et")
+def kalem_iptal_penceresi(kalemler: list) -> None:
+    for k in kalemler:
+        st.markdown(f"**{k.urun}** · bekleyen {k.kalan} adet")
+    st.caption("Gelmiş adetler olduğu gibi kalır; yalnızca bekleyen kısım iptal olur. "
+               "Kayıt silinmez.")
+    sebep = st.text_input("İptal sebebi", key="sip_kutu_sebep", placeholder="İsteğe bağlı")
+    c1, c2 = st.columns(2)
+    if c1.button(f"Evet, iptal et ({len(kalemler)})", type="primary", key="sip_kutu_evet"):
+        def iptal():
+            for k in kalemler:
+                srv.kalem_iptal(R, K, satir_id=k.satir_id, sebep=sebep)
+            secimi_temizle()
+        kaydet("sip_iptal", iptal, basari=f"{len(kalemler)} kalem iptal edildi.")
+    if c2.button("Vazgeç", key="sip_kutu_vazgec"):
+        st.rerun()
+
+
 st.title("📦 Siparişler")
-tab_liste, tab_yeni, tab_teslim, tab_iptal = st.tabs(
-    ["📋 Kalemler", "➕ Yeni sipariş", "📥 Teslim al", "✖️ İptal"])
+SEKMELER = ["📋 Kalemler", "➕ Yeni sipariş", "📥 Teslim al", "✖️ İptal"]
+tab_liste, tab_yeni, tab_teslim, tab_iptal = st.tabs(SEKMELER, key="sip_sekme", on_change="rerun")
 
 # ---------------------------------------------------------------------------
 with tab_liste:
@@ -70,13 +93,32 @@ with tab_liste:
     if not gosterilen:
         st.info("Bekleyen sipariş kalemi yok." if filtre == "Bekleyenler" else "Sipariş yok.")
     elif tablo:
-        st.dataframe(pd.DataFrame([{
+        satirlar_ = [(s, k) for s, kalemler in gosterilen for k in kalemler]
+        st.caption("☑️ Kalemin başındaki kutucuğu işaretleyin: altta ne yapılacağını seçeceğiniz "
+                   "kutu açılır.")
+        ksec = secimli_tablo(pd.DataFrame([{
             "Tedarikçi": s.tedarikci_ad, "Ürün": k.urun, "Adet": k.adet, "Gelen": k.gelen,
             "Kalan": k.kalan, "Durum": durum_metni(s, k), "Müşteri": s.musteri_ad,
             "Sipariş tarihi": gosterim(s.tarih),
             "Birim fiyat": tl(k.birim_fiyat) if k.birim_fiyat else "",
             "Not": k.notlar, "Sipariş no": s.siparis_id,
-        } for s, kalemler in gosterilen for k in kalemler]), hide_index=True)
+        } for s, k in satirlar_]), "sip_tablo")
+        if ksec:
+            secilen = [satirlar_[n] for n in ksec]
+            bekleyen = [k for s, k in secilen if k.kalan > 0 and s.acik]
+            with islem_kutusu("sip_tablo", f"**{len(secilen)} kalem seçildi**"):
+                d1, d2 = st.columns(2)
+                siparis_idleri = {s.siparis_id for s, _ in secilen}
+                acik_secili = len(siparis_idleri) == 1 and secilen[0][0].acik
+                d1.button("📥 Teslim al", key="sip_kutu_teslim", width="stretch",
+                          disabled=not acik_secili, on_click=teslime_git,
+                          args=(secilen[0][0].siparis_id,),
+                          help="Tek siparişin kalemlerini seçin.")
+                if d2.button(f"✖️ Kalemi iptal et ({len(bekleyen)})", type="primary",
+                             key="sip_kutu_iptal", width="stretch", disabled=not bekleyen):
+                    kalem_iptal_penceresi(bekleyen)
+                if not bekleyen:
+                    st.caption("Seçilen kalemlerde bekleyen adet yok.")
     else:
         for s, kalemler in gosterilen:
             with st.container(border=True):
