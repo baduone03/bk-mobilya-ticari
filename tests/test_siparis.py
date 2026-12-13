@@ -89,9 +89,7 @@ def test_alis_iptal_edilince_kalem_yeniden_bekler(repo, ortam):
 
 def test_kalem_ve_siparis_iptali(repo, ortam):
     ka, kb = siparis.siparis(repo, ortam["sid"]).kalemler
-    with pytest.raises(IsKuraliHatasi, match="sebebi"):
-        siparis.kalem_iptal(repo, K, satir_id=kb.satir_id, sebep="")
-    siparis.kalem_iptal(repo, K, satir_id=kb.satir_id, sebep="tedarikçide yok")
+    siparis.kalem_iptal(repo, K, satir_id=kb.satir_id, sebep="")   # sebep isteğe bağlı
     s = siparis.siparis(repo, ortam["sid"])
     assert s.kalemler[1].durum == "IPTAL" and s.kalemler[1].kalan == 0 and s.durum == "ACIK"
     siparis.teslim_al(repo, K, siparis_id=ortam["sid"], gelenler={ka.satir_id: 1})

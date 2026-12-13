@@ -277,7 +277,7 @@ def sayim_duzelt(repo: Repo, kullanici: str, *, varyant_id: str, sayilan,
 
     `islemler` sekmesine STOK_DUZELTME kaydı da açılır (iptal edilebilsin diye).
     """
-    aciklama = zorunlu(aciklama, "Açıklama")
+    aciklama = metin(aciklama)
     _varyant_bul(repo, varyant_id)
     sayilan = tamsayi(sayilan, "Sayılan adet", en_az=0)
     mevcut = stok_adedi(repo, varyant_id)
@@ -390,7 +390,7 @@ def toplu_sayim(repo: Repo, kullanici: str, *, sayimlar: dict, aciklama: str,
                 islem_id: str) -> list[tuple[str, int, int]]:
     """Birden çok ürünün sayılan adedi tek kayıtta. {varyant_id: sayılan}.
     Yalnızca farkı olanlar için hareket yazılır. [(varyant_id, eski, yeni)] döner."""
-    aciklama = zorunlu(aciklama, "Açıklama")
+    aciklama = metin(aciklama)
     mevcut = stok_adetleri(repo)
     vmap = {str(v["varyant_id"]) for v in repo.read(schema.VARYANTLAR)}
     degisen = []

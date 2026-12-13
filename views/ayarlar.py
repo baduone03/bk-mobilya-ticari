@@ -126,7 +126,7 @@ with tab_iptal:
                 if o.engel:
                     st.error(o.engel)
                 else:
-                    sebep = st.text_input("İptal sebebi *", key=f"iptal_sebep_{secili}")
+                    sebep = st.text_input("İptal sebebi", key=f"iptal_sebep_{secili}")
                     onay = st.checkbox("Bu işlemi iptal etmek istediğimi onaylıyorum",
                                        key=f"iptal_onay_{secili}")
 
@@ -139,12 +139,12 @@ with tab_iptal:
                                 if i and aktif_mi(i["iptal"]) else None)
 
                     kayit_dugmesi(
-                        "iptal", "İşlemi iptal et", _iptal, hazir=onay and bool(sebep.strip()),
+                        "iptal", "İşlemi iptal et", _iptal, hazir=onay,
                         basari=lambda ref, secili=secili: f"İşlem iptal edildi: {secili} — İptal no: {ref}",
                         durum_sorgu=_iptal_durumu,
                         temizle=lambda: st.session_state.pop("iptal_secim", None))
-                    if not onay or not sebep.strip():
-                        st.caption("İptal için sebep yazın ve onay kutusunu işaretleyin.")
+                    if not onay:
+                        st.caption("İptal için onay kutusunu işaretleyin.")
 
 # ---------------------------------------------------------------------------
 # İşlem geçmişi (log)

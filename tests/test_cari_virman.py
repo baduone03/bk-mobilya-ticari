@@ -54,7 +54,5 @@ def test_kurallar(repo, iki_cari):
     with pytest.raises(IsKuraliHatasi, match="Perakende"):
         cari_virman.cari_virman(repo, K, kaynak_id=m, hedef_id=schema.PERAKENDE_CARI_ID,
                                 tutar=1, aciklama="x")
-    with pytest.raises(IsKuraliHatasi, match="Açıklama"):
-        cari_virman.cari_virman(repo, K, kaynak_id=m, hedef_id=t, tutar=1, aciklama=" ")
     with pytest.raises(IsKuraliHatasi):
         cari_virman.cari_virman(repo, K, kaynak_id=m, hedef_id=t, tutar=0, aciklama="x")

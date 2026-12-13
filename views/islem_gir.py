@@ -415,32 +415,16 @@ def tahsilat_ekrani() -> None:
                         placeholder="Müşteri seçin…", format_func=lambda i: tmmap[i].etiket)
     if not tcid:
         return
-    acik = taksit.acik_taksitler(R, tcid)
+    # Taksitler ekranda gösterilmez; servis tutarı en eski vadeden otomatik dağıtır.
     b = cari.bakiye(R, tcid)
-    m1, m2 = st.columns(2)
-    metrik(m1, "Cari bakiye", tl(abs(b)),
+    metrik(st, "Cari bakiye", tl(abs(b)),
            "Bize borçlu" if b > 0 else ("Biz borçluyuz" if b < 0 else None))
-    metrik(m2, "Açık taksit", tl(sum((t.kalan for t in acik), 0)), f"{len(acik)} adet")
-    g = bugun()
-    if acik:
-        with st.expander(f"Açık taksitler ({len(acik)})"):
-            st.dataframe(pd.DataFrame([{
-                "Taksit": f"{t.sira}/{t.taksit_sayisi}", "Vade": gosterim(t.vade),
-                "Kalan": tl(t.kalan),
-                "Durum": f"⚠️ {t.gecikme_gunu(g)} gün gecikmiş" if t.gecikmis(g) else t.durum.title(),
-            } for t in acik]), hide_index=True)
 
-    t_tutar = tutar_girisi("Tutar *", key=f"tah_tutar_{tcid}_{v}",
-                           deger=acik[0].kalan if acik else 0)
-    if t_tutar > 0:   # taksitlere en eski vadeden başlayarak otomatik dağıtılır
-        dagitim = tahsilat.dagitim_hesapla(acik, t_tutar)
-        if dagitim.uygulamalar:
-            st.caption("Dağıtım: " + ", ".join(
-                f"{u.taksit.sira}/{u.taksit.taksit_sayisi} ({gosterim(u.taksit.vade)}) {tl(u.tutar)}"
-                for u in dagitim.uygulamalar))
-        if dagitim.dagitilmayan > 0:
-            st.warning(f"{tl(dagitim.dagitilmayan)} hiçbir taksite dağıtılamıyor; "
-                       "müşterinin hesabına alacak yazılacak (biz müşteriye borçlu oluruz).")
+    t_tutar = tutar_girisi("Tutar *", key=f"tah_tutar_{tcid}_{v}")
+    if t_tutar > 0 and t_tutar > max(b, 0):
+        fazla = t_tutar - max(b, 0)
+        st.info(f"Tutar müşterinin borcundan {tl(fazla)} fazla; fark müşterinin hesabında "
+                "kalır (biz müşteriye borçlu oluruz).")
     hesap_secenek = {**HESAP_AD, schema.CARI_AKTARIM: "🔁 Cariye aktar"}
     t_hesap = st.radio("Ödeme hesabı *", list(hesap_secenek), format_func=hesap_secenek.get,
                        horizontal=True, key=f"tah_hesap_{v}",

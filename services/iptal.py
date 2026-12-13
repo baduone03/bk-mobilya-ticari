@@ -284,9 +284,7 @@ def iptal_et(repo: Repo, kullanici: str, islem_id: str, sebep: str) -> str:
     yazımda kaydedilir. Eski sürümlerden kalmış yarım bir iptal varsa yalnızca eksik
     ters kayıtlar yazılır (önceki iptal kimliği kullanılır).
     """
-    sebep = metin(sebep)
-    if not sebep:
-        raise IsKuraliHatasi("İptal sebebi yazın.")
+    sebep = metin(sebep) or "—"
     o = onizleme(repo, islem_id)
     if o.engel:
         raise IsKuraliHatasi(o.engel)

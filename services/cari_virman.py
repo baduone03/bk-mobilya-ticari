@@ -42,8 +42,6 @@ def cari_virman(repo: Repo, kullanici: str, *, kaynak_id: str, hedef_id: str, tu
     if schema.PERAKENDE_CARI_ID in (kid, hid):
         raise IsKuraliHatasi("Perakende Müşteri ile virman yapılamaz.")
     miktar = tutar_dogrula(tutar, "Tutar")
-    if not metin(aciklama):
-        raise IsKuraliHatasi("Açıklama zorunludur (ör. borç mahsubu).")
 
     zaman = iso_zaman()
     k_ad, h_ad = metin(kaynak["ad"]), metin(hedef["ad"])

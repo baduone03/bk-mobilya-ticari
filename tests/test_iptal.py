@@ -168,9 +168,8 @@ def test_tum_islemler_iptal_edilince_her_sey_sifir(repo, ortam):
 
 def test_iptal_kurallari(repo, ortam):
     iid = gider.gider(repo, K, kategori="Kira", tutar=10, odeme_hesabi="NAKIT")
-    with pytest.raises(IsKuraliHatasi, match="sebebi"):
-        iptal.iptal_et(repo, K, iid, " ")
-    iptal.iptal_et(repo, K, iid, "x")
+    iptal.iptal_et(repo, K, iid, " ")            # sebep isteğe bağlı
+    assert "Sebep: —" in repo.read(schema.LOG)[-1]["detay"]
     with pytest.raises(IsKuraliHatasi, match="zaten iptal"):
         iptal.iptal_et(repo, K, iid, "x")
     with pytest.raises(IsKuraliHatasi, match="bulunamadı"):
