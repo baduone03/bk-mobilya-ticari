@@ -72,7 +72,7 @@ with tab_liste:
     elif tablo:
         st.dataframe(pd.DataFrame([{
             "Tedarikçi": s.tedarikci_ad, "Ürün": k.urun, "Adet": k.adet, "Gelen": k.gelen,
-            "Kalan": k.kalan, "Durum": durum_metni(s, k), "Kimin için": s.musteri_ad,
+            "Kalan": k.kalan, "Durum": durum_metni(s, k), "Müşteri": s.musteri_ad,
             "Sipariş tarihi": gosterim(s.tarih),
             "Birim fiyat": tl(k.birim_fiyat) if k.birim_fiyat else "",
             "Not": k.notlar, "Sipariş no": s.siparis_id,
@@ -80,7 +80,7 @@ with tab_liste:
     else:
         for s, kalemler in gosterilen:
             with st.container(border=True):
-                ust = f"**{s.tedarikci_ad}**" + (f" · {s.musteri_ad} için" if s.musteri_ad else "")
+                ust = f"**{s.tedarikci_ad}**" + (f" · Müşteri: {s.musteri_ad}" if s.musteri_ad else "")
                 alt = [f"Sipariş {gosterim(s.tarih)}"]
                 alt.append(srv.DURUM_AD.get(s.durum, s.durum))
                 st.markdown(f"{ust}  \n:gray[{' · '.join(alt)}]")
@@ -112,11 +112,11 @@ with tab_yeni:
                 "(sipariş edilecek ürün henüz stokta yoksa da varyantını açabilirsiniz).")
     else:
         v = surum("siparis")
-        ted_id = st.selectbox("Tedarikçi (kime sipariş verildi) *", list(tedarikciler), index=None,
+        ted_id = st.selectbox("Tedarikçi *", list(tedarikciler), index=None,
                               placeholder="Tedarikçi seçin…", key=f"sip_yeni_ted_{v}",
                               format_func=lambda i: tedarikciler[i].etiket)
-        mus_id = st.selectbox("Kimin için (müşteri, isteğe bağlı)", list(musteriler), index=None,
-                              placeholder="Mağaza için ise boş bırakın", key=f"sip_yeni_mus_{v}",
+        mus_id = st.selectbox("Müşteri", list(musteriler), index=None,
+                              placeholder="Müşteri seçin (isteğe bağlı)…", key=f"sip_yeni_mus_{v}",
                               format_func=lambda i: musteriler[i].etiket)
 
         sepet: list[dict] = st.session_state.setdefault("sip_sepet", [])
