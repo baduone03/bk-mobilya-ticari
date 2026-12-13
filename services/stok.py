@@ -441,12 +441,21 @@ class StokHareketi:
     islem_id: str
 
 
-def hareket_gecmisi(repo: Repo, varyant_id: str) -> list[StokHareketi]:
-    """Bir ürünün tüm stok hareketleri, en yeni önce; her satırda hareketten sonraki stok."""
+def hareket_gecmisi(repo: Repo, varyant_id: str, *, iptaller: bool = True) -> list[StokHareketi]:
+    """Bir ürünün tüm stok hareketleri, en yeni önce; her satırda hareketten sonraki stok.
+
+    iptaller=False: iptal edilen işlemlerin asıl ve ters (IPTAL) hareketleri gösterilmez.
+    İkisi birbirini sıfırladığı için 'kalan' değerleri değişmez.
+    """
     islemler = {str(i["islem_id"]): i for i in repo.read(schema.ISLEMLER)}
     cari_ad = {str(c["cari_id"]): metin(c["ad"]) for c in repo.read(schema.CARILER)}
+
+    def _gizli(h) -> bool:
+        return (not iptaller
+                and aktif_mi(islemler.get(str(h["islem_id"]), {}).get("iptal", 0)))
+
     hareketler = sorted((h for h in repo.read(schema.STOK_HAREKETLERI)
-                         if str(h["varyant_id"]) == metin(varyant_id)),
+                         if str(h["varyant_id"]) == metin(varyant_id) and not _gizli(h)),
                         key=lambda h: str(h["tarih"]))  # aynı saniye: yazım sırası (kararlı)
     sonuc, kalan = [], 0
     for h in hareketler:

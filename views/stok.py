@@ -20,7 +20,8 @@ urun_kayitlari = stok.urunler(R)
 aktif_urunler = [u for u in urun_kayitlari if aktif_mi(u["aktif"])]
 kategoriler = sorted({str(u["kategori"]).strip() for u in urun_kayitlari if str(u["kategori"]).strip()})
 
-tab_liste, tab_urunler, tab_hareket = st.tabs(["📋 Liste", "🪑 Ürün / Varyant / Fiyat", "📜 Hareketler"])
+tab_liste, tab_yeni, tab_duzenle, tab_varyant, tab_hareket = st.tabs(
+    ["Liste", "Yeni ürün", "Düzenle", "Varyant/Fiyat", "Hareketler"])
 
 # ---------------------------------------------------------------------------
 # Liste
@@ -71,136 +72,142 @@ with tab_liste:
         st.dataframe(df.style.apply(_renk, axis=1), hide_index=True)
 
 # ---------------------------------------------------------------------------
-# Ürün / Varyant / Fiyat: tek sayfada
+# Yeni ürün
 # ---------------------------------------------------------------------------
-with tab_urunler:
-    sol, sag = st.columns(2)
-    with sol:
-        st.subheader("Yeni ürün")
-        with st.form("urun_ekle", clear_on_submit=True):
-            ad = st.text_input("Ürün adı *", placeholder="ör. Gardırop 3 Kapılı")
-            kat = st.text_input("Kategori", placeholder="ör. Yatak Odası",
-                                help="Mevcut: " + (", ".join(kategoriler) or "—"))
-            acik = st.text_area("Açıklama", height=80)
-            if st.form_submit_button("Ürünü kaydet", type="primary"):
-                kaydet("urun_ekle",
-                       lambda: stok.urun_ekle(R, K, ad=ad, kategori=kat, aciklama=acik),
-                       basari=f"Ürün eklendi: {ad.strip()}", imza=(ad.strip().casefold(),))
+with tab_yeni:
+    with st.form("urun_ekle", clear_on_submit=True):
+        ad = st.text_input("Ürün adı *", placeholder="ör. Gardırop 3 Kapılı")
+        kat = st.text_input("Kategori", placeholder="ör. Yatak Odası",
+                            help="Mevcut: " + (", ".join(kategoriler) or "—"))
+        acik = st.text_area("Açıklama", height=80)
+        if st.form_submit_button("Ürünü kaydet", type="primary"):
+            kaydet("urun_ekle",
+                   lambda: stok.urun_ekle(R, K, ad=ad, kategori=kat, aciklama=acik),
+                   basari=f"Ürün eklendi: {ad.strip()}", imza=(ad.strip().casefold(),))
 
-    with sag:
-        st.subheader("Ürün düzenle")
-        if not urun_kayitlari:
-            st.caption("Henüz ürün yok.")
-        else:
-            uid = st.selectbox(
-                "Ürün", [str(u["urun_id"]) for u in urun_kayitlari], key="urun_duzenle_sec",
-                format_func=lambda i: next(
-                    f"{u['ad']}{'' if aktif_mi(u['aktif']) else ' (pasif)'}"
-                    for u in urun_kayitlari if str(u["urun_id"]) == i),
-            )
-            u = next(u for u in urun_kayitlari if str(u["urun_id"]) == uid)
-            with st.form(f"urun_duzenle_{uid}"):
-                yeni_ad = st.text_input("Ürün adı *", value=str(u["ad"]))
-                yeni_kat = st.text_input("Kategori", value=str(u["kategori"]))
-                yeni_acik = st.text_area("Açıklama", value=str(u["aciklama"]), height=80)
-                if st.form_submit_button("Değişiklikleri kaydet"):
-                    kaydet("urun_guncelle",
-                           lambda: stok.urun_guncelle(R, K, uid, ad=yeni_ad,
-                                                      kategori=yeni_kat, aciklama=yeni_acik),
-                           basari="Ürün güncellendi.")
-            aktif = aktif_mi(u["aktif"])
-            if st.button("Ürünü pasifleştir" if aktif else "Ürünü aktifleştir",
-                         key=f"urun_aktif_{uid}",
-                         help="Pasif ürün ve varyantları satış listelerinde görünmez. Kayıt silinmez."):
-                kaydet("urun_aktif", lambda: stok.urun_aktiflik(R, K, uid, not aktif),
-                       basari="Ürün pasifleştirildi." if aktif else "Ürün aktifleştirildi.")
-            u_var = [v for v in varyantlar if v.urun_id == uid]
-            try:   # ürün başına ayrı kutu: silince kapanır, sonraki ürün için açık kalmaz
-                sil_kutu = st.popover("🗑 Ürünü sil", key=f"urun_sil_kutu_{uid}")
-            except TypeError:  # eski sürüm: key yok
-                sil_kutu = st.popover(f"🗑 {u['ad']} ürününü sil")
-            with sil_kutu:
-                st.markdown(f"**{u['ad']}** silinsin mi?")
-                stokta = sum(v.stok for v in u_var)
-                st.caption(f"{len(u_var)} varyantı ve stoktaki {stokta} adedi listelerden kalkar. "
-                           "Geçmiş satış/alış kayıtları, fişler ve cari ekstreleri bozulmaz. "
-                           "Silinen ürün geri getirilemez; geçici gizlemek için "
-                           "'Ürünü pasifleştir'i kullanın.")
-                if st.button("Evet, sil", type="primary", key=f"urun_sil_{uid}"):
-                    st.session_state.pop("urun_duzenle_sec", None)
-                    kaydet("urun_sil", lambda: stok.urun_sil(R, K, uid),
-                           basari=f"Ürün silindi: {u['ad']}")
 
 # ---------------------------------------------------------------------------
-# Varyant ekle
+# Ürün düzenle / pasifleştir / sil
 # ---------------------------------------------------------------------------
-with tab_urunler:
-    st.divider()
-    st.subheader("Varyant ekle (renk / ebat)")
-    if not aktif_urunler:
-        st.info("Önce 'Ürün' sekmesinden bir ürün ekleyin.")
+with tab_duzenle:
+    if not urun_kayitlari:
+        st.caption("Henüz ürün yok.")
     else:
-        with st.form("varyant_ekle", clear_on_submit=True):
-            urun_ad = {str(u["urun_id"]): str(u["ad"]) for u in aktif_urunler}
-            vu = st.selectbox("Ürün *", list(urun_ad), format_func=urun_ad.get)
-            c1, c2 = st.columns(2)
-            renk = c1.text_input("Renk", placeholder="ör. Ceviz")
-            ebat = c2.text_input("Ebat", placeholder="ör. 180x60x210")
-            c3, c4 = st.columns(2)
-            with c3:
-                alis = tutar_girisi("Alış fiyatı", key="v_alis")
-            with c4:
-                satis = tutar_girisi("Satış fiyatı", key="v_satis")
-            c5, c6 = st.columns(2)
-            with c5:
-                kritik = adet_girisi("Kritik seviye", key="v_kritik",
-                                     yardim="Stok bu sayıya veya altına düşünce uyarı verilir. 0 = uyarı yok.")
-            with c6:
-                acilis = adet_girisi("Açılış stoğu", key="v_acilis",
-                                     yardim="Elde mevcut adet. Sayım kaydı olarak girilir.")
-            if st.form_submit_button("Varyantı kaydet", type="primary"):
-                kaydet("varyant_ekle",
-                       lambda: stok.varyant_ekle(R, K, urun_id=vu, renk=renk, ebat=ebat,
-                                                 alis_fiyat=alis, satis_fiyat=satis,
-                                                 kritik_seviye=kritik, acilis_stogu=acilis),
-                       basari="Varyant eklendi.",
-                       imza=(vu, renk.strip().casefold(), ebat.strip().casefold()))
-
-# ---------------------------------------------------------------------------
-# Fiyat güncelle / pasifleştir
-# ---------------------------------------------------------------------------
-with tab_urunler:
-    st.divider()
-    st.subheader("Fiyat / Durum")
-    if not varyantlar:
-        st.info("Henüz varyant yok.")
-    else:
-        vmap = {v.varyant_id: v for v in varyantlar}
-        vid = st.selectbox(
-            "Varyant", list(vmap), key="fiyat_varyant",
-            format_func=lambda i: vmap[i].etiket + ("" if vmap[i].aktif else " (pasif)"),
+        uid = st.selectbox(
+            "Ürün", [str(u["urun_id"]) for u in urun_kayitlari], key="urun_duzenle_sec",
+            format_func=lambda i: next(
+                f"{u['ad']}{'' if aktif_mi(u['aktif']) else ' (pasif)'}"
+                for u in urun_kayitlari if str(u["urun_id"]) == i),
         )
-        v = vmap[vid]
-        with st.form(f"fiyat_{vid}"):
-            c1, c2, c3 = st.columns(3)
-            with c1:
-                yeni_alis = tutar_girisi("Alış fiyatı", key=f"f_alis_{vid}", deger=v.alis_fiyat)
-            with c2:
-                yeni_satis = tutar_girisi("Satış fiyatı", key=f"f_satis_{vid}", deger=v.satis_fiyat)
-            with c3:
-                yeni_kritik = adet_girisi("Kritik seviye", key=f"f_kritik_{vid}",
-                                          deger=v.kritik_seviye)
-            if st.form_submit_button("Fiyatı güncelle", type="primary"):
-                kaydet("fiyat",
-                       lambda: stok.varyant_fiyat_guncelle(R, K, vid, alis_fiyat=yeni_alis,
-                                                           satis_fiyat=yeni_satis,
-                                                           kritik_seviye=yeni_kritik),
-                       basari="Fiyat güncellendi.")
-        varyant_kaydi_aktif = aktif_mi(R.find("varyantlar", vid)["aktif"])
-        if st.button("Varyantı pasifleştir" if varyant_kaydi_aktif else "Varyantı aktifleştir",
-                     key=f"varyant_aktif_{vid}", help="Kayıt silinmez, yalnızca listelerden gizlenir."):
-            kaydet("varyant_aktif", lambda: stok.varyant_aktiflik(R, K, vid, not varyant_kaydi_aktif),
-                   basari="Varyant güncellendi.")
+        u = next(u for u in urun_kayitlari if str(u["urun_id"]) == uid)
+        with st.form(f"urun_duzenle_{uid}"):
+            yeni_ad = st.text_input("Ürün adı *", value=str(u["ad"]))
+            yeni_kat = st.text_input("Kategori", value=str(u["kategori"]))
+            yeni_acik = st.text_area("Açıklama", value=str(u["aciklama"]), height=80)
+            if st.form_submit_button("Değişiklikleri kaydet"):
+                kaydet("urun_guncelle",
+                       lambda: stok.urun_guncelle(R, K, uid, ad=yeni_ad,
+                                                  kategori=yeni_kat, aciklama=yeni_acik),
+                       basari="Ürün güncellendi.")
+        aktif = aktif_mi(u["aktif"])
+        if st.button("Ürünü pasifleştir" if aktif else "Ürünü aktifleştir",
+                     key=f"urun_aktif_{uid}",
+                     help="Pasif ürün ve varyantları satış listelerinde görünmez. Kayıt silinmez."):
+            kaydet("urun_aktif", lambda: stok.urun_aktiflik(R, K, uid, not aktif),
+                   basari="Ürün pasifleştirildi." if aktif else "Ürün aktifleştirildi.")
+        u_var = [v for v in varyantlar if v.urun_id == uid]
+        try:   # ürün başına ayrı kutu: silince kapanır, sonraki ürün için açık kalmaz
+            sil_kutu = st.popover("🗑 Ürünü sil", key=f"urun_sil_kutu_{uid}")
+        except TypeError:  # eski sürüm: key yok
+            sil_kutu = st.popover(f"🗑 {u['ad']} ürününü sil")
+        with sil_kutu:
+            st.markdown(f"**{u['ad']}** silinsin mi?")
+            stokta = sum(v.stok for v in u_var)
+            st.caption(f"{len(u_var)} varyantı ve stoktaki {stokta} adedi listelerden kalkar. "
+                       "Geçmiş satış/alış kayıtları, fişler ve cari ekstreleri bozulmaz. "
+                       "Silinen ürün geri getirilemez; geçici gizlemek için "
+                       "'Ürünü pasifleştir'i kullanın.")
+            if st.button("Evet, sil", type="primary", key=f"urun_sil_{uid}"):
+                st.session_state.pop("urun_duzenle_sec", None)
+                kaydet("urun_sil", lambda: stok.urun_sil(R, K, uid),
+                       basari=f"Ürün silindi: {u['ad']}")
+
+
+# ---------------------------------------------------------------------------
+# Varyant / Fiyat: ürün seç → yeni varyant ekle ya da mevcut varyantın fiyatını/durumunu değiştir
+# ---------------------------------------------------------------------------
+YENI_VARYANT = "__yeni__"
+
+with tab_varyant:
+    if not urun_kayitlari:
+        st.info("Önce 'Yeni ürün' sekmesinden bir ürün ekleyin.")
+    else:
+        urun_ad = {str(u["urun_id"]): f"{u['ad']}{'' if aktif_mi(u['aktif']) else ' (pasif)'}"
+                   for u in urun_kayitlari}
+        vu = st.selectbox("Ürün", list(urun_ad), key="vf_urun", format_func=urun_ad.get)
+        urun_aktif = aktif_mi(next(u["aktif"] for u in urun_kayitlari if str(u["urun_id"]) == vu))
+        u_var = {v.varyant_id: v for v in varyantlar if v.urun_id == vu}
+        secenekler = ([YENI_VARYANT] if urun_aktif else []) + list(u_var)
+        def _varyant_adi(i):
+            if i == YENI_VARYANT:
+                return "➕ Yeni varyant ekle"
+            v = u_var[i]
+            ad = " – ".join(x for x in (v.renk, v.ebat) if x) or "(renk/ebat yok)"
+            return f"{ad} · Stok: {v.stok}" + ("" if v.aktif else " (pasif)")
+
+        vid = (st.selectbox("Varyant", secenekler, key=f"vf_varyant_{vu}", format_func=_varyant_adi)
+               if secenekler else None)
+
+        if vid is None:
+            st.info("Bu ürün pasif ve varyantı yok. Varyant eklemek için önce ürünü aktifleştirin.")
+        elif vid == YENI_VARYANT:
+            st.subheader("Yeni varyant (renk / ebat)")
+            with st.form(f"varyant_ekle_{vu}", clear_on_submit=True):
+                c1, c2 = st.columns(2)
+                renk = c1.text_input("Renk", placeholder="ör. Ceviz")
+                ebat = c2.text_input("Ebat", placeholder="ör. 180x60x210")
+                c3, c4 = st.columns(2)
+                with c3:
+                    alis = tutar_girisi("Alış fiyatı", key="v_alis")
+                with c4:
+                    satis = tutar_girisi("Satış fiyatı", key="v_satis")
+                c5, c6 = st.columns(2)
+                with c5:
+                    kritik = adet_girisi("Kritik seviye", key="v_kritik",
+                                         yardim="Stok bu sayıya veya altına düşünce uyarı verilir. 0 = uyarı yok.")
+                with c6:
+                    acilis = adet_girisi("Açılış stoğu", key="v_acilis",
+                                         yardim="Elde mevcut adet. Sayım kaydı olarak girilir.")
+                if st.form_submit_button("Varyantı kaydet", type="primary"):
+                    kaydet("varyant_ekle",
+                           lambda: stok.varyant_ekle(R, K, urun_id=vu, renk=renk, ebat=ebat,
+                                                     alis_fiyat=alis, satis_fiyat=satis,
+                                                     kritik_seviye=kritik, acilis_stogu=acilis),
+                           basari="Varyant eklendi.",
+                           imza=(vu, renk.strip().casefold(), ebat.strip().casefold()))
+        else:
+            v = u_var[vid]
+            st.subheader("Fiyat / Durum")
+            with st.form(f"fiyat_{vid}"):
+                c1, c2, c3 = st.columns(3)
+                with c1:
+                    yeni_alis = tutar_girisi("Alış fiyatı", key=f"f_alis_{vid}", deger=v.alis_fiyat)
+                with c2:
+                    yeni_satis = tutar_girisi("Satış fiyatı", key=f"f_satis_{vid}", deger=v.satis_fiyat)
+                with c3:
+                    yeni_kritik = adet_girisi("Kritik seviye", key=f"f_kritik_{vid}",
+                                              deger=v.kritik_seviye)
+                if st.form_submit_button("Fiyatı güncelle", type="primary"):
+                    kaydet("fiyat",
+                           lambda: stok.varyant_fiyat_guncelle(R, K, vid, alis_fiyat=yeni_alis,
+                                                               satis_fiyat=yeni_satis,
+                                                               kritik_seviye=yeni_kritik),
+                           basari="Fiyat güncellendi.")
+            varyant_kaydi_aktif = aktif_mi(R.find("varyantlar", vid)["aktif"])
+            if st.button("Varyantı pasifleştir" if varyant_kaydi_aktif else "Varyantı aktifleştir",
+                         key=f"varyant_aktif_{vid}", help="Kayıt silinmez, yalnızca listelerden gizlenir."):
+                kaydet("varyant_aktif", lambda: stok.varyant_aktiflik(R, K, vid, not varyant_kaydi_aktif),
+                       basari="Varyant güncellendi.")
 
 # ---------------------------------------------------------------------------
 # Hareketler: bir ürünün giriş/çıkış geçmişi
@@ -215,7 +222,11 @@ with tab_hareket:
                            format_func=lambda i: hmap[i].etiket + ("" if hmap[i].aktif else " (pasif)"))
         if hid:
             st.metric("Şu an depoda", hmap[hid].stok)
-            gecmis = stok.hareket_gecmisi(R, hid)
+            iptal_goster = st.toggle(
+                "İptal edilenleri göster", key="stok_hareket_iptal",
+                help="Kapalıyken iptal edilen işlemin hareketi ve iptal (geri alma) hareketi "
+                     "listede görünmez. Kayıtlar silinmez; 'Kalan' değişmez.")
+            gecmis = stok.hareket_gecmisi(R, hid, iptaller=iptal_goster)
             if not gecmis:
                 st.caption("Bu ürünün hareketi yok.")
             else:

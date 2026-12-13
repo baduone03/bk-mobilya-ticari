@@ -11,7 +11,7 @@ import pytest
 
 from core import schema
 from core.repo import BelirsizKayitHatasi
-from services import cari, stok
+from services import cari, iptal, stok
 
 st_testing = pytest.importorskip("streamlit.testing.v1")
 UYGULAMA = Path(__file__).resolve().parent.parent / "app.py"
@@ -330,12 +330,30 @@ def test_stok_sekmeleri_ve_hareketler(at):
     v = next(x for x in stok.varyant_listesi(R, sadece_aktif=True) if x.stok > 0)
     at.switch_page("views/stok.py").run()
     _hatasiz(at)
-    assert [t.label for t in at.tabs] == ["📋 Liste", "🪑 Ürün / Varyant / Fiyat", "📜 Hareketler"]
-    basliklar = [h.value for h in at.subheader]
-    assert {"Yeni ürün", "Ürün düzenle", "Varyant ekle (renk / ebat)", "Fiyat / Durum"} <= set(basliklar)
+    assert [t.label for t in at.tabs] == [
+        "Liste", "Yeni ürün", "Düzenle", "Varyant/Fiyat", "Hareketler"]
+    # Varyant / Fiyat: ürün seçilince ilk seçenek yeni varyant formu
+    at.selectbox(key="vf_urun").set_value(v.urun_id).run()
+    _hatasiz(at)
+    assert "Yeni varyant (renk / ebat)" in [h.value for h in at.subheader]
+    # mevcut varyant seçilince fiyat formu
+    at.selectbox(key=f"vf_varyant_{v.urun_id}").set_value(v.varyant_id).run()
+    _hatasiz(at)
+    assert "Fiyat / Durum" in [h.value for h in at.subheader]
+    at.text_input(key=f"f_satis_{v.varyant_id}").input("9999")
+    _dugme(at, "Fiyatı güncelle").click().run()
+    _hatasiz(at)
+    assert next(x for x in stok.varyant_listesi(R) if x.varyant_id == v.varyant_id).satis_fiyat == 9999
+    # Hareketler: iptal edilen işlem varsayılan olarak gizli
+    iid = stok.depodan_cikis(R, "test", sebep="Diğer",
+                             satirlar=[{"varyant_id": v.varyant_id, "adet": 1}])
+    iptal.iptal_et(R, "test", iid, "deneme")
     at.selectbox(key="hareket_varyant").set_value(v.varyant_id).run()
     _hatasiz(at)
-    assert at.dataframe[-1].value.iloc[0]["Kalan"] == v.stok
+    tablo = at.dataframe[-1].value
+    assert tablo.iloc[0]["Kalan"] == v.stok and iid not in set(tablo["İşlem no"])
+    at.toggle(key="stok_hareket_iptal").set_value(True).run()
+    assert iid in set(at.dataframe[-1].value["İşlem no"])
 
 
 def test_cari_virman_ekrani(at):

@@ -84,3 +84,16 @@ def test_hareket_gecmisi(repo, depo):
     assert [(h.hareket, h.miktar, h.kalan) for h in g] == [
         ("Sayım düzeltme", -1, 33), ("Depodan çıkış", -6, 34), ("Sayım düzeltme", 40, 40)]
     assert g[1].aciklama == "Montajda kullanıldı"
+
+
+def test_hareket_gecmisi_iptalleri_gizler(repo, depo):
+    iid = stok.depodan_cikis(repo, K, sebep="Fire / hasarlı",
+                             satirlar=[{"varyant_id": depo["lila"], "adet": 5}])
+    iptal.iptal_et(repo, K, iid, "yanlış giriş")
+    stok.depodan_cikis(repo, K, sebep="Numune / hediye",
+                       satirlar=[{"varyant_id": depo["lila"], "adet": 2}])
+    tumu = stok.hareket_gecmisi(repo, depo["lila"])
+    assert [h.miktar for h in tumu] == [-2, 5, -5, 40]
+    gizli = stok.hareket_gecmisi(repo, depo["lila"], iptaller=False)
+    assert [(h.miktar, h.kalan) for h in gizli] == [(-2, 38), (40, 40)]
+    assert gizli[0].kalan == adet(repo, depo["lila"])
