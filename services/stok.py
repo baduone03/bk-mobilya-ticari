@@ -54,6 +54,7 @@ class VaryantSatiri:
     kritik_seviye: int
     stok: int
     aktif: bool  # varyant ve ürün birlikte aktif mi
+    silindi: bool = False  # ürünü silinmiş (listelerde gösterilmez; geçmiş kayıtlarda ad için durur)
 
     @property
     def kritik(self) -> bool:
@@ -66,8 +67,16 @@ class VaryantSatiri:
         return f"{' – '.join(parcalar)} (Stok: {self.stok})"
 
 
-def urunler(repo: Repo, *, sadece_aktif: bool = False) -> list[dict]:
-    kayitlar = repo.read(schema.URUNLER)
+SILINDI = -1   # urunler.aktif: 1 aktif, 0 pasif, -1 silindi (kayıt tabloda kalır)
+
+
+def silindi_mi(deger) -> bool:
+    return str(deger).strip() in ("-1", "-1.0")
+
+
+def urunler(repo: Repo, *, sadece_aktif: bool = False, silinenler: bool = False) -> list[dict]:
+    """Ürün kayıtları. Silinmiş ürünler (aktif = -1) yalnızca silinenler=True ile gelir."""
+    kayitlar = [u for u in repo.read(schema.URUNLER) if silinenler or not silindi_mi(u["aktif"])]
     if sadece_aktif:
         kayitlar = [u for u in kayitlar if aktif_mi(u["aktif"])]
     return sorted(kayitlar, key=lambda u: metin(u["ad"]).casefold())
@@ -92,6 +101,7 @@ def varyant_listesi(repo: Repo, *, sadece_aktif: bool = False) -> list[VaryantSa
             kritik_seviye=tamsayi(v["kritik_seviye"], "kritik seviye"),
             stok=stoklar.get(str(v["varyant_id"]), 0),
             aktif=aktif_mi(v["aktif"]) and aktif_mi(u.get("aktif", 0)),
+            silindi=silindi_mi(u.get("aktif", 0)),
         )
         if satir.aktif or not sadece_aktif:
             sonuc.append(satir)
@@ -137,7 +147,7 @@ def _varyant_bul(repo: Repo, varyant_id: str) -> dict:
 def urun_ekle(repo: Repo, kullanici: str, *, ad: str, kategori: str = "",
               aciklama: str = "") -> str:
     ad = zorunlu(ad, "Ürün adı")
-    if any(metin(u["ad"]).casefold() == ad.casefold() for u in repo.read(schema.URUNLER)):
+    if any(metin(u["ad"]).casefold() == ad.casefold() for u in urunler(repo)):
         raise IsKuraliHatasi(f"'{ad}' adında bir ürün zaten var.")
     urun_id = yeni_id("urun")
     p = YazmaPaketi()
@@ -156,7 +166,7 @@ def urun_guncelle(repo: Repo, kullanici: str, urun_id: str, *, ad: str,
     _urun_bul(repo, urun_id)
     ad = zorunlu(ad, "Ürün adı")
     if any(metin(u["ad"]).casefold() == ad.casefold() and str(u["urun_id"]) != urun_id
-           for u in repo.read(schema.URUNLER)):
+           for u in urunler(repo)):
         raise IsKuraliHatasi(f"'{ad}' adında başka bir ürün var.")
     p = YazmaPaketi()
     p.guncelle(schema.URUNLER, urun_id,
@@ -166,11 +176,29 @@ def urun_guncelle(repo: Repo, kullanici: str, urun_id: str, *, ad: str,
 
 
 def urun_aktiflik(repo: Repo, kullanici: str, urun_id: str, aktif: bool) -> None:
-    _urun_bul(repo, urun_id)
+    if silindi_mi(_urun_bul(repo, urun_id)["aktif"]):
+        raise IsKuraliHatasi("Bu ürün silinmiş.")
     p = YazmaPaketi()
     p.guncelle(schema.URUNLER, urun_id, {"aktif": int(aktif)})
     eylem = "URUN_AKTIFLESTIR" if aktif else "URUN_PASIFLESTIR"
     p.ekle(schema.LOG, log_satiri(kullanici, eylem, urun_id))
+    p.yaz(repo)
+
+
+@kilitli
+def urun_sil(repo: Repo, kullanici: str, urun_id: str) -> None:
+    """Ürünü siler: tüm listelerden ve seçim kutularından kalkar. Kayıt silinmez (CLAUDE.md):
+    ürünün aktif değeri -1, varyantlarının 0 olur; geçmiş satış/alış, fiş ve ekstrelerde
+    ürün adı görünmeye devam eder."""
+    u = _urun_bul(repo, urun_id)
+    if silindi_mi(u["aktif"]):
+        raise IsKuraliHatasi("Bu ürün zaten silinmiş.")
+    p = YazmaPaketi()
+    p.guncelle(schema.URUNLER, urun_id, {"aktif": SILINDI})
+    for v in repo.read(schema.VARYANTLAR):
+        if str(v["urun_id"]) == metin(urun_id) and aktif_mi(v["aktif"]):
+            p.guncelle(schema.VARYANTLAR, str(v["varyant_id"]), {"aktif": 0})
+    p.ekle(schema.LOG, log_satiri(kullanici, "URUN_SIL", urun_id, metin(u["ad"])))
     p.yaz(repo)
 
 

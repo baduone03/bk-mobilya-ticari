@@ -14,7 +14,8 @@ R, K = repo(), kullanici()
 
 st.title("📦 Stok")
 
-varyantlar = stok.varyant_listesi(R)
+# Silinmiş ürünlerin varyantları hiçbir listede gösterilmez
+varyantlar = [v for v in stok.varyant_listesi(R) if not v.silindi]
 urun_kayitlari = stok.urunler(R)
 aktif_urunler = [u for u in urun_kayitlari if aktif_mi(u["aktif"])]
 kategoriler = sorted({str(u["kategori"]).strip() for u in urun_kayitlari if str(u["kategori"]).strip()})
@@ -113,6 +114,22 @@ with tab_urunler:
                          help="Pasif ürün ve varyantları satış listelerinde görünmez. Kayıt silinmez."):
                 kaydet("urun_aktif", lambda: stok.urun_aktiflik(R, K, uid, not aktif),
                        basari="Ürün pasifleştirildi." if aktif else "Ürün aktifleştirildi.")
+            u_var = [v for v in varyantlar if v.urun_id == uid]
+            try:   # ürün başına ayrı kutu: silince kapanır, sonraki ürün için açık kalmaz
+                sil_kutu = st.popover("🗑 Ürünü sil", key=f"urun_sil_kutu_{uid}")
+            except TypeError:  # eski sürüm: key yok
+                sil_kutu = st.popover(f"🗑 {u['ad']} ürününü sil")
+            with sil_kutu:
+                st.markdown(f"**{u['ad']}** silinsin mi?")
+                stokta = sum(v.stok for v in u_var)
+                st.caption(f"{len(u_var)} varyantı ve stoktaki {stokta} adedi listelerden kalkar. "
+                           "Geçmiş satış/alış kayıtları, fişler ve cari ekstreleri bozulmaz. "
+                           "Silinen ürün geri getirilemez; geçici gizlemek için "
+                           "'Ürünü pasifleştir'i kullanın.")
+                if st.button("Evet, sil", type="primary", key=f"urun_sil_{uid}"):
+                    st.session_state.pop("urun_duzenle_sec", None)
+                    kaydet("urun_sil", lambda: stok.urun_sil(R, K, uid),
+                           basari=f"Ürün silindi: {u['ad']}")
 
 # ---------------------------------------------------------------------------
 # Varyant ekle

@@ -34,8 +34,12 @@ with tab_hareket:
     bas = f2.date_input("Başlangıç", value=g - timedelta(days=30), format="DD.MM.YYYY",
                         key="kasa_bas")
     bit = f3.date_input("Bitiş", value=g, format="DD.MM.YYYY", key="kasa_bit")
+    iptal_goster = st.toggle("İptal edilenleri göster", key="kasa_iptal",
+                             help="Kapalıyken iptal edilen işlem ve iptal kaydı listede görünmez; "
+                                  "bakiyeler değişmez.")
     try:
-        d = rapor.kasa_dokumu(R, hesap=hesap or None, baslangic=bas, bitis=bit)
+        d = rapor.kasa_dokumu(R, hesap=hesap or None, baslangic=bas, bitis=bit,
+                              iptaller=iptal_goster)
     except ValueError as e:
         st.error(str(e))
     else:

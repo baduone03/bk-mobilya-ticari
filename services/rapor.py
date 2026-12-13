@@ -65,11 +65,14 @@ class KasaDokumu:
 
 
 def kasa_dokumu(repo: Repo, *, hesap: str | None = None, baslangic: date | None = None,
-                bitis: date | None = None) -> KasaDokumu:
+                bitis: date | None = None, iptaller: bool = True) -> KasaDokumu:
     """Tarih aralığındaki kasa hareketleri; aralıktan öncekiler devir olur.
 
     hesap verilirse her satırda yürüyen bakiye hesaplanır. Hesap verilmezse virman
     satırları listelenir ama giriş/çıkış toplamlarına katılmaz.
+    iptaller=False: iptal edilmiş işlemlerin asıl ve ters (iptal) hareketleri listelenmez ve
+    giriş/çıkışa katılmaz. Tutarları devire eklenir; böylece dönem sonu bakiyesi değişmez
+    (ikisi aralıktaysa birbirini sıfırlar).
     """
     if baslangic and bitis and baslangic > bitis:
         raise IsKuraliHatasi("Başlangıç tarihi bitiş tarihinden sonra olamaz.")
@@ -90,6 +93,9 @@ def kasa_dokumu(repo: Repo, *, hesap: str | None = None, baslangic: date | None 
         if bitis and gun > bitis:
             continue
         i = islemler.get(str(k["islem_id"]), {})
+        if not iptaller and aktif_mi(i.get("iptal", 0)):
+            devir += tutar
+            continue
         hareketler.append(KasaHareketi(
             hareket_id=str(k["hareket_id"]), tarih=str(k["tarih"]), hesap=metin(k["hesap"]),
             tutar=tutar, islem_id=str(k["islem_id"]),

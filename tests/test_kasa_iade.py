@@ -220,3 +220,20 @@ def test_yeni_tipler_iptal_listesinde_ve_ekstrede(repo, alacakli):
     assert {"ACILIS", "VIRMAN", "IADE"} <= tipler
     assert iptal.TIP_AD["IADE"] == "Müşteriye iade"
     assert any(s.borc == D(50) for s in cari.ekstre(repo, alacakli).satirlar)
+
+
+def test_kasa_dokumu_iptalleri_gizler(repo):
+    from services import odeme
+    kasa_srv.acilis_bakiyesi(repo, K, hesap="NAKIT", tutar=5000)
+    t = cari.cari_ekle(repo, K, tip="TEDARIKCI", ad="Ali yardımcı")
+    iid = odeme.odeme(repo, K, cari_id=t, tutar=1000, odeme_hesabi="NAKIT")
+    iptal.iptal_et(repo, K, iid, "yanlış giriş")
+    odeme.odeme(repo, K, cari_id=t, tutar=300, odeme_hesabi="NAKIT")
+
+    hepsi = rapor.kasa_dokumu(repo, hesap="NAKIT")
+    gizli = rapor.kasa_dokumu(repo, hesap="NAKIT", iptaller=False)
+    assert len(hepsi.hareketler) == 4 and len(gizli.hareketler) == 2
+    assert all(h.islem_id != iid for h in gizli.hareketler)
+    assert gizli.kapanis == hepsi.kapanis == Decimal(4700)
+    assert (gizli.giris, gizli.cikis) == (Decimal(5000), Decimal(-300))
+    assert gizli.hareketler[-1].bakiye == Decimal(4700)
