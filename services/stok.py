@@ -322,17 +322,25 @@ CIKIS_SEBEPLERI = ("Montajda kullanıldı", "Fire / hasarlı", "Numune / hediye"
 GIRIS_SEBEPLERI = ("Montajdan çıktı (hazır ürün)", "Diğer")
 
 
+STOK_DEVRI_SEBEBI = "Devir (programdan önceki stok)"
+
+
 def _depo_hareketi(repo: Repo, kullanici: str, *, tip: str, sebep: str, satirlar,
-                   aciklama: str, islem_id: str) -> str:
+                   aciklama: str, islem_id: str, fiyat_guncelle: bool = False) -> str:
     cikis = tip == "DEPO_CIKIS"
     sebep = zorunlu(sebep, "Sebep")
     vmap = {v.varyant_id: v for v in varyant_listesi(repo)}
     toplu: dict[str, int] = {}
+    fiyatlar: dict[str, Decimal] = {}   # yalnızca fiyat_guncelle: varyantın yeni alış fiyatı
     for i, s in enumerate(satirlar or [], start=1):
         vid = metin(s.get("varyant_id"))
         if vid not in vmap:
             raise IsKuraliHatasi(f"{i}. satır: ürün bulunamadı.")
         toplu[vid] = toplu.get(vid, 0) + tamsayi(s.get("adet"), f"{i}. satır adedi", en_az=1)
+        if fiyat_guncelle and metin(s.get("birim_fiyat")):
+            fiyat = _fiyat(s.get("birim_fiyat"), f"{i}. satır alış fiyatı")
+            if fiyat > 0:
+                fiyatlar[vid] = fiyat
     if not toplu:
         raise IsKuraliHatasi("En az bir ürün ve adet girin.")
     if cikis:
@@ -343,7 +351,8 @@ def _depo_hareketi(repo: Repo, kullanici: str, *, tip: str, sebep: str, satirlar
                 raise IsKuraliHatasi("Stok yetmiyor — " + "; ".join(yetmeyen)
                                      + ". Sayım yanlışsa önce Sayım sekmesinden düzeltin.")
     zaman = iso_zaman()
-    deger = yuvarla(sum((vmap[v].alis_fiyat * a for v, a in toplu.items()), Decimal(0)))
+    deger = yuvarla(sum((fiyatlar.get(v, vmap[v].alis_fiyat) * a for v, a in toplu.items()),
+                        Decimal(0)))
     aciklama = metin(aciklama)
     p = YazmaPaketi()
     p.ekle(schema.ISLEMLER, {
@@ -357,6 +366,9 @@ def _depo_hareketi(repo: Repo, kullanici: str, *, tip: str, sebep: str, satirlar
             "hareket_id": yeni_id("stok_hareket"), "tarih": zaman, "varyant_id": vid,
             "miktar": -adet if cikis else adet, "islem_id": islem_id, "tip": tip,
         })
+    for vid, fiyat in fiyatlar.items():
+        if fiyat != vmap[vid].alis_fiyat:
+            p.guncelle(schema.VARYANTLAR, vid, {"alis_fiyat": fiyat})
     p.ekle(schema.LOG, log_satiri(
         kullanici, tip, islem_id,
         f"{sebep}: " + ", ".join(f"{vmap[v].urun_ad} {vmap[v].renk} {vmap[v].ebat}".strip()
@@ -380,6 +392,16 @@ def depoya_giris(repo: Repo, kullanici: str, *, sebep: str, satirlar, aciklama: 
     """Depoya alış dışı giriş (montajdan çıkan hazır ürün…): stok + adet."""
     return _depo_hareketi(repo, kullanici, tip="DEPO_GIRIS", sebep=sebep, satirlar=satirlar,
                           aciklama=aciklama, islem_id=islem_id)
+
+
+@islem_servisi("DEPO_GIRIS")
+def stok_devri(repo: Repo, kullanici: str, *, satirlar, aciklama: str = "",
+               islem_id: str) -> str:
+    """Programdan önce depoda olan ürünler: stok + adet (kasa/cari yok, raporlara girmez).
+    Satırda birim_fiyat (> 0) verilirse varyantın alış fiyatı da o fiyata güncellenir."""
+    return _depo_hareketi(repo, kullanici, tip="DEPO_GIRIS", sebep=STOK_DEVRI_SEBEBI,
+                          satirlar=satirlar, aciklama=aciklama, islem_id=islem_id,
+                          fiyat_guncelle=True)
 
 
 # ---------------------------------------------------------------------------

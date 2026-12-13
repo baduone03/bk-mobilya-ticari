@@ -254,52 +254,6 @@ def test_tahsilat_pos_komisyonu(at):
     assert any("Bu aralıkta gider yok" in i.value for i in at.info)
 
 
-def test_kartla_gider_ve_kart_borcu_odemesi(at):
-    """Gider ödeme hesabında kart seçilir; kasa değişmez, kart borcu artar; kart ekranından ödenir."""
-    from services import kart
-    from tests.yardimci import kasa as kasa_bakiye
-    R = at.session_state["repo"]
-    kid = kart.kart_ekle(R, "test@example.com", ad="Deneme Kart", limit=5000)
-    kb = kasa_bakiye(R)
-    at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
-    at.text_input(key="gid_tutar_0").input("6000").run()
-    at.radio(key="gid_hesap_0").set_value(kid).run()
-    assert any("limiti aşıyor" in e.value for e in at.error)
-    assert _dugme(at, "Gideri kaydet").disabled                 # limit aşımı kaydedilmez
-    at.text_input(key="gid_tutar_0").input("1500").run()
-    _hatasiz(at)
-    assert any("Kalan limit" in c.value for c in at.caption)
-    _dugme(at, "Gideri kaydet").click().run()
-    _hatasiz(at)
-    assert kasa_bakiye(R) == kb and kart.kart(R, kid).borc == 1500
-
-    at.switch_page("views/kartlar.py").run()
-    _hatasiz(at)
-    assert any("Deneme Kart" in m.value for m in at.markdown)
-    at.text_input(key=f"kart_ode_tutar_{kid}_0").input("1500").run()
-    _dugme(at, "Kart borcu ödemesini kaydet").click().run()
-    _hatasiz(at)
-    assert kart.kart(R, kid).borc == 0
-    assert kasa_bakiye(R).get("BANKA") == kb.get("BANKA", 0) - 1500
-
-
-def test_kart_ekle_formu(at):
-    from services import kart
-    R = at.session_state["repo"]
-    at.switch_page("views/kartlar.py").run()
-    _hatasiz(at)
-    form_ad = next(t for t in at.text_input if t.label == "Kart adı *")
-    form_ad.input("Garanti Ticari")
-    at.text_input(key="kart_limit_YENI").input("80.000")
-    at.number_input[0].set_value(5)
-    at.number_input[1].set_value(15)
-    _dugme(at, "Kartı kaydet").click().run()
-    _hatasiz(at)
-    k = kart.kartlar(R)[0]
-    assert (k.ad, k.limit, k.kesim_gunu, k.son_odeme_gunu) == ("Garanti Ticari", 80000, 5, 15)
-
-
 def test_gider_ve_pesin_satis_cariye_aktar(at):
     """Gider ve peşin satışta "Cariye aktar": kasa değişmez, seçilen carinin bakiyesi değişir."""
     from tests.yardimci import kasa as kasa_bakiye
@@ -318,7 +272,7 @@ def test_gider_ve_pesin_satis_cariye_aktar(at):
     assert cari.bakiye(R, t) == tb - 300 and kasa_bakiye(R) == kb
     assert any("hesabına aktarıldı" in s.value for s in at.success)
 
-    at.segmented_control(key="islem_secim").set_value("🛒 Satış").run()
+    at.segmented_control(key="islem_secim").set_value("📄 Fatura").run()
     _sepete_ekle(at, R)
     at.button(key="satbtn_ileri_1").click().run()
     at.radio(key="sat_hesap").set_value("CARI").run()
@@ -331,40 +285,6 @@ def test_gider_ve_pesin_satis_cariye_aktar(at):
     toplam = R.read(schema.ISLEMLER)[-1]["toplam"]
     assert R.read(schema.ISLEMLER)[-1]["odeme_hesabi"] == "CARI"
     assert cari.bakiye(R, t) == tb - 300 + toplam and kasa_bakiye(R) == kb
-
-
-def test_siparis_ver_ve_teslim_al(at):
-    """Siparişler: kalem ekle → kaydet → listede kalem kalem → teslim al (alışla stoğa girer)."""
-    from services import siparis
-    R = at.session_state["repo"]
-    t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
-    v = stok.varyant_listesi(R, sadece_aktif=True)[0]
-    stok_once = v.stok
-    at.switch_page("views/siparisler.py").run()
-    _hatasiz(at)
-    assert _dugme(at, "Siparişi kaydet").disabled
-    assert not [x for x in at.toggle if "Beklenen" in x.label]   # beklenen tarih sorulmaz
-    at.selectbox(key="sip_yeni_ted_0").set_value(t).run()
-    at.selectbox(key="sip_yeni_var_0").set_value(v.varyant_id).run()
-    at.number_input(key=f"sip_adet_{v.varyant_id}_0").set_value(2)
-    _dugme(at, "Kalemi ekle").click().run()
-    _hatasiz(at)
-    _dugme(at, "Siparişi kaydet").click().run()
-    _hatasiz(at)
-    s = siparis.siparisler(R, yalniz_acik=True)[0]
-    assert s.tedarikci_id == t and [(k.varyant_id, k.adet) for k in s.kalemler] == [(v.varyant_id, 2)]
-    ad = " – ".join([v.urun_ad] + [x for x in (v.renk, v.ebat) if x])
-    assert any(ad in m.value and "2 adet" in m.value for m in at.markdown)   # kalem listede
-    at.toggle(key="sip_tablo").set_value(True).run()   # tablo görünümü (kutucuklu)
-    _hatasiz(at)
-    assert s.siparis_id in set(at.dataframe[-1].value["Sipariş no"])
-    at.toggle(key="sip_tablo").set_value(False).run()
-    at.selectbox(key="sip_teslim_sec").set_value(s.siparis_id).run()
-    _hatasiz(at)
-    _dugme(at, "Teslim al ve alışı kaydet").click().run()
-    _hatasiz(at)
-    assert not siparis.siparis(R, s.siparis_id).acik
-    assert next(x.stok for x in stok.varyant_listesi(R) if x.varyant_id == v.varyant_id) == stok_once + 2
 
 
 def test_stok_sekmeleri_ve_hareketler(at):
@@ -487,3 +407,71 @@ def test_silinebilir_tablo_kutucuklu(at):
     at.switch_page("views/kasa.py").run()
     _hatasiz(at)
     assert not [b for b in at.button if "Sil" in b.label]
+
+
+def test_menu_kart_ve_siparis_yok_banka_var(at):
+    from tests.yardimci import kasa as kasa_bakiye
+    R = at.session_state["repo"]
+    at.switch_page("views/banka.py").run()
+    _hatasiz(at)
+    assert any("Banka bakiyesi" == m.label for m in at.metric)
+    from utils.para import tl
+    banka = next(m for m in at.metric if m.label == "Banka bakiyesi").value
+    assert banka == tl(kasa_bakiye(R).get("BANKA", 0))
+    assert set(at.dataframe[-1].value.columns) >= {"Tarih", "Giriş", "Çıkış", "Bakiye"}
+    with pytest.raises(Exception):
+        at.switch_page("views/kartlar.py").run()
+
+
+def test_fatura_satis_ve_alis_ayrimi(at):
+    R = at.session_state["repo"]
+    at.switch_page("views/islem_gir.py").run()
+    _hatasiz(at)
+    assert at.segmented_control(key="islem_secim").options[0] == "📄 Fatura"
+    assert not [o for o in at.segmented_control(key="islem_secim").options if "Alış" in o]
+    assert at.selectbox(key="sepet_satis_varyant")              # varsayılan: satış faturası
+    at.segmented_control(key="fatura_tur").set_value("Alış").run()
+    _hatasiz(at)
+    t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
+    v = stok.varyant_listesi(R, sadece_aktif=True)[0]
+    at.selectbox(key="alis_tedarikci_0").set_value(t).run()
+    at.selectbox(key="sepet_alis_varyant").set_value(v.varyant_id).run()
+    _dugme(at, "Sepete ekle").click().run()
+    _dugme(at, "Alışı kaydet").click().run()
+    _hatasiz(at)
+    assert R.read(schema.ISLEMLER)[-1]["tip"] == "ALIS"
+    assert stok.stok_adedi(R, v.varyant_id) == v.stok + 1
+
+
+def test_stok_ve_banka_devri(at):
+    from services import kasa
+    from tests.yardimci import kasa as kasa_bakiye
+    R = at.session_state["repo"]
+    v = stok.varyant_listesi(R, sadece_aktif=True)[0]
+    kb = kasa_bakiye(R)
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("📒 Devir").run()
+    at.segmented_control(key="devir_tur").set_value("Stok").run()
+    _hatasiz(at)
+    at.selectbox(key="sepet_stok_devir_varyant").set_value(v.varyant_id).run()
+    at.number_input(key=f"sepet_stok_devir_adet_{v.varyant_id}").set_value(5)
+    at.text_input(key=f"sepet_stok_devir_fiyat_{v.varyant_id}").input("1234")
+    _dugme(at, "Sepete ekle").click().run()
+    _dugme(at, "Stok devrini kaydet").click().run()
+    _hatasiz(at)
+    i = R.read(schema.ISLEMLER)[-1]
+    assert i["tip"] == "DEPO_GIRIS" and i["aciklama"].startswith("Devir")
+    assert stok.stok_adedi(R, v.varyant_id) == v.stok + 5
+    assert next(x for x in stok.varyant_listesi(R) if x.varyant_id == v.varyant_id).alis_fiyat == 1234
+    assert kasa_bakiye(R) == kb                                  # kasaya dokunmaz
+
+    at.segmented_control(key="devir_tur").set_value("Kasa / Banka").run()
+    _hatasiz(at)
+    at.radio(key="kdv_hesap_0").set_value("BANKA").run()
+    at.text_input(key="kdv_tutar_BANKA_0").input("25.000").run()
+    _dugme(at, "Banka devrini kaydet").click().run()
+    _hatasiz(at)
+    assert kasa.gecerli_acilislar(R)["BANKA"]["toplam"] == 25000
+    assert kasa_bakiye(R)["BANKA"] == kb.get("BANKA", 0) + 25000
+    at.radio(key="kdv_hesap_1").set_value("BANKA").run()         # ikinci kez girilemez
+    assert any("zaten girilmiş" in m.value for m in at.info)

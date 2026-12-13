@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from services import kart, rapor, stok
+from services import rapor, stok
 from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import bekleyen_bildirimi_goster, genis_dugme, metrik, repo
@@ -29,7 +29,7 @@ with hizli:
     h1, h2 = st.columns(2)
     with h1:
         if genis_dugme("🛒 Satış gir", key="hizli_satis", type="primary"):
-            _git("views/islem_gir.py", islem_secim="🛒 Satış")
+            _git("views/islem_gir.py", islem_secim="📄 Fatura", fatura_tur="Satış")
     with h2:
         if genis_dugme("💵 Tahsil et", key="hizli_tahsil", type="primary"):
             _git("views/islem_gir.py", islem_secim="💵 Tahsilat")
@@ -44,22 +44,6 @@ with st.expander(f"💰 Kasa toplamı: {tl(sum(kasa.values()))}"):
     st.markdown("  \n".join(f"{ad}: **{tl(kasa[h])}**"
                             for h, ad in (("NAKIT", "Nakit"), ("BANKA", "Banka"), ("POS", "POS"))))
     st.page_link("views/kasa.py", label="Kasa ekranına git →", icon="💰")
-
-# --- Kredi kartları: kalan limit, yaklaşan/geciken son ödeme --------------------------
-kartlar = kart.kartlar(R, yalniz_aktif=True)
-if kartlar:
-    for k in kartlar:
-        if k.gecikmis:
-            st.error(f"💳 {k.ad}: son ödeme ({gosterim(k.son_odeme_tarihi)}) geçti, "
-                     f"ekstre borcu {tl(k.donem_borcu)}.")
-        elif (k.donem_borcu > 0 and k.son_odeme_tarihi
-              and (k.son_odeme_tarihi - g).days <= 5):
-            st.warning(f"💳 {k.ad}: son ödeme {gosterim(k.son_odeme_tarihi)}, "
-                       f"ekstre borcu {tl(k.donem_borcu)}.")
-    with st.expander(f"💳 Kartlarda kalan limit: {tl(sum((k.kalan_limit for k in kartlar), 0))}"):
-        st.markdown("  \n".join(f"{k.ad}: kalan **{tl(k.kalan_limit)}** · borç {tl(k.borc)}"
-                                for k in kartlar))
-        st.page_link("views/kartlar.py", label="Kredi Kartları ekranına git →", icon="💳")
 
 st.divider()
 
