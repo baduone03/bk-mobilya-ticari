@@ -290,18 +290,6 @@ def satis_ekrani() -> None:
                 st.date_input("Vade *", format="DD.MM.YYYY", key="sat_vade")
         st.session_state.setdefault("sat_aciklama", "")
         st.text_input("Açıklama", key="sat_aciklama")
-        with st.expander("🚚 Teslimat / montaj", expanded=bool(st.session_state.get("sat_tes_var"))):
-            st.session_state.setdefault("sat_tes_var", False)
-            st.checkbox("Teslimat kaydı aç", key="sat_tes_var")
-            st.session_state.setdefault("sat_tes_tarih", bugun() + timedelta(days=1))
-            st.date_input("Planlanan tarih", format="DD.MM.YYYY", key="sat_tes_tarih")
-            st.session_state.setdefault("sat_tes_montaj", False)
-            st.checkbox("Montaj yapılacak", key="sat_tes_montaj")
-            st.session_state.setdefault("sat_tes_adres", "")
-            st.text_area("Teslimat adresi", height=70, key="sat_tes_adres",
-                         placeholder="Boş bırakılırsa müşterinin kayıtlı adresi kullanılır.")
-            st.session_state.setdefault("sat_tes_not", "")
-            st.text_input("Teslimat notu", key="sat_tes_not")
 
     # Ödeme bilgileri (2. ve 3. adımda ortak)
     g = st.session_state
@@ -375,19 +363,11 @@ def satis_ekrani() -> None:
                     + (f" · peşinat {tl(pesinat)} {yer_metni(pesinat_hesabi, aktar_cari)}"
                        if pesinat > 0 else ""))
         plan_tablosu()
-    teslimat = None
-    if g.get("sat_tes_var"):
-        teslimat = satis.TeslimatGirdisi(planlanan_tarih=g.get("sat_tes_tarih"),
-                                         adres=g.get("sat_tes_adres", ""),
-                                         montaj=bool(g.get("sat_tes_montaj")),
-                                         notlar=g.get("sat_tes_not", ""))
-        st.markdown(f"🚚 Teslimat: {gosterim(teslimat.planlanan_tarih)}"
-                    + (" · montajlı" if teslimat.montaj else ""))
     if g.get("sat_aciklama"):
         st.caption(f"Açıklama: {g.get('sat_aciklama')}")
 
     ortak = dict(satirlar=list(satirlar), indirim=indirim, aciklama=g.get("sat_aciklama", ""),
-                 teslimat=teslimat, eksi_stok_izni=EKSI_STOK_IZNI)
+                 eksi_stok_izni=EKSI_STOK_IZNI)
 
     def kaydet_satis(kimlik):
         if sekil == "PESIN":
