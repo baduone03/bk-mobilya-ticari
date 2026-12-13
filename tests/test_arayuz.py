@@ -49,7 +49,7 @@ def _sepete_ekle(a, R):
 def test_ana_sayfa_hizli_dugmeler_ve_kasa_ozeti(at):
     etiketler = [b.label for b in at.button]
     assert etiketler[:2] == ["🛒 Satış gir", "💵 Tahsil et"]
-    assert "Geciken taksitler" in etiketler[2]
+    assert not any("taksit" in e.casefold() for e in etiketler)   # Taksitler kaldırıldı
     assert any(e.label.startswith("💰 Kasa toplamı") for e in at.expander)
     at.button(key="hizli_tahsil").click().run()
     _hatasiz(at)
