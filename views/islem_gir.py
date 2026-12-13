@@ -437,28 +437,31 @@ def tahsilat_ekrani() -> None:
                             "(ör. müşterinin ödemesi doğrudan tedarikçiye yapıldı). "
                             "Kasa değişmez; müşterinin borcu ve tedarikçiye borcumuz azalır.")
     hedef_id = None
-    komisyon_orani, komisyon, oran_hatali = 0, 0, False
+    komisyon_orani, komisyon, oran_hatali, pos_taksit = 0, 0, False, 0
     if t_hesap == "POS":
-        # Oran oturum boyunca hatırlanır (anahtar sürümsüz)
-        oran_yazi = st.text_input(
-            "POS komisyon oranı (%)", key="tah_pos_oran", placeholder="ör. 2,5",
-            help="Bankanın POS kesintisi. Kesinti tutarı 'POS komisyonu' gideri olarak yazılır, "
+        # Çekim şekli seçilir; oran Ayarlar > POS komisyon oranları'ndan gelir.
+        oranlar = dict(AYAR.pos_secenekleri())
+        pos_taksit = st.segmented_control(
+            "Çekim şekli *", [*oranlar, 0], key=f"tah_pos_taksit_{v}", default=1,
+            format_func=lambda n: ("Komisyonsuz" if n == 0 else
+                                   f"{ayarlar.taksit_adi(n)} · {tahsilat.oran_metni(oranlar[n])}"),
+            help="Seçilen çekim şeklinin komisyonu 'POS komisyonu' gideri olarak yazılır, "
                  "kalanı POS hesabına gelir olarak geçer. Müşterinin hesabından tutarın "
-                 "tamamı düşer. Kesinti yoksa boş bırakın.")
-        try:
-            komisyon_orani = tahsilat.komisyon_orani_coz(oran_yazi.strip() or 0)
-            komisyon = tahsilat.komisyon_hesapla(t_tutar, komisyon_orani)
-        except IsKuraliHatasi as e:
-            st.error(str(e))
+                 "tamamı düşer. Oranlar Ayarlar > Genel'den değiştirilir.")
+        if pos_taksit is None:
+            st.warning("Çekim şeklini seçin.")
             oran_hatali = True
-        else:
-            if komisyon > 0:
-                if komisyon >= t_tutar:
-                    st.error("Komisyon tahsilat tutarından küçük olmalı.")
-                    oran_hatali = True
-                else:
-                    st.info(f"Kesinti ({tahsilat.oran_metni(komisyon_orani)}) **gider**: {tl(komisyon)}  \n"
-                            f"POS'a geçen **gelir**: {tl(t_tutar - komisyon)}")
+            pos_taksit = 0
+        komisyon_orani = oranlar.get(pos_taksit, 0)
+        komisyon = tahsilat.komisyon_hesapla(t_tutar, komisyon_orani)
+        if komisyon > 0:
+            if komisyon >= t_tutar:
+                st.error("Komisyon tahsilat tutarından küçük olmalı.")
+                oran_hatali = True
+            else:
+                st.info(f"Kesinti ({ayarlar.taksit_adi(pos_taksit)} "
+                        f"{tahsilat.oran_metni(komisyon_orani)}) **gider**: {tl(komisyon)}  \n"
+                        f"POS'a geçen **gelir**: {tl(t_tutar - komisyon)}")
     if t_hesap == schema.CARI_AKTARIM:
         # Tedarikçiler önce; müşterinin kendisi ve Perakende Müşteri hariç.
         hmap = {c.cari_id: c for c in sorted(
@@ -490,7 +493,8 @@ def tahsilat_ekrani() -> None:
             "tahsilat", f"✔ Tahsilatı kaydet ({tl(t_tutar)})",
             lambda kimlik: tahsilat.tahsilat(R, K, cari_id=tcid, tutar=t_tutar, odeme_hesabi=t_hesap,
                                              aciklama=t_aciklama, hedef_cari_id=hedef_id,
-                                             komisyon_orani=komisyon_orani, islem_id=kimlik),
+                                             komisyon_orani=komisyon_orani,
+                                             pos_taksit=pos_taksit, islem_id=kimlik),
             tur="TAHSILAT",
             hazir=(t_tutar > 0 and not oran_hatali
                    and (t_hesap != schema.CARI_AKTARIM or bool(hedef_id))),

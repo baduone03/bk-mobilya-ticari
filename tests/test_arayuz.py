@@ -5,6 +5,7 @@
 - Bağlantı koparsa "İşlemin durumunu kontrol et" aynı kimlikle sorgular; tekrar kaydetmek
   çift kayıt üretmez.
 """
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -229,16 +230,21 @@ def test_tahsilat_pos_komisyonu(at):
     assert not [s for s in at.selectbox if s.label == "Uygulanacak taksit"]
     assert not [x for x in at.metric if x.label == "Açık taksit"]
     at.text_input(key=f"tah_tutar_{m}_0").input("1000").run()
-    assert not [t for t in at.text_input if t.key == "tah_pos_oran"]   # yalnızca POS'ta
+    assert not [t for t in at.segmented_control if t.key == "tah_pos_taksit_0"]  # yalnızca POS'ta
     at.radio(key="tah_hesap_0").set_value("POS").run()
-    at.text_input(key="tah_pos_oran").input("2,5").run()
     _hatasiz(at)
-    assert any("gelir" in x.value and "975,00" in x.value for x in at.info)
+    # varsayılan tek çekim %2,99
+    assert any("Tek çekim %2,99" in x.value and "970,10" in x.value for x in at.info)
+    at.segmented_control(key="tah_pos_taksit_0").set_value(3).run()
+    _hatasiz(at)
+    assert any("3 taksit %7,98" in x.value and "920,20" in x.value for x in at.info)
     _dugme(at, "Tahsilatı kaydet").click().run()
     _hatasiz(at)
     assert cari.bakiye(R, m) == mb - 1000
-    assert kasa_bakiye(R)["POS"] == pos + 975
-    assert any("POS komisyonu 25,00" in s.value for s in at.success)
+    assert kasa_bakiye(R)["POS"] == pos + Decimal("920.20")
+    assert any("POS komisyonu 79,80" in s.value for s in at.success)
+    gid = [i for i in R.read(schema.ISLEMLER) if i["gider_kategori"] == "POS komisyonu"][-1]
+    assert gid["aciklama"].startswith("3 taksit %7,98 POS komisyonu")
     # Kasa > Giderler: komisyon listede
     at.switch_page("views/kasa.py").run()
     _hatasiz(at)

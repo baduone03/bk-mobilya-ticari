@@ -14,7 +14,7 @@ def test_varsayilanlar_init_ile_yazilir_ve_idempotent(repo):
     rapor = semayi_hazirla(repo)
     assert rapor["varsayilan_ayarlar"] == "mevcut"
     assert ayarlar.oku(repo).eksi_stok_izni is True  # init kullanıcı ayarını ezmez
-    assert len(repo.read(schema.AYARLAR)) == 3
+    assert len(repo.read(schema.AYARLAR)) == len(schema.AYAR_VARSAYILANLARI)
 
 
 def test_sekme_bossa_varsayilan_kullanilir():
@@ -67,3 +67,25 @@ def test_sablon_mesajda_kullanilir(repo):
     ayarlar.whatsapp_sablonu_ayarla(repo, K, "Sn. {ad}: {vade} - {kalan}")
     assert taksit.hatirlatma_mesaji(t, ayarlar.oku(repo).whatsapp_sablonu) == \
         "Sn. Ayşe: 31.01.2027 - 100,00 ₺"
+
+
+def test_pos_komisyon_oranlari_varsayilan_ve_degisiklik(repo):
+    from decimal import Decimal as D
+    from services import tahsilat
+    from tests.yardimci import musteri
+    a = ayarlar.oku(repo)
+    assert a.pos_secenekleri()[0] == (1, D("2.99"))
+    assert a.pos_secenekleri()[-1] == (9, D("19.19"))
+    assert len(a.pos_oranlari) == 9
+    ayarlar.pos_oranlari_ayarla(repo, K, ["3,10", "%6", "8.5"])
+    assert ayarlar.oku(repo).pos_oranlari == (D("3.10"), D("6.00"), D("8.50"))
+    for hatali in (["2,99", ""], ["abc"], ["100"], []):
+        with pytest.raises(Exception):
+            ayarlar.pos_oranlari_ayarla(repo, K, hatali)
+    # seçilen taksit gider açıklamasında
+    m = musteri(repo)
+    s = tahsilat.tahsilat(repo, K, cari_id=m, tutar=1000, odeme_hesabi="POS",
+                          komisyon_orani=D("6"), pos_taksit=2)
+    assert s.komisyon == 60
+    g = repo.find(schema.ISLEMLER, tahsilat.komisyon_gider_id(s.islem_id))
+    assert g["aciklama"].startswith("2 taksit %6 POS komisyonu")
