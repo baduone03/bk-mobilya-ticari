@@ -521,3 +521,30 @@ def test_ekstre_ve_fiste_pdf_whatsapp_gonderme(at):
                for g in govdeler)                                      # son alışveriş fişi
     indir = [b for b in at.get("download_button") if "PDF indir" in b.proto.label]
     assert len(indir) >= 2
+
+
+def test_pos_tahsilatini_cariye_aktar(at):
+    """POS + "Parayı cariye aktar": özet görünür; tahsilat, komisyon ve ödeme tek kayıtta."""
+    R = at.session_state["repo"]
+    from tests.yardimci import kasa as kasa_bakiye
+    m = _musteri(R)
+    t = next(c for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
+    mb, tb, pos = cari.bakiye(R, m), cari.bakiye(R, t.cari_id), kasa_bakiye(R).get("POS", 0)
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
+    at.selectbox(key="tah_musteri_0").set_value(m).run()
+    at.text_input(key=f"tah_tutar_{m}_0").input("1000").run()
+    assert not [x for x in at.toggle if x.key == "tah_pos_aktar_0"]   # yalnızca POS'ta
+    at.radio(key="tah_hesap_0").set_value("POS").run()
+    at.toggle(key="tah_pos_aktar_0").set_value(True).run()
+    _hatasiz(at)
+    assert _dugme(at, "Tahsilatı kaydet").disabled                     # cari seçilmeden olmaz
+    at.selectbox(key=f"tah_pos_hedef_{m}_0").set_value(t.cari_id).run()
+    _hatasiz(at)
+    assert any("Müşteri borcu −1.000,00" in x.value and "Komisyon 29,90" in x.value
+               and f"{t.ad} hesabına aktarılan 1.000,00" in x.value for x in at.info)
+    _dugme(at, "Tahsilatı kaydet").click().run()
+    _hatasiz(at)
+    assert cari.bakiye(R, m) == mb - 1000 and cari.bakiye(R, t.cari_id) == tb + 1000
+    assert kasa_bakiye(R)["POS"] == pos - Decimal("29.90")
+    assert any("hesabına aktarıldı" in s.value for s in at.success)
