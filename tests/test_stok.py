@@ -102,7 +102,7 @@ def test_sayim_kurallari(repo, urun):
         stok.sayim_duzelt(repo, K, varyant_id=vid, sayilan=2, aciklama="x")
     with pytest.raises(IsKuraliHatasi):
         stok.sayim_duzelt(repo, K, varyant_id=vid, sayilan=-1, aciklama="x")
-    with pytest.raises(IsKuraliHatasi, match="Varyant"):
+    with pytest.raises(IsKuraliHatasi, match="bulunamadı"):
         stok.sayim_duzelt(repo, K, varyant_id="YOK", sayilan=1, aciklama="x")
     assert stok.stok_adedi(repo, vid) == 2
 

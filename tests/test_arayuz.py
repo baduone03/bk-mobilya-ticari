@@ -292,18 +292,14 @@ def test_stok_sekmeleri_ve_hareketler(at):
     v = next(x for x in stok.varyant_listesi(R, sadece_aktif=True) if x.stok > 0)
     at.switch_page("views/stok.py").run()
     _hatasiz(at)
-    assert [t.label for t in at.tabs] == [
-        "Liste", "Yeni ürün", "Düzenle", "Varyant/Fiyat", "Hareketler"]
-    # Varyant / Fiyat: ürün seçilince ilk seçenek yeni varyant formu
-    at.selectbox(key="vf_urun").set_value(v.urun_id).run()
+    assert [t.label for t in at.tabs] == ["Liste", "Yeni ürün", "Düzenle", "Hareketler"]
+    # Liste: "Sadece kritik" / "Pasifleri göster" kutucukları yok
+    assert not at.checkbox
+    # Düzenle: ürün (renk/ebat) seçilir; fiyat ve renk aynı formda
+    at.selectbox(key="urun_duzenle_sec").set_value(v.varyant_id).run()
     _hatasiz(at)
-    assert "Yeni varyant (renk / ebat)" in [h.value for h in at.subheader]
-    # mevcut varyant seçilince fiyat formu
-    at.selectbox(key=f"vf_varyant_{v.urun_id}").set_value(v.varyant_id).run()
-    _hatasiz(at)
-    assert "Fiyat / Durum" in [h.value for h in at.subheader]
-    at.text_input(key=f"f_satis_{v.varyant_id}").input("9999")
-    _dugme(at, "Fiyatı güncelle").click().run()
+    at.text_input(key=f"d_satis_{v.varyant_id}").input("9999")
+    _dugme(at, "Değişiklikleri kaydet").click().run()
     _hatasiz(at)
     assert next(x for x in stok.varyant_listesi(R) if x.varyant_id == v.varyant_id).satis_fiyat == 9999
     # Hareketler: iptal edilen işlem varsayılan olarak gizli
@@ -357,15 +353,28 @@ def test_acik_hesap_satista_vade_sorulmaz(at):
 
 def test_urun_silme_ekrani(at):
     R = at.session_state["repo"]
-    u = stok.urunler(R)[0]
+    v = stok.varyant_listesi(R)[0]
     at.switch_page("views/stok.py").run()
-    at.selectbox(key="urun_duzenle_sec").set_value(str(u["urun_id"])).run()
-    at.button(key=f"urun_sil_{u['urun_id']}").click().run()
+    at.selectbox(key="urun_duzenle_sec").set_value(v.varyant_id).run()
+    at.button(key=f"urun_sil_{v.varyant_id}").click().run()
     _hatasiz(at)
-    assert str(u["urun_id"]) not in {str(x["urun_id"]) for x in stok.urunler(R)}
-    assert str(u["urun_id"]) not in at.selectbox(key="urun_duzenle_sec").options
-    liste = at.dataframe[0].value
-    assert u["ad"] not in set(liste["Ürün"])
+    assert next(x for x in stok.varyant_listesi(R) if x.varyant_id == v.varyant_id).silindi
+    assert v.varyant_id not in at.selectbox(key="urun_duzenle_sec").options
+
+
+def test_yeni_urun_tek_adimda_fiyat_ve_stokla(at):
+    R = at.session_state["repo"]
+    at.switch_page("views/stok.py").run()
+    ad = [t for t in at.text_input if t.label == "Ürün adı *"][0]
+    ad.input("Deneme Dolap")
+    [t for t in at.text_input if t.label == "Renk"][0].input("Beyaz")
+    at.text_input(key="yu_alis").input("1000")
+    at.text_input(key="yu_satis").input("2.500")
+    at.number_input(key="yu_acilis").set_value(4)
+    _dugme(at, "Ürünü kaydet").click().run()
+    _hatasiz(at)
+    v = next(x for x in stok.varyant_listesi(R) if x.urun_ad == "Deneme Dolap")
+    assert (v.renk, v.alis_fiyat, v.satis_fiyat, v.stok) == ("Beyaz", 1000, 2500, 4)
 
 
 def _sil_penceresi_ekrani():

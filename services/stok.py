@@ -54,7 +54,7 @@ class VaryantSatiri:
     kritik_seviye: int
     stok: int
     aktif: bool  # varyant ve ürün birlikte aktif mi
-    silindi: bool = False  # ürünü silinmiş (listelerde gösterilmez; geçmiş kayıtlarda ad için durur)
+    silindi: bool = False  # ürünü ya da kendisi silinmiş (listelerde gösterilmez; geçmiş kayıtlarda ad için durur)
 
     @property
     def kritik(self) -> bool:
@@ -101,7 +101,7 @@ def varyant_listesi(repo: Repo, *, sadece_aktif: bool = False) -> list[VaryantSa
             kritik_seviye=tamsayi(v["kritik_seviye"], "kritik seviye"),
             stok=stoklar.get(str(v["varyant_id"]), 0),
             aktif=aktif_mi(v["aktif"]) and aktif_mi(u.get("aktif", 0)),
-            silindi=silindi_mi(u.get("aktif", 0)),
+            silindi=silindi_mi(u.get("aktif", 0)) or silindi_mi(v["aktif"]),
         )
         if satir.aktif or not sadece_aktif:
             sonuc.append(satir)
@@ -136,7 +136,7 @@ def _urun_bul(repo: Repo, urun_id: str) -> dict:
 def _varyant_bul(repo: Repo, varyant_id: str) -> dict:
     v = repo.find(schema.VARYANTLAR, varyant_id)
     if v is None:
-        raise IsKuraliHatasi("Varyant bulunamadı.")
+        raise IsKuraliHatasi("Ürün bulunamadı.")
     return v
 
 
@@ -199,6 +199,128 @@ def urun_sil(repo: Repo, kullanici: str, urun_id: str) -> None:
         if str(v["urun_id"]) == metin(urun_id) and aktif_mi(v["aktif"]):
             p.guncelle(schema.VARYANTLAR, str(v["varyant_id"]), {"aktif": 0})
     p.ekle(schema.LOG, log_satiri(kullanici, "URUN_SIL", urun_id, metin(u["ad"])))
+    p.yaz(repo)
+
+
+# ---------------------------------------------------------------------------
+# Tek adımda ürün (ekranda varyant kavramı yok: her renk/ebat ayrı bir üründür)
+# ---------------------------------------------------------------------------
+def _ayni_urun_var_mi(repo: Repo, ad: str, renk: str, ebat: str, haric: str | None = None) -> bool:
+    """Silinmemiş kayıtlarda ad + renk + ebat üçü birden aynı olan başka ürün var mı?"""
+    anahtar = (ad.casefold(), renk.casefold(), ebat.casefold())
+    return any(
+        (v.urun_ad.casefold(), v.renk.casefold(), v.ebat.casefold()) == anahtar
+        and v.varyant_id != haric
+        for v in varyant_listesi(repo) if not v.silindi)
+
+
+def _urun_etiketi(ad: str, renk: str, ebat: str) -> str:
+    return " – ".join(p for p in (ad, renk, ebat) if p)
+
+
+@kilitli
+def urun_ekle_tam(repo: Repo, kullanici: str, *, ad: str, kategori: str = "",
+                  aciklama: str = "", renk: str = "", ebat: str = "", alis_fiyat=0,
+                  satis_fiyat=0, kritik_seviye=0, acilis_stogu=0) -> str:
+    """Ürünü renk, ebat, fiyatlar ve açılış stoğuyla TEK atomik yazımda açar; satışa hazırdır.
+
+    Aynı adla farklı renk/ebatta ürün açılabilir; ad + renk + ebat üçü aynıysa engellenir.
+    Dönüş: satış/alışta kullanılan kimlik (varyant_id)."""
+    ad = zorunlu(ad, "Ürün adı")
+    renk, ebat = metin(renk), metin(ebat)
+    alis = _fiyat(alis_fiyat, "Alış fiyatı")
+    satis = _fiyat(satis_fiyat, "Satış fiyatı")
+    kritik = tamsayi(kritik_seviye, "Kritik seviye", en_az=0)
+    acilis = tamsayi(acilis_stogu, "Açılış stoğu", en_az=0)
+    if _ayni_urun_var_mi(repo, ad, renk, ebat):
+        raise IsKuraliHatasi(f"'{_urun_etiketi(ad, renk, ebat)}' zaten kayıtlı. "
+                             "Farklı renk veya ebat yazın ya da mevcut ürünü düzenleyin.")
+    zaman = iso_zaman()
+    urun_id, varyant_id = yeni_id("urun"), yeni_id("varyant")
+    p = YazmaPaketi()
+    p.ekle(schema.URUNLER, {
+        "urun_id": urun_id, "ad": ad, "kategori": metin(kategori),
+        "aciklama": metin(aciklama), "aktif": 1, "olusturma": zaman,
+    })
+    p.ekle(schema.VARYANTLAR, {
+        "varyant_id": varyant_id, "urun_id": urun_id, "renk": renk, "ebat": ebat,
+        "alis_fiyat": alis, "satis_fiyat": satis, "kritik_seviye": kritik, "aktif": 1,
+    })
+    p.ekle(schema.LOG, log_satiri(kullanici, "URUN_EKLE", varyant_id,
+                                  _urun_etiketi(ad, renk, ebat)))
+    if acilis:  # açılış stoğu aynı atomik yazımda sayım kaydıyla girilir
+        _sayim_kayitlari(p, kullanici, varyant_id=varyant_id, mevcut=0, sayilan=acilis,
+                         aciklama="Açılış stoğu", islem_id=yeni_id("STOK_DUZELTME"))
+    p.yaz(repo)
+    return varyant_id
+
+
+@kilitli
+def urun_duzenle(repo: Repo, kullanici: str, varyant_id: str, *, ad: str, kategori: str = "",
+                 aciklama: str = "", renk: str = "", ebat: str = "", alis_fiyat=0,
+                 satis_fiyat=0, kritik_seviye=0) -> None:
+    """Ürünün adını, kategorisini, renk/ebadını, fiyatlarını ve kritik seviyesini günceller.
+    (Eski kayıtlarda aynı ürün kaydına bağlı başka renkler varsa ad/kategori onlarda da değişir.)"""
+    v = _varyant_bul(repo, varyant_id)
+    if silindi_mi(v["aktif"]) or silindi_mi(_urun_bul(repo, str(v["urun_id"]))["aktif"]):
+        raise IsKuraliHatasi("Bu ürün silinmiş; düzenlenemez.")
+    ad = zorunlu(ad, "Ürün adı")
+    renk, ebat = metin(renk), metin(ebat)
+    alis = _fiyat(alis_fiyat, "Alış fiyatı")
+    satis = _fiyat(satis_fiyat, "Satış fiyatı")
+    kritik = tamsayi(kritik_seviye, "Kritik seviye", en_az=0)
+    if _ayni_urun_var_mi(repo, ad, renk, ebat, haric=varyant_id):
+        raise IsKuraliHatasi(f"'{_urun_etiketi(ad, renk, ebat)}' adında başka bir ürün var.")
+    p = YazmaPaketi()
+    p.guncelle(schema.URUNLER, str(v["urun_id"]),
+               {"ad": ad, "kategori": metin(kategori), "aciklama": metin(aciklama)})
+    p.guncelle(schema.VARYANTLAR, varyant_id, {
+        "renk": renk, "ebat": ebat, "alis_fiyat": alis, "satis_fiyat": satis,
+        "kritik_seviye": kritik})
+    p.ekle(schema.LOG, log_satiri(
+        kullanici, "URUN_GUNCELLE", varyant_id,
+        f"{_urun_etiketi(ad, renk, ebat)} · alış {tl(v['alis_fiyat'])} → {tl(alis)}, "
+        f"satış {tl(v['satis_fiyat'])} → {tl(satis)}"))
+    p.yaz(repo)
+
+
+@kilitli
+def kalem_aktiflik(repo: Repo, kullanici: str, varyant_id: str, aktif: bool) -> None:
+    """Ürünü pasifleştirir/aktifleştirir (satış listelerinde görünmez; kayıt silinmez)."""
+    v = _varyant_bul(repo, varyant_id)
+    u = _urun_bul(repo, str(v["urun_id"]))
+    if silindi_mi(v["aktif"]) or silindi_mi(u["aktif"]):
+        raise IsKuraliHatasi("Silinen ürün aktifleştirilemez.")
+    p = YazmaPaketi()
+    p.guncelle(schema.VARYANTLAR, varyant_id, {"aktif": int(aktif)})
+    if aktif and not aktif_mi(u["aktif"]):  # eski usulle pasifleştirilmiş ürün kaydı
+        p.guncelle(schema.URUNLER, str(v["urun_id"]), {"aktif": 1})
+    p.ekle(schema.LOG, log_satiri(
+        kullanici, "URUN_AKTIFLESTIR" if aktif else "URUN_PASIFLESTIR", varyant_id,
+        _urun_etiketi(metin(u["ad"]), metin(v["renk"]), metin(v["ebat"]))))
+    p.yaz(repo)
+
+
+@kilitli
+def kalem_sil(repo: Repo, kullanici: str, varyant_id: str) -> None:
+    """Ürünü (bu renk/ebadı) siler: listelerden ve seçim kutularından kalkar. Kayıt silinmez:
+    aktif = -1 yazılır; aynı ürün kaydında silinmemiş başka renk kalmadıysa ürün kaydı da
+    -1 olur. Geçmiş satış/alış, fiş ve ekstrelerde adı görünmeye devam eder."""
+    v = _varyant_bul(repo, varyant_id)
+    uid = str(v["urun_id"])
+    u = _urun_bul(repo, uid)
+    if silindi_mi(v["aktif"]) or silindi_mi(u["aktif"]):
+        raise IsKuraliHatasi("Bu ürün zaten silinmiş.")
+    p = YazmaPaketi()
+    p.guncelle(schema.VARYANTLAR, varyant_id, {"aktif": SILINDI})
+    kalan = [x for x in repo.read(schema.VARYANTLAR)
+             if str(x["urun_id"]) == uid and str(x["varyant_id"]) != varyant_id
+             and not silindi_mi(x["aktif"])]
+    if not kalan:
+        p.guncelle(schema.URUNLER, uid, {"aktif": SILINDI})
+    p.ekle(schema.LOG, log_satiri(
+        kullanici, "URUN_SIL", varyant_id,
+        _urun_etiketi(metin(u["ad"]), metin(v["renk"]), metin(v["ebat"]))))
     p.yaz(repo)
 
 
