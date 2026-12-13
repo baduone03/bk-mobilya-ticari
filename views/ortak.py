@@ -255,8 +255,8 @@ _UYGULAMA_KIMLIGI = """
   window.__bkUygulama = true;
   var kok = new URL("app/static/", document.baseURI).href;
   var etiketler = [
-    ["link", "rel", "apple-touch-icon", "href", kok + "apple-touch-icon.png"],
-    ["link", "rel", "manifest", "href", kok + "manifest.webmanifest"],
+    ["link", "rel", "apple-touch-icon", "href", kok + "apple-touch-icon.png?v=2"],
+    ["link", "rel", "manifest", "href", kok + "manifest.webmanifest?v=2"],
     ["meta", "name", "apple-mobile-web-app-capable", "content", "yes"],
     ["meta", "name", "mobile-web-app-capable", "content", "yes"],
     ["meta", "name", "apple-mobile-web-app-title", "content", "BK Mobilya"],
