@@ -8,7 +8,7 @@ from services import kasa, rapor
 from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import (
-    bekleyen_bildirimi_goster, kayit_dugmesi, kayit_sonucu_goster, kullanici, repo, tutar_girisi,
+    bekleyen_bildirimi_goster, kayit_dugmesi, silinebilir_tablo, kayit_sonucu_goster, kullanici, repo, tutar_girisi,
 )
 
 bekleyen_bildirimi_goster()
@@ -58,14 +58,17 @@ with tab_hareket:
         if not d.hareketler:
             st.info("Bu aralıkta hareket yok.")
         else:
+            sirali = list(reversed(d.hareketler))
             satirlar = [{
                 "Tarih": gosterim(h.tarih), "Saat": h.tarih[11:16], "Hesap": HESAP_AD.get(h.hesap, h.hesap),
                 "İşlem": h.islem_tipi, "Cari": h.cari_ad, "Açıklama": h.aciklama,
                 "Giriş": tl(h.tutar) if h.tutar >= 0 else "",
                 "Çıkış": tl(-h.tutar) if h.tutar < 0 else "",
                 **({"Bakiye": tl(h.bakiye)} if hesap else {}),
-            } for h in reversed(d.hareketler)]
-            st.dataframe(pd.DataFrame(satirlar), hide_index=True)
+            } for h in sirali]
+            st.caption("☑️ Satır başındaki kutucuğu işaretleyin, tablonun sağ üstündeki 🗑 ile silin.")
+            silinebilir_tablo(pd.DataFrame(satirlar), "kasa_hareket",
+                              [h.islem_id for h in sirali])
             if not hesap:
                 st.caption("Yürüyen bakiye için tek bir hesap seçin. Tüm hesaplar birlikte "
                            "gösterilirken virmanlar giriş/çıkış toplamına katılmaz.")
@@ -92,10 +95,11 @@ with tab_gider:
                 kirilim = rapor.gider_kirilimi(R, g_bas, g_bit)
                 st.dataframe(pd.DataFrame([{"Kategori": k, "Toplam": tl(t)}
                                            for k, t in kirilim.items()]), hide_index=True)
-            st.dataframe(pd.DataFrame([{
+            st.caption("☑️ Satır başındaki kutucuğu işaretleyin, tablonun sağ üstündeki 🗑 ile silin.")
+            silinebilir_tablo(pd.DataFrame([{
                 "Tarih": gosterim(x.tarih), "Kategori": x.kategori, "Tutar": tl(x.tutar),
                 "Nasıl": x.nasil, "Açıklama": x.aciklama, "İşlem no": x.islem_id,
-            } for x in gosterilen]), hide_index=True)
+            } for x in gosterilen]), "kasa_gider", [x.islem_id for x in gosterilen])
 
 with tab_gunsonu:
     gun = st.date_input("Gün", value=g, format="DD.MM.YYYY", key="gunsonu_gun")

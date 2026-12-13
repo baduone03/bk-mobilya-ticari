@@ -442,3 +442,46 @@ def test_urun_silme_ekrani(at):
     assert str(u["urun_id"]) not in at.selectbox(key="urun_duzenle_sec").options
     liste = at.dataframe[0].value
     assert u["ad"] not in set(liste["Ürün"])
+
+
+def _sil_penceresi_ekrani():
+    """Onay penceresinin içi doğrudan çizilir (AppTest tablo kutucuğunu ve araç çubuğu
+    simgesini taklit edemez; tetik düğmesi ayrıca test edilir)."""
+    import streamlit as st
+    from views.ortak import _sil_penceresi_govde
+    _sil_penceresi_govde(st.session_state["sil_idler"], "test")
+
+
+def test_sil_penceresi_birden_fazla_islemi_iptal_eder():
+    from core.repo import MemoryRepo
+    from services import gider
+    from tests.yardimci import kasa as kasa_bakiye
+    R = MemoryRepo()
+    g1 = gider.gider(R, "test@example.com", kategori="Kira", tutar=500, odeme_hesabi="NAKIT")
+    g2 = gider.gider(R, "test@example.com", kategori="Yakıt", tutar=200, odeme_hesabi="NAKIT")
+    a = st_testing.AppTest.from_function(_sil_penceresi_ekrani)
+    a.session_state["repo"] = R
+    a.session_state["kullanici"] = "test@example.com"
+    a.session_state["sil_idler"] = [g1, g2]
+    a.run()
+    _hatasiz(a)
+    _dugme(a, "Evet, sil (2)").click().run()
+    _hatasiz(a)
+    assert {str(R.find(schema.ISLEMLER, g)["iptal"]) for g in (g1, g2)} == {"1"}
+    assert kasa_bakiye(R).get("NAKIT", 0) == 0
+    assert a.session_state["_tablo_surum"] == 1          # tablo seçimleri temizlenir
+    assert "2 işlem silindi" in a.session_state["_bildirim"]
+    a.run()
+    assert any("zaten silinmiş" in m.value for m in a.markdown)
+    a.session_state["sil_idler"] = []
+    a.run()
+    assert any("kutucuğu işaretleyin" in i.value for i in a.info)
+
+
+def test_silinebilir_tablolarda_gizli_tetik_var(at):
+    """Kasa hareketleri silinebilir tablo: 'silt_' anahtarlı tablo + gizli 'silb_' düğmesi."""
+    at.switch_page("views/kasa.py").run()
+    _hatasiz(at)
+    assert any(str(b.key).startswith("silb_kasa_hareket") for b in at.button)
+    _dugme(at, "Seçili işlemi sil").click().run()     # seçim yokken pencere uyarır
+    assert not at.exception

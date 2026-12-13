@@ -9,7 +9,7 @@ from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import (
     bekleyen_bildirimi_goster, kayit_dugmesi, kayit_sonucu_goster, kaydet, kullanici, metrik,
-    repo, tutar_girisi,
+    repo, silinebilir_tablo, tutar_girisi,
 )
 
 bekleyen_bildirimi_goster()
@@ -78,12 +78,13 @@ with tab_har:
         if not hs:
             st.info("Bu tarih aralığında hareket yok.")
         else:
-            st.dataframe(pd.DataFrame([{
+            st.caption("☑️ Satır başındaki kutucuğu işaretleyin, tablonun sağ üstündeki 🗑 ile silin.")
+            silinebilir_tablo(pd.DataFrame([{
                 "Tarih": gosterim(h.tarih), "İşlem": h.tur, "Kime / Kategori": h.kime,
                 "Harcama": tl(h.tutar) if h.tutar > 0 else "",
                 "Ödeme": tl(-h.tutar) if h.tutar < 0 else "",
                 "Kart borcu": tl(h.borc), "Açıklama": h.aciklama, "İşlem no": h.islem_id,
-            } for h in hs]), hide_index=True)
+            } for h in hs]), f"kart_hareket_{hid}", [h.islem_id for h in hs])
             st.caption("Harcama: kartla yapılan ödeme/gider/alış (kart borcu artar). "
                        "Ödeme: kart borcunun bankadan/nakitten ödenmesi veya iptal.")
 
