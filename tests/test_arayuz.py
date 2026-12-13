@@ -493,5 +493,9 @@ def test_islem_gecmisi_tablosu_secilebilir_ve_durum_gosterir(at):
     at.switch_page("views/ayarlar.py").run()
     _hatasiz(at)
     tablo = at.dataframe[-1].value
-    assert "Durum" in tablo.columns
+    assert list(tablo.columns) == ["Zaman", "Eylem", "Detay", "Durum", "Kullanıcı", "Kayıt"]
+    # tarih yalnızca 📅 düğmesiyle; Eylem / Ara / Kullanıcı filtreleri yok
+    assert not [d for d in at.date_input if d.key in ("log_bas", "log_bit")]
+    assert "log_eylem" not in [x.key for x in at.selectbox]
+    assert "log_kul" not in [x.key for x in at.multiselect]
     assert set(tablo.loc[tablo["Kayıt"] == gid, "Durum"]) == {"❌ İptal edildi"}

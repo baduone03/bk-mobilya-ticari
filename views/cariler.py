@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
@@ -8,10 +6,10 @@ from services import cari, cari_virman, dokum, taksit
 from services.ortak import IsKuraliHatasi
 from utils import telefon
 from utils.para import tl
-from utils.tarih import bugun, gosterim
+from utils.tarih import gosterim
 from views.ortak import (
     bekleyen_bildirimi_goster, kaydet, kayit_dugmesi, kayit_sonucu_goster, kullanici, metrik,
-    islem_kutusu, repo, secimi_temizle, secimli_tablo, silinebilir_tablo, tutar_girisi,
+    islem_kutusu, repo, secimi_temizle, secimli_tablo, silinebilir_tablo, takvim, tutar_girisi,
 )
 
 bekleyen_bildirimi_goster()
@@ -196,16 +194,9 @@ with tab_ekstre:
     emap = {c.cari_id: c for c in cariler}
     eid = st.selectbox("Cari", list(emap), key="ekstre_cari",
                        format_func=lambda i: f"{emap[i].etiket} — {TIP_AD.get(emap[i].tip, '')}")
-    t1, t2 = st.columns(2)
-    tum_gecmis = t1.toggle("Tüm geçmiş", value=True, key="ekstre_tum",
-                           help="Kapatınca tarih aralığı seçebilirsiniz.")
-    iptal_goster = t2.toggle("İptal edilenleri göster", value=False, key="ekstre_iptal")
-    bas = bit = None
-    if not tum_gecmis:
-        c1, c2 = st.columns(2)
-        bas = c1.date_input("Başlangıç", value=bugun() - timedelta(days=90), format="DD.MM.YYYY",
-                            key="ekstre_bas")
-        bit = c2.date_input("Bitiş", value=bugun(), format="DD.MM.YYYY", key="ekstre_bit")
+    bas, bit = takvim("ekstre", gun=90, tum_gecmis=True)
+    tum_gecmis = bas is None
+    iptal_goster = st.toggle("İptal edilenleri göster", value=False, key="ekstre_iptal")
     try:
         e = dokum.hesap_hareketleri(R, eid, bas, bit, iptaller=iptal_goster)
     except (ValueError, IsKuraliHatasi) as hata:

@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 import pandas as pd
 import streamlit as st
 
@@ -10,7 +8,7 @@ from utils.tarih import bugun, gosterim, tarih_coz
 from services.ortak import aktif_mi, islem_durumu
 from views.ortak import (
     bekleyen_bildirimi_goster, kaydet, kayit_dugmesi, kayit_sonucu_goster, kullanici, repo,
-    silinebilir_tablo,
+    silinebilir_tablo, takvim,
 )
 
 bekleyen_bildirimi_goster()
@@ -72,11 +70,10 @@ with tab_iptal:
     kayit_sonucu_goster("iptal")
     islemler = iptal.iptal_edilebilir_islemler(R)
     cariler = {str(c["cari_id"]): str(c["ad"]) for c in R.read(schema.CARILER)}
-    c1, c2, c3 = st.columns([1, 1, 2])
+    i_bas, i_bit = takvim("iptal", gun=30)
+    c1, c3 = st.columns([1, 2])
     tip_sec = c1.selectbox("Tip", ["", *iptal.IPTAL_EDILEBILIR], key="iptal_tip",
                            format_func=lambda t: iptal.TIP_AD.get(t, "Tümü"))
-    gun_sec = c2.date_input("Tarihten itibaren", value=g - timedelta(days=30),
-                            format="DD.MM.YYYY", key="iptal_gun")
     ara = c3.text_input("Ara (işlem no, cari, açıklama)", key="iptal_ara").strip().casefold()
 
     def _etiket(i: dict) -> str:
@@ -91,7 +88,7 @@ with tab_iptal:
 
     aday = [i for i in islemler
             if (not tip_sec or i["tip"] == tip_sec)
-            and tarih_coz(i["tarih"]) >= gun_sec
+            and (i_bas is None or i_bas <= tarih_coz(i["tarih"]) <= i_bit)
             and (not ara or ara in f"{_etiket(i)} {i['aciklama']}".casefold())]
     if not aday:
         st.info("Bu filtreyle iptal edilebilecek işlem yok.")
@@ -155,21 +152,9 @@ with tab_log:
     if not kayitlar:
         st.info("Henüz kayıt yok.")
     else:
-        c1, c2, c3, c4 = st.columns([1, 1, 1, 2])
-        bas = c1.date_input("Başlangıç", value=g - timedelta(days=7), format="DD.MM.YYYY",
-                            key="log_bas")
-        bit = c2.date_input("Bitiş", value=g, format="DD.MM.YYYY", key="log_bit")
-        eylemler = sorted({str(k["eylem"]) for k in kayitlar})
-        eylem = c3.selectbox("Eylem", ["", *eylemler], key="log_eylem",
-                             format_func=lambda e: e or "Tümü")
-        ara_l = c4.text_input("Ara", key="log_ara").strip().casefold()
-        kullanicilar = sorted({str(k["kullanici"]) for k in kayitlar})
-        kul = st.multiselect("Kullanıcı", kullanicilar, key="log_kul", placeholder="Tümü")
+        bas, bit = takvim("log", gun=7, tum_gecmis=True)
         sonuc = [k for k in kayitlar
-                 if bas <= tarih_coz(k["zaman"]) <= bit
-                 and (not eylem or k["eylem"] == eylem)
-                 and (not kul or k["kullanici"] in kul)
-                 and (not ara_l or ara_l in f"{k['kayit_id']} {k['detay']}".casefold())]
+                 if bas is None or bas <= tarih_coz(k["zaman"]) <= bit]
         st.caption(f"{len(sonuc)} kayıt (en yeni üstte)")
         # Satır bir işleme (satış, tahsilat, gider…) aitse kutucukla silinebilir: silme = iptal +
         # ters kayıt; stok, kasa, banka, cari ve taksit etkileri birlikte geri alınır.
@@ -186,8 +171,9 @@ with tab_log:
                    "kutudan 🗑 Sil ile işlemi silebilirsiniz (stok, kasa, cari ve taksit etkileri "
                    "geri alınır). Ayar/ürün/cari kayıtlarında silinecek işlem yoktur.")
         silinebilir_tablo(pd.DataFrame([{
-            "Zaman": f"{gosterim(k['zaman'])} {str(k['zaman'])[11:16]}", "Kullanıcı": k["kullanici"],
-            "Eylem": k["eylem"], "Durum": _durum(k), "Kayıt": k["kayit_id"], "Detay": k["detay"],
+            "Zaman": f"{gosterim(k['zaman'])} {str(k['zaman'])[11:16]}", "Eylem": k["eylem"],
+            "Detay": k["detay"], "Durum": _durum(k), "Kullanıcı": k["kullanici"],
+            "Kayıt": k["kayit_id"],
         } for k in gosterilen]), "log_tablo",
             [str(k["kayit_id"]) if str(k["kayit_id"]) in islem_map else "" for k in gosterilen])
         if len(sonuc) > 1000:

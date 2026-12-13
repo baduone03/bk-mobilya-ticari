@@ -590,3 +590,30 @@ except AttributeError:  # eski sürüm: st.dialog yok
     def _sil_penceresi(idler, ad):
         with st.container(border=True):
             _sil_penceresi_govde(idler, ad)
+
+
+def takvim(key: str, *, gun: int = 30, tum_gecmis: bool = False):
+    """📅 düğmesiyle tarih aralığı seçimi (ayrı Başlangıç/Bitiş kutusu yerine).
+
+    Düğmenin yanında seçili aralık yazar. Dönüş (başlangıç, bitiş); "Tüm geçmiş"
+    açıksa (None, None). Yalnızca başlangıç seçiliyken bitiş bugündür.
+    """
+    from datetime import timedelta
+
+    from utils.tarih import bugun, gosterim
+
+    g = bugun()
+    with st.container(horizontal=True, vertical_alignment="center", key=f"takvim_satir_{key}"):
+        with st.popover("📅", help="Tarih aralığı", key=f"{key}_takvim"):
+            tum = st.toggle("Tüm geçmiş", value=tum_gecmis, key=f"{key}_tum")
+            secim = st.date_input("Tarih aralığı", value=(g - timedelta(days=gun), g),
+                                  format="DD.MM.YYYY", key=f"{key}_aralik", disabled=tum)
+            st.caption("Tüm geçmişi kapatıp önce başlangıç, sonra bitiş gününe dokunun.")
+        if tum:
+            st.caption("📅 Tüm geçmiş")
+            return None, None
+        secim = tuple(secim) if isinstance(secim, (tuple, list)) else (secim,)
+        bas = secim[0] if secim else g - timedelta(days=gun)
+        bit = secim[1] if len(secim) > 1 else g
+        st.caption(f"📅 {gosterim(bas)} – {gosterim(bit)}")
+        return bas, bit
