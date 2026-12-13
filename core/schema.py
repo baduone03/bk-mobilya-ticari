@@ -30,7 +30,8 @@ SEKMELER: dict[str, list[str]] = {
         "varyant_id", "urun_id", "renk", "ebat",
         "alis_fiyat", "satis_fiyat", "kritik_seviye", "aktif",
     ],
-    CARILER: ["cari_id", "tip", "ad", "telefon", "adres", "notlar", "olusturma"],
+    # aktif: boş/1 = aktif, -1 = silindi (kolon sonradan eklendi; eski satırlarda boş)
+    CARILER: ["cari_id", "tip", "ad", "telefon", "adres", "notlar", "olusturma", "aktif"],
     ISLEMLER: [
         "islem_id", "tarih", "tip", "cari_id", "ara_toplam", "indirim", "toplam",
         "pesinat", "odeme_hesabi", "gider_kategori", "aciklama", "kullanici",

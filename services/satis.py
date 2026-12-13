@@ -21,7 +21,7 @@ from core.repo import Repo
 from services import aktarim, ayarlar, stok, taksit
 from services.ortak import (
     SIFIR, IsKuraliHatasi, SatirGirdisi, YazmaPaketi, kasa_hesabi, log_satiri, metin,
-    islem_servisi, satirlari_coz, tutar,
+    islem_servisi, satirlari_coz, tutar, silinmis_cari_engeli,
 )
 from utils.para import tl, yuvarla
 from utils.tarih import iso_zaman, tarih_coz
@@ -85,6 +85,7 @@ def _musteri(repo: Repo, cari_id: str | None) -> dict:
     c = repo.find(schema.CARILER, cid)
     if c is None:
         raise IsKuraliHatasi("Müşteri bulunamadı.")
+    silinmis_cari_engeli(c)
     if metin(c["tip"]) != "MUSTERI":
         raise IsKuraliHatasi("Satışta yalnızca müşteri tipindeki cariler seçilebilir.")
     return c

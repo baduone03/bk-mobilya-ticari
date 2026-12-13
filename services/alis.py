@@ -14,7 +14,7 @@ from core.ids import yeni_id
 from core.repo import Repo
 from services import aktarim, kart, stok
 from services.ortak import (
-    SIFIR, IsKuraliHatasi, YazmaPaketi, islem_servisi, log_satiri, metin, satirlari_coz,
+    SIFIR, IsKuraliHatasi, YazmaPaketi, islem_servisi, log_satiri, metin, satirlari_coz, silinmis_cari_engeli,
 )
 from utils.para import tl, yuvarla
 from utils.tarih import iso_zaman
@@ -26,6 +26,7 @@ def _tedarikci(repo: Repo, cari_id: str | None) -> dict:
     c = repo.find(schema.CARILER, metin(cari_id))
     if c is None:
         raise IsKuraliHatasi("Tedarikçi bulunamadı.")
+    silinmis_cari_engeli(c)
     if metin(c["tip"]) != "TEDARIKCI":
         raise IsKuraliHatasi("Alışta yalnızca tedarikçi tipindeki cariler seçilebilir.")
     return c

@@ -104,7 +104,7 @@ Her sekmenin 1. satırı başlıktır. Kolon adları `core/schema.py` içinde te
 |---|---|
 | `urunler` | urun_id, ad, kategori, aciklama, aktif (1 aktif / 0 pasif / -1 silindi), olusturma |
 | `varyantlar` | varyant_id, urun_id, renk, ebat, alis_fiyat, satis_fiyat, kritik_seviye, aktif |
-| `cariler` | cari_id, tip (MUSTERI/TEDARIKCI), ad, telefon, adres, notlar, olusturma |
+| `cariler` | cari_id, tip (MUSTERI/TEDARIKCI), ad, telefon, adres, notlar, olusturma, aktif (boş/1 aktif / -1 silindi; sonradan eklendi, açılışta başlığa otomatik eklenir) |
 | `islemler` | islem_id, tarih, tip (SATIS/ALIS/TAHSILAT/ODEME/GIDER/STOK_DUZELTME/DEPO_CIKIS/DEPO_GIRIS/ACILIS/VIRMAN/IADE/DEVIR/KART_ODEME/CARI_VIRMAN), cari_id, ara_toplam, indirim, toplam, pesinat, odeme_hesabi (NAKIT/BANKA/POS/YOK/CARI veya kart kimliği KRT-…), gider_kategori, aciklama, kullanici, iptal (0/1), iptal_ref |
 | `islem_satirlari` | satir_id, islem_id, varyant_id, adet, birim_fiyat, birim_maliyet |
 | `stok_hareketleri` | hareket_id, tarih, varyant_id, miktar (+/-), islem_id, tip |
@@ -186,6 +186,8 @@ DEPO GİRİŞ/ÇIKIŞ (`services/stok.py`, alış/satış dışı stok hareketi;
 
 ÜRÜN SİLME (`stok.urun_sil`): kayıt tablodan SİLİNMEZ; ürünün `aktif` değeri -1 (silindi), aktif varyantları 0 olur, log `URUN_SIL`. Silinen ürün ve varyantları Stok listesinde, seçim kutularında, kritik stokta ve satış/alış/siparişte görünmez (`stok.urunler` varsayılan olarak silinenleri vermez; `VaryantSatiri.silindi`); geçmiş işlemlerde, fişlerde ve ekstrelerde adı görünmeye devam eder. Silinen ürün aktifleştirilemez ve ikinci kez silinemez; aynı adla yeni ürün açılabilir. Ekranda Ürün düzenle altında "🗑 Ürünü sil" onay kutusu (ürün başına ayrı, silince kapanır).
 
+CARİ SİLME (`cari.cari_sil`, `cari.silme_engeli`): kayıt tablodan SİLİNMEZ; carinin `aktif` değeri -1 olur, log `CARI_SIL`. Silinen cari `cari.cari_listesi` (varsayılan), seçim kutuları ve aynı ad uyarısında görünmez; geçmiş işlemlerde, fişlerde, ekstre/raporlarda adı görünmeye devam eder; düzenlenemez ve ona yeni işlem girilemez (servisler `ortak.silinmis_cari_engeli` ile engeller; iptal etkilenmez). Silme ENGELLENİR: Perakende Müşteri, bakiye ≠ 0 ("önce hesabı kapatın ya da yanlış işlemleri silin"), ödenmemiş taksit, açık sipariş (tedarikçi ya da müşteri olarak). Aynı adla yeni cari açılabilir. Şemaya sonradan eklenen kolonlar (`aktif` gibi) `SheetsRepo.sekme_hazirla` tarafından mevcut başlığın SONUNA eklenir ("kolon_eklendi"); mevcut satırlar değişmez, boş okunur.
+
 STOK HAREKET GEÇMİŞİ (`stok.hareket_gecmisi`): bir varyantın tüm hareketleri, en yeni önce, her satırda o hareketten sonraki kalan; aynı saniyedekiler yazım sırasıyla. `iptaller=False` iptal edilen işlemlerin asıl ve ters hareketlerini atlar (birbirini sıfırladıkları için kalan değişmez).
 
 İPTAL:
@@ -214,7 +216,7 @@ WHATSAPP HATIRLATMA: `https://wa.me/90XXXXXXXXXX?text=...` linki üretilir (mesa
 
 TABLODAN SİLME (`views/ortak.silinebilir_tablo`): işlem satırları gösteren tablolarda (Kasa Hareketler ve Giderler, Stok Hareketler, Cariler ekstre ve geçmiş alışverişler, İşlem Gir son giderler, Kredi kartı hareketleri) her satırın başında kutucuk vardır (çoklu seçim). Kutucuk işaretlenince tablonun HEMEN ALTINDA çerçeveli işlem kutusu açılır: "N satır seçildi — ne yapılsın?", "🗑 Sil" ve "✖ Seçimi kaldır" düğmeleri (araç çubuğuna simge/JS EKLENMEZ). Cariler ekstresi ve geçmiş alışverişlerde tek satır seçiliyse o işlemin fişi de görünür. "🗑 Sil"e basınca onay penceresi (`st.dialog`) işaretli işlemleri, uyarıları/engelleri ve isteğe bağlı sebebi gösterir; "Evet, sil" her işlemi `iptal.iptal_et` ile iptal eder (kayıt tablodan SİLİNMEZ, ters kayıt yazılır; iptal edilenler listelerde gizli olduğu için satır kaybolur). Başarıdan sonra tablo seçimleri temizlenir (`tablo_anahtari` sürümü artar). Kasa Açılış ve kart Başlangıç borcu tabloları da böyledir (girilmemiş satırda silinecek kayıt yoktur).
 Kayıt listeleri de aynı kutuyu kullanır (`secimli_tablo` + `islem_kutusu`; düğmeler sekmeye geçişte `st.tabs(key=…)` ile ilgili sekmeyi açar ve seçimi oraya taşır):
-- Cariler listesi (tek seçim): Hesap ekstresi, Düzenle (Perakende Müşteri'de pasif), WhatsApp'tan yaz (telefon varsa); geçmiş alışverişler altında açılır. Cari SİLME yoktur (carilerde silindi durumu tutulmaz).
+- Cariler listesi (tek seçim): Hesap ekstresi, Düzenle (Perakende Müşteri'de pasif), WhatsApp'tan yaz (telefon varsa), 🗑 Cariyi sil (Perakende Müşteri hariç; onay penceresi, bkz. CARİ SİLME); geçmiş alışverişler altında açılır.
 - Stok listesi (çoklu): tek seçimde Fiyat / kritik seviye, Hareketler, Ürünü düzenle; her zaman Pasifleştir/Aktifleştir (varyant) ve 🗑 Ürünü sil (onay penceresi, `stok.urun_sil`).
 - Siparişler tablo görünümü (çoklu): Teslim al (tek siparişin kalemleri), Kalemi iptal et (onay penceresi, bekleyen kalemler, `siparis.kalem_iptal`).
 Salt özet tablolarda (raporlar, kritik stok, gün sonu, kategori kırılımı, ödeme planı önizlemesi, log) kutucuk yoktur.

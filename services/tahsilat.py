@@ -36,7 +36,7 @@ from core.ids import yeni_id
 from core.repo import Repo
 from services import taksit as taksit_srv
 from services.ortak import (
-    SIFIR, IsKuraliHatasi, YazmaPaketi, islem_servisi, kasa_hesabi, log_satiri, metin,
+    SIFIR, IsKuraliHatasi, YazmaPaketi, islem_servisi, kasa_hesabi, log_satiri, metin, silinmis_cari_engeli,
 )
 from services.ortak import tutar as tutar_dogrula
 from utils.para import tl, yuvarla
@@ -125,6 +125,7 @@ def _musteri(repo: Repo, cari_id: str) -> dict:
     c = repo.find(schema.CARILER, metin(cari_id))
     if c is None:
         raise IsKuraliHatasi("Müşteri bulunamadı.")
+    silinmis_cari_engeli(c)
     if metin(c["tip"]) != "MUSTERI":
         raise IsKuraliHatasi("Tahsilat yalnızca müşteriden alınır; tedarikçiye ödeme için Ödeme'yi kullanın.")
     return c
@@ -141,6 +142,7 @@ def _hedef_cari(repo: Repo, hedef_cari_id: str | None, musteri: dict) -> dict:
     h = repo.find(schema.CARILER, hid)
     if h is None:
         raise IsKuraliHatasi("Aktarılacak cari bulunamadı.")
+    silinmis_cari_engeli(h)
     return h
 
 

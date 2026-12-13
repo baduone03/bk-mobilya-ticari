@@ -258,3 +258,16 @@ def test_donen_satiri_degistirmek_onbellegi_bozmaz():
         r.read(schema.CARILER).append({"x": 1})
         assert r.read(schema.CARILER)[0]["ad"] == schema.PERAKENDE_CARI_AD
         assert len(r.read(schema.CARILER)) == 1
+
+
+def test_sonradan_eklenen_kolon_basliga_eklenir_veri_korunur():
+    """Eski şemadaki cariler sekmesi (aktif kolonu yok): başlığa kolon eklenir,
+    mevcut satırlar aynen kalır ve aktif boş okunur."""
+    eski = [k for k in schema.kolonlar(schema.CARILER) if k != "aktif"]
+    ws = FakeWorksheet(schema.CARILER, [eski, ["CAR-1", "MUSTERI", "Ali", "", "", "", "2026-01-01"]])
+    r = SheetsRepo(FakeSpreadsheet([ws]))
+    assert r.sekme_hazirla(schema.CARILER) == "kolon_eklendi"
+    assert ws.satirlar[0] == schema.kolonlar(schema.CARILER)
+    assert ws.satirlar[1] == ["CAR-1", "MUSTERI", "Ali", "", "", "", "2026-01-01"]
+    assert r.find(schema.CARILER, "CAR-1")["aktif"] == ""
+    assert r.sekme_hazirla(schema.CARILER) == "mevcut"

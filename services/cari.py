@@ -13,9 +13,11 @@ from decimal import Decimal
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
-from services.ortak import IsKuraliHatasi, YazmaPaketi, kilitli, log_satiri, metin, zorunlu
+from services.ortak import (
+    CARI_SILINDI, IsKuraliHatasi, YazmaPaketi, cari_silindi_mi, kilitli, log_satiri, metin, zorunlu,
+)
 from utils import telefon
-from utils.para import yuvarla
+from utils.para import tl, yuvarla
 from utils.tarih import iso_zaman, tarih_coz
 
 SIFIR = Decimal("0.00")
@@ -97,8 +99,10 @@ def cari_etiketi(ad, tel) -> str:
     return f"{ad} (…{rakam[-4:]})" if len(rakam) >= 4 else ad
 
 
-def cari_listesi(repo: Repo, tip: str | None = None) -> list[CariSatiri]:
-    """Perakende Müşteri en başta, diğerleri ada göre sıralı."""
+def cari_listesi(repo: Repo, tip: str | None = None, *,
+                 silinenler: bool = False) -> list[CariSatiri]:
+    """Perakende Müşteri en başta, diğerleri ada göre sıralı. Silinen cariler varsayılan
+    olarak verilmez (geçmiş işlemlerde adları görünmeye devam eder)."""
     b = bakiyeler(repo)
     sonuc = [
         CariSatiri(
@@ -107,7 +111,7 @@ def cari_listesi(repo: Repo, tip: str | None = None) -> list[CariSatiri]:
             bakiye=b.get(str(c["cari_id"]), SIFIR),
         )
         for c in repo.read(schema.CARILER)
-        if tip is None or metin(c["tip"]) == tip
+        if (tip is None or metin(c["tip"]) == tip) and (silinenler or not cari_silindi_mi(c))
     ]
     sonuc.sort(key=lambda c: (not sabit_mi(c.cari_id), c.ad.casefold()))
     return sonuc
@@ -226,7 +230,7 @@ def ayni_adli_cariler(repo: Repo, tip: str, ad: str, haric: str | None = None) -
     return [
         c for c in repo.read(schema.CARILER)
         if metin(c["tip"]) == tip and metin(c["ad"]).casefold() == hedef
-        and str(c["cari_id"]) != haric
+        and str(c["cari_id"]) != haric and not cari_silindi_mi(c)
     ]
 
 
@@ -268,7 +272,7 @@ def cari_ekle(repo: Repo, kullanici: str, *, tip: str, ad: str, telefon: str = "
     p = YazmaPaketi()
     p.ekle(schema.CARILER, {
         "cari_id": cari_id, "tip": tip, "ad": ad, "telefon": tel,
-        "adres": metin(adres), "notlar": metin(notlar), "olusturma": iso_zaman(),
+        "adres": metin(adres), "notlar": metin(notlar), "olusturma": iso_zaman(), "aktif": 1,
     })
     # Log'a telefon/adres YAZILMAZ.
     p.ekle(schema.LOG, log_satiri(kullanici, "CARI_EKLE", cari_id, f"{tip}: {ad}"))
@@ -308,6 +312,8 @@ def cari_guncelle(repo: Repo, kullanici: str, cari_id: str, *, ad: str,
         raise IsKuraliHatasi("Cari bulunamadı.")
     if sabit_mi(cari_id):
         raise IsKuraliHatasi(f"'{schema.PERAKENDE_CARI_AD}' sabit caridir, düzenlenemez.")
+    if cari_silindi_mi(mevcut):
+        raise IsKuraliHatasi("Bu cari silinmiş; düzenlenemez.")
     eski_tip = metin(mevcut["tip"])
     yeni_tip = eski_tip if tip is None else _tip(tip)
     if yeni_tip != eski_tip and islemi_var_mi(repo, cari_id):
@@ -324,4 +330,50 @@ def cari_guncelle(repo: Repo, kullanici: str, cari_id: str, *, ad: str,
     p.guncelle(schema.CARILER, cari_id, degisen)
     detay = ad if yeni_tip == eski_tip else f"{ad} (tip: {eski_tip} → {yeni_tip})"
     p.ekle(schema.LOG, log_satiri(kullanici, "CARI_GUNCELLE", cari_id, detay))
+    p.yaz(repo)
+
+
+# ---------------------------------------------------------------------------
+# Silme (kayıt tabloda kalır: aktif = -1)
+# ---------------------------------------------------------------------------
+def silme_engeli(repo: Repo, cari_id: str) -> str | None:
+    """Cari silinemiyorsa nedeni; silinebilirse None.
+
+    Hesabı açık (bakiye ≠ 0), ödenmemiş taksiti veya açık siparişi olan cari silinemez:
+    önce hesap kapatılır ya da yanlış işlemler silinir (iptal)."""
+    from services import siparis  # döngüsel içe aktarmayı önlemek için
+
+    c = repo.find(schema.CARILER, metin(cari_id))
+    if c is None:
+        return "Cari bulunamadı."
+    ad = metin(c["ad"])
+    if sabit_mi(cari_id):
+        return f"'{schema.PERAKENDE_CARI_AD}' sabit caridir, silinemez."
+    if cari_silindi_mi(c):
+        return f"'{ad}' zaten silinmiş."
+    b = bakiye(repo, cari_id)
+    if b != 0:
+        yon = "bize borçlu" if b > 0 else "biz borçluyuz"
+        return (f"'{ad}' hesabı kapalı değil ({yon}: {tl(abs(b))}). "
+                "Önce hesabı kapatın ya da yanlış girilen işlemleri silin.")
+    for t in repo.read(schema.TAKSITLER):
+        if metin(t["cari_id"]) == cari_id and metin(t["durum"]) in ("BEKLIYOR", "KISMI"):
+            return f"'{ad}' carisinin ödenmemiş taksiti var."
+    for s in siparis.siparisler(repo, yalniz_acik=True):
+        if cari_id in (s.tedarikci_id, s.musteri_id):
+            return f"'{ad}' carisinin açık siparişi var; önce siparişi teslim alın ya da iptal edin."
+    return None
+
+
+@kilitli
+def cari_sil(repo: Repo, kullanici: str, cari_id: str) -> None:
+    """Cariyi siler: listelerden ve seçim kutularından kalkar. Kayıt silinmez (CLAUDE.md):
+    aktif = -1 yazılır; geçmiş işlemlerde, fişlerde ve ekstrelerde adı görünmeye devam eder."""
+    engel = silme_engeli(repo, cari_id)
+    if engel:
+        raise IsKuraliHatasi(engel)
+    c = repo.find(schema.CARILER, metin(cari_id))
+    p = YazmaPaketi()
+    p.guncelle(schema.CARILER, metin(cari_id), {"aktif": CARI_SILINDI})
+    p.ekle(schema.LOG, log_satiri(kullanici, "CARI_SIL", metin(cari_id), metin(c["ad"])))
     p.yaz(repo)

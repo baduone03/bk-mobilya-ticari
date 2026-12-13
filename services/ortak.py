@@ -209,3 +209,19 @@ def satirlari_coz(satirlar, *, fiyat_sifir_olabilir: bool) -> list[SatirGirdisi]
     if not sonuc:
         raise IsKuraliHatasi("En az bir ürün satırı girin.")
     return sonuc
+
+
+# ---------------------------------------------------------------------------
+# Silinen cari (cariler.aktif = -1): kayıt tabloda kalır, yeni işlem girilemez
+# ---------------------------------------------------------------------------
+CARI_SILINDI = -1
+
+
+def cari_silindi_mi(c) -> bool:
+    return c is not None and str(c.get("aktif", "")).strip() in ("-1", "-1.0")
+
+
+def silinmis_cari_engeli(c) -> None:
+    """Silinmiş cariye yeni işlem girilmesini engeller (iptal etkilenmez)."""
+    if cari_silindi_mi(c):
+        raise IsKuraliHatasi(f"'{metin(c.get('ad'))}' silinmiş bir cari; yeni işlem girilemez.")

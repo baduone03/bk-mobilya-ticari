@@ -11,7 +11,7 @@ from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import (
     bekleyen_bildirimi_goster, kaydet, kayit_dugmesi, kayit_sonucu_goster, kullanici, metrik,
-    islem_kutusu, repo, secimli_tablo, silinebilir_tablo, tutar_girisi,
+    islem_kutusu, repo, secimi_temizle, secimli_tablo, silinebilir_tablo, tutar_girisi,
 )
 
 bekleyen_bildirimi_goster()
@@ -43,6 +43,30 @@ def sekmeye_git(sekme: str, alan: str, cari_id: str) -> None:
     """Seçili cariyle Düzenle / Ekstre sekmesine geçer (düğme geri çağrısı)."""
     st.session_state["cari_sekme"] = sekme
     st.session_state[alan] = cari_id
+
+
+@st.dialog("🗑 Cariyi sil")
+def cari_sil_penceresi(sc) -> None:
+    st.markdown(f"**{sc.ad}** · {TIP_AD.get(sc.tip, sc.tip)}")
+    engel = cari.silme_engeli(R, sc.cari_id)
+    if engel:
+        st.error(engel)
+        if st.button("Kapat", key="cari_sil_kapat"):
+            st.rerun()
+        return
+    st.caption("Cari listelerden ve seçim kutularından kalkar; yeni işlem girilemez. "
+               "Geçmiş işlemler, fişler ve kasa kayıtları bozulmaz. Kayıt tablodan silinmez.")
+    c1, c2 = st.columns(2)
+    if c1.button("Evet, sil", type="primary", key="cari_sil_evet"):
+        def sil():
+            cari.cari_sil(R, K, sc.cari_id)
+            secimi_temizle()
+            # silinen cari seçili kalan kutulardan çıkarılır (Düzenle, Ekstre, Virman…)
+            for anahtar in [k for k, d in st.session_state.items() if d == sc.cari_id]:
+                st.session_state.pop(anahtar)
+        kaydet("cari_sil", sil, basari=f"Cari silindi: {sc.ad}")
+    if c2.button("Vazgeç", key="cari_sil_vazgec"):
+        st.rerun()
 
 
 SEKMELER = ["📋 Liste", "➕ Yeni", "✏️ Düzenle", "📄 Ekstre", "🔁 Virman"]
@@ -88,6 +112,10 @@ with tab_liste:
                           on_click=sekmeye_git, args=(SEKMELER[2], "cari_duzenle_sec", sc.cari_id))
                 if wa := taksit.whatsapp_linki(sc.telefon, ""):
                     st.link_button("💬 WhatsApp'tan yaz", wa, width="stretch")
+                if not cari.sabit_mi(sc.cari_id):
+                    if st.button("🗑 Cariyi sil", type="primary", key="cari_kutu_sil",
+                                 width="stretch"):
+                        cari_sil_penceresi(sc)
             ad_ = "satışlar" if sc.tip == "MUSTERI" else "alışlar"
             st.markdown(f"#### 🛒 {sc.ad} · geçmiş alışverişler")
             try:
