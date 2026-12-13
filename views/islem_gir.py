@@ -323,20 +323,18 @@ def satis_sepeti() -> list[dict]:
         if s["varyant_id"] in tum else s["varyant_id"],
         "Adet": int(s["adet"]),
         "Birim fiyat": tl(s["birim_fiyat"])[:-2],
-        "Tutar": tl(Decimal(s["birim_fiyat"]) * int(s["adet"]))[:-2],
     } for s in satirlar])
     st.data_editor(
         df, key=_sat_tablo_anahtari(), hide_index=True, num_rows="delete",
         on_change=_sat_tablo_degisti, width="stretch",
         column_config={
-            # Telefonda (390 px) dört sütun yan yana sığsın diye piksel genişlikler
-            "Ürün": st.column_config.TextColumn("Ürün", disabled=True, width=120),
+            # Telefonda (390 px) sütunlar yan yana sığsın, ürün adı uzun görünsün
+            "Ürün": st.column_config.TextColumn("Ürün", disabled=True, width=200),
             "Adet": st.column_config.NumberColumn("Adet", min_value=1, step=1, format="%d",
                                                   required=True, width=48),
             "Birim fiyat": st.column_config.TextColumn(
                 "Birim", help="Dokunup değiştirebilirsiniz (ör. 6.250)", required=True,
                 width=80),
-            "Tutar": st.column_config.TextColumn("Tutar", disabled=True, width=80),
         })
     st.caption("Adet ve birim fiyata dokunup değiştirebilirsiniz. Satırı çıkarmak için "
                "başındaki kutucuğu işaretleyip 🗑'e basın.")
