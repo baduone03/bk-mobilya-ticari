@@ -428,11 +428,22 @@ def gider_listesi(repo: Repo, baslangic: date | None = None,
         cari_ad = {str(c["cari_id"]): metin(c["ad"]) for c in repo.read(schema.CARILER)}
         for h in repo.read(schema.CARI_HAREKETLERI):
             aktarim_cari.setdefault(str(h["islem_id"]), cari_ad.get(str(h["cari_id"]), ""))
+    # Bankadan ödenen giderde bankanın adı (QNBpay komisyonu bankaya geçtiyse "QNBpay → Ad")
+    banka_ad = {str(b["banka_id"]): metin(b["ad"]) for b in repo.read(schema.BANKALAR)}
+    bankasi = {str(k["islem_id"]): metin(k.get("banka_id", ""))
+               for k in repo.read(schema.KASA_HAREKETLERI) if metin(k.get("banka_id", ""))}
     sonuc = []
     for i in giderler:
         iid, hesap = str(i["islem_id"]), metin(i["odeme_hesabi"])
-        nasil = (f"Cari: {aktarim_cari.get(iid, '')}" if hesap == schema.CARI_AKTARIM
-                 else kart.hesap_adi(repo, hesap))
+        bid = bankasi.get(iid, "")
+        if hesap == schema.CARI_AKTARIM:
+            nasil = f"Cari: {aktarim_cari.get(iid, '')}"
+        elif bid and hesap == "POS":
+            nasil = f"QNBpay → {banka_ad.get(bid, '?')}"
+        elif bid:
+            nasil = f"Banka ({banka_ad.get(bid, '?')})"
+        else:
+            nasil = kart.hesap_adi(repo, hesap)
         sonuc.append(GiderSatiri(
             islem_id=iid, tarih=str(i["tarih"]), kategori=metin(i["gider_kategori"]) or "Diğer",
             tutar=yuvarla(i["toplam"]), nasil=nasil, aciklama=metin(i["aciklama"])))

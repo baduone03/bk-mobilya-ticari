@@ -626,3 +626,27 @@ def test_kasa_virman_ve_devirde_banka_secilir(at):
     at.segmented_control(key="kdv_banka_0").set_value(z).run()
     _hatasiz(at)
     assert _dugme(at, "Ziraat devrini kaydet")
+
+
+def test_kasa_hareketlerinde_banka_secilince_banka_sorulur(at):
+    R = at.session_state["repo"]
+    from services import banka
+    from services import gider as gider_srv
+    z = banka.banka_ekle(R, "test@example.com", ad="Ziraat")
+    g = banka.banka_ekle(R, "test@example.com", ad="Garanti")
+    gider_srv.gider(R, "test@example.com", kategori="Kira", tutar=70, odeme_hesabi="BANKA",
+                    banka_id=g)
+    at.switch_page("views/kasa.py").run()
+    assert not [x for x in at.segmented_control if x.key == "kasa_banka"]
+    at.radio(key="kasa_hesap").set_value("BANKA").run()
+    _hatasiz(at)
+    sec = at.segmented_control(key="kasa_banka")
+    assert sec.value == "*" and "Garanti" in sec.options
+    sec.select(g).run()
+    _hatasiz(at)
+    tablo = [d.value for d in at.dataframe if "Saat" in d.value.columns][0]
+    assert set(tablo["Hesap"]) == {"Garanti"} and len(tablo) == 1
+    assert any("Garanti bakiyesi: -70,00" in c.value for c in at.caption)
+    at.segmented_control(key="kasa_banka").select(z).run()
+    assert not [d for d in at.dataframe if "Saat" in d.value.columns]   # Ziraat'te hareket yok
+    assert any("Bu aralıkta hareket yok" in i.value for i in at.info)
