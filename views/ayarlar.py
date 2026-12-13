@@ -10,6 +10,7 @@ from utils.tarih import bugun, gosterim, tarih_coz
 from services.ortak import aktif_mi, islem_durumu
 from views.ortak import (
     bekleyen_bildirimi_goster, kaydet, kayit_dugmesi, kayit_sonucu_goster, kullanici, repo,
+    silinebilir_tablo,
 )
 
 bekleyen_bildirimi_goster()
@@ -163,16 +164,31 @@ with tab_log:
                              format_func=lambda e: e or "Tümü")
         ara_l = c4.text_input("Ara", key="log_ara").strip().casefold()
         kullanicilar = sorted({str(k["kullanici"]) for k in kayitlar})
-        kul = st.multiselect("Kullanıcı", kullanicilar, key="log_kul")
+        kul = st.multiselect("Kullanıcı", kullanicilar, key="log_kul", placeholder="Tümü")
         sonuc = [k for k in kayitlar
                  if bas <= tarih_coz(k["zaman"]) <= bit
                  and (not eylem or k["eylem"] == eylem)
                  and (not kul or k["kullanici"] in kul)
                  and (not ara_l or ara_l in f"{k['kayit_id']} {k['detay']}".casefold())]
         st.caption(f"{len(sonuc)} kayıt (en yeni üstte)")
-        st.dataframe(pd.DataFrame([{
+        # Satır bir işleme (satış, tahsilat, gider…) aitse kutucukla silinebilir: silme = iptal +
+        # ters kayıt; stok, kasa, banka, cari ve taksit etkileri birlikte geri alınır.
+        islem_map = {str(i["islem_id"]): i for i in R.read(schema.ISLEMLER)}
+        gosterilen = sonuc[:1000]
+
+        def _durum(k):
+            i = islem_map.get(str(k["kayit_id"]))
+            if i is None:
+                return ""
+            return "❌ İptal edildi" if aktif_mi(i["iptal"]) else "Geçerli"
+
+        st.caption("☑️ İşlem satırının başındaki kutucuğu işaretleyin; tablonun altında açılan "
+                   "kutudan 🗑 Sil ile işlemi silebilirsiniz (stok, kasa, cari ve taksit etkileri "
+                   "geri alınır). Ayar/ürün/cari kayıtlarında silinecek işlem yoktur.")
+        silinebilir_tablo(pd.DataFrame([{
             "Zaman": f"{gosterim(k['zaman'])} {str(k['zaman'])[11:16]}", "Kullanıcı": k["kullanici"],
-            "Eylem": k["eylem"], "Kayıt": k["kayit_id"], "Detay": k["detay"],
-        } for k in sonuc[:1000]]), hide_index=True)
+            "Eylem": k["eylem"], "Durum": _durum(k), "Kayıt": k["kayit_id"], "Detay": k["detay"],
+        } for k in gosterilen]), "log_tablo",
+            [str(k["kayit_id"]) if str(k["kayit_id"]) in islem_map else "" for k in gosterilen])
         if len(sonuc) > 1000:
             st.caption("İlk 1000 kayıt gösteriliyor; aralığı daraltın.")

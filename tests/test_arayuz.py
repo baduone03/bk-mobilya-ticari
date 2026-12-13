@@ -11,7 +11,7 @@ import pytest
 
 from core import schema
 from core.repo import BelirsizKayitHatasi
-from services import cari, iptal, stok
+from services import cari, gider, iptal, stok
 
 st_testing = pytest.importorskip("streamlit.testing.v1")
 UYGULAMA = Path(__file__).resolve().parent.parent / "app.py"
@@ -484,3 +484,14 @@ def test_stok_ve_banka_devri(at):
     assert kasa_bakiye(R)["BANKA"] == kb.get("BANKA", 0) + 25000
     at.radio(key="kdv_hesap_1").set_value("BANKA").run()         # ikinci kez girilemez
     assert any("zaten girilmiş" in m.value for m in at.info)
+
+
+def test_islem_gecmisi_tablosu_secilebilir_ve_durum_gosterir(at):
+    R = at.session_state["repo"]
+    gid = gider.gider(R, "test", kategori="Kira", tutar=10, odeme_hesabi="NAKIT")
+    iptal.iptal_et(R, "test", gid, "")
+    at.switch_page("views/ayarlar.py").run()
+    _hatasiz(at)
+    tablo = at.dataframe[-1].value
+    assert "Durum" in tablo.columns
+    assert set(tablo.loc[tablo["Kayıt"] == gid, "Durum"]) == {"❌ İptal edildi"}
