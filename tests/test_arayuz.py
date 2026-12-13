@@ -55,14 +55,14 @@ def _sepete_ekle(a, R, sira=0):
     return vid
 
 
-def test_ana_sayfa_hizli_dugmeler_ve_kasa_ozeti(at):
-    etiketler = [b.label for b in at.button]
-    assert etiketler[:2] == ["🛒 Satış gir", "💵 Tahsil et"]
-    assert not any("taksit" in e.casefold() for e in etiketler)   # Taksitler kaldırıldı
-    assert any(e.label.startswith("💰 Kasa toplamı") for e in at.expander)
-    at.button(key="hizli_tahsil").click().run()
+def test_ana_sayfa_logo_baslik_ve_kritik_stok(at):
+    """Ana sayfa yalnızca logo, ortalanmış kalın 'BK Mobilya' ve kritik stoktan oluşur."""
     _hatasiz(at)
-    assert at.session_state["islem_secim"] == "💵 Tahsilat"
+    assert not [b for b in at.button if "Satış gir" in b.label or "Tahsil et" in b.label]
+    assert not at.expander and not at.metric
+    metin = " ".join(str(h.proto.body) for h in at.get("html"))
+    assert "app/static/logo.jpg" in metin and "<h1>BK Mobilya</h1>" in metin
+    assert "Kritik stok" in metin and "🏠" not in metin
 
 
 def _musteri(R):
