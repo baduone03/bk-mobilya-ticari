@@ -548,3 +548,17 @@ def test_pos_tahsilatini_cariye_aktar(at):
     assert cari.bakiye(R, m) == mb - 1000 and cari.bakiye(R, t.cari_id) == tb + 1000
     assert kasa_bakiye(R)["POS"] == pos - Decimal("29.90")
     assert any("hesabına aktarıldı" in s.value for s in at.success)
+
+
+def test_tahsilatta_pos_adi_qnbpay(at):
+    R = at.session_state["repo"]
+    m = _musteri(R)
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
+    at.selectbox(key="tah_musteri_0").set_value(m).run()
+    r = at.radio(key="tah_hesap_0")
+    assert "QNBpay" in r.options and "POS" not in r.options
+    at.text_input(key=f"tah_tutar_{m}_0").input("100").run()
+    at.radio(key="tah_hesap_0").set_value("POS").run()        # değer yine POS
+    _hatasiz(at)
+    assert at.segmented_control(key="tah_pos_taksit_0")       # çekim şekli aynen
