@@ -285,9 +285,6 @@ def satis_ekrani() -> None:
                                 kalici=True)
                 st.session_state.setdefault("sat_ilk_vade", taksit.ay_ekle(bugun(), 1))
                 c2.date_input("İlk vade *", format="DD.MM.YYYY", key="sat_ilk_vade")
-            else:
-                st.session_state.setdefault("sat_vade", bugun() + timedelta(days=30))
-                st.date_input("Vade *", format="DD.MM.YYYY", key="sat_vade")
         st.session_state.setdefault("sat_aciklama", "")
         st.text_input("Açıklama", key="sat_aciklama")
 
@@ -297,7 +294,8 @@ def satis_ekrani() -> None:
     pesinat_hesabi = g.get("sat_pesinat_hesabi", "NAKIT") if pesinat > 0 else None
     kredili_musteri = g.get("sat_musteri") if sekil != "PESIN" else None
     taksit_sayisi = int(g.get("sat_taksit_sayisi", 3)) if sekil == "TAKSITLI" else 1
-    ilk_vade = (g.get("sat_ilk_vade") if sekil == "TAKSITLI" else g.get("sat_vade")) \
+    # Açık hesapta vade sorulmaz; kayıt için 30 gün sonrası yazılır (ekranda gösterilmez).
+    ilk_vade = (g.get("sat_ilk_vade") if sekil == "TAKSITLI" else bugun() + timedelta(days=30)) \
         if sekil != "PESIN" else None
     hesap_p = g.get("sat_hesap", "NAKIT") if sekil == "PESIN" else pesinat_hesabi
     aktar_cari = (g.get("sat_aktar") if sekil == "PESIN" else g.get("sat_pesinat_aktar")) \
@@ -319,7 +317,10 @@ def satis_ekrani() -> None:
                 plan_hatasi = str(e)
 
     def plan_tablosu():
-        if plan:
+        if plan and sekil == "ACIK":
+            st.markdown(f"Müşterinin hesabına borç yazılır: **{tl(sum(p.tutar for p in plan))}**"
+                        + (f" (peşinat {tl(pesinat)} düşüldü)" if pesinat > 0 else ""))
+        elif plan:
             st.dataframe(pd.DataFrame([{
                 "Taksit": f"{p.sira}/{len(plan)}", "Vade": gosterim(p.vade), "Tutar": tl(p.tutar),
             } for p in plan]), hide_index=True)
@@ -327,7 +328,7 @@ def satis_ekrani() -> None:
                        f"{tl(sum(p.tutar for p in plan))}. Kuruş farkı son taksite eklenir.")
 
     if adim == 2:
-        if sekil != "PESIN":
+        if sekil == "TAKSITLI":
             st.markdown("**Ödeme planı önizlemesi**")
         if plan_hatasi:
             st.warning(plan_hatasi)

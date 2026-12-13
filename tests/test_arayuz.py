@@ -355,3 +355,21 @@ def test_cari_virman_ekrani(at):
     assert cari.bakiye(R, m.cari_id) == m.bakiye - 1000
     assert cari.bakiye(R, t.cari_id) == t.bakiye + 1000
     assert any("Cari virman kaydedildi" in s.value for s in at.success)
+
+
+def test_acik_hesap_satista_vade_sorulmaz(at):
+    R = at.session_state["repo"]
+    at.switch_page("views/islem_gir.py").run()
+    _sepete_ekle(at, R)
+    at.button(key="satbtn_ileri_1").click().run()
+    m = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
+    onceki = cari.bakiye(R, m)
+    at.radio(key="sat_sekil").set_value("ACIK").run()
+    at.selectbox(key="sat_musteri").set_value(m).run()
+    _hatasiz(at)
+    assert not any("Vade" in d.label for d in at.date_input)
+    assert any("hesabına borç yazılır" in x.value for x in at.markdown)
+    at.button(key="satbtn_ileri_2").click().run()
+    _dugme(at, "Satışı kaydet").click().run()
+    _hatasiz(at)
+    assert cari.bakiye(R, m) > onceki
