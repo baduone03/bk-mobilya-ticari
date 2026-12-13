@@ -27,8 +27,9 @@ bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
 
 HESAP_AD = {"NAKIT": "Nakit", "BANKA": "Banka", "POS": "POS"}
-# Para çıkışı olan işlemlerde (gider, ödeme, peşin alış) aktif kredi kartları da seçilebilir.
-KARTLAR = {k.kart_id: k for k in kart_srv.kartlar(R, yalniz_aktif=True)}
+# Kredi Kartları ekranı kullanıcı isteğiyle kaldırıldı: kartla ödeme seçeneği sunulmaz
+# (kart borcu ödenecek ekran yok). Eski kart kayıtları servislerde aynen durur.
+KARTLAR: dict = {}
 CIKIS_AD = {**HESAP_AD, **{kid: k.etiket for kid, k in KARTLAR.items()}}
 SATIS_HESAP = {**HESAP_AD, schema.CARI_AKTARIM: "🔁 Cariye aktar"}
 SATIS_AKTAR_YARDIM = ("Cariye aktar: müşterinin ödemesi kasaya girmeden doğrudan başka bir "
@@ -37,9 +38,12 @@ ODEME_SEKLI = {"PESIN": "Peşin", "TAKSITLI": "Taksitli", "ACIK": "Açık hesap 
 AYAR = ayarlar.oku(R)
 EKSI_STOK_IZNI = AYAR.eksi_stok_izni
 
-ISLEMLER = ["🛒 Satış", "💵 Tahsilat", "🧾 Gider", "📥 Alış", "📤 Ödeme", "↩️ İade", "📒 Devir"]
+ISLEMLER = ["📄 Fatura", "💵 Tahsilat", "🧾 Gider", "📤 Ödeme", "↩️ İade", "📒 Devir"]
+FATURA_TURLERI = ["Satış", "Alış"]
 
 st.title("➕ İşlem Gir")
+if st.session_state.get("islem_secim") not in (*ISLEMLER, None):
+    st.session_state["islem_secim"] = ISLEMLER[0]
 st.session_state.setdefault("islem_secim", ISLEMLER[0])
 secim = st.segmented_control("İşlem", ISLEMLER, key="islem_secim", label_visibility="collapsed")
 if secim is None:  # seçili olana tekrar basınca boşalmasın
@@ -670,7 +674,79 @@ def iade_ekrani() -> None:
 # ---------------------------------------------------------------------------
 # DEVİR (programdan önceki borç / alacak)
 # ---------------------------------------------------------------------------
+DEVIR_TURLERI = ["Cari", "Stok", "Kasa / Banka"]
+
+
 def devir_ekrani() -> None:
+    """Programdan önceki durum: cari bakiyesi, depodaki stok veya kasa/banka parası."""
+    st.session_state.setdefault("devir_tur", DEVIR_TURLERI[0])
+    tur = st.segmented_control("Devir türü", DEVIR_TURLERI, key="devir_tur",
+                               format_func={"Cari": "👥 Cari", "Stok": "📦 Stok",
+                                            "Kasa / Banka": "🏦 Kasa / Banka"}.get)
+    if tur is None:
+        tur = st.session_state.get("_son_devir_tur", DEVIR_TURLERI[0])
+    st.session_state["_son_devir_tur"] = tur
+    {"Cari": cari_devir_ekrani, "Stok": stok_devir_ekrani,
+     "Kasa / Banka": kasa_devir_ekrani}.get(tur, cari_devir_ekrani)()
+
+
+def stok_devir_ekrani() -> None:
+    kayit_sonucu_goster("stok_devir")
+    st.caption("Programı kullanmaya başlamadan önce depoda olan ürünleri bir kez girin. "
+               "Stok artar; kasaya ve cariye dokunmaz, alış/kâr raporuna girmez. Birim fiyat "
+               "alış fiyatıdır: girilirse ürünün alış fiyatı da güncellenir.")
+    satirlar_s = sepet("stok_devir", "alis_fiyat", stok_uyarisi=False)
+    if not satirlar_s:
+        return
+    v = surum("stok_devir")
+    aciklama_s = st.text_input("Açıklama", placeholder="ör. 2025 sonu sayım",
+                               key=f"sdv_aciklama_{v}")
+    adet_s = sum(int(x["adet"]) for x in satirlar_s)
+
+    def temizle():
+        st.session_state["sepet_stok_devir"] = []
+        surum_artir("stok_devir")
+
+    with alt_cubuk("stok_devir"):
+        kayit_dugmesi(
+            "stok_devir", f"✔ Stok devrini kaydet ({adet_s} adet)",
+            lambda kimlik: stok.stok_devri(R, K, satirlar=list(satirlar_s),
+                                           aciklama=aciklama_s, islem_id=kimlik),
+            tur="DEPO_GIRIS", hazir=True,
+            basari=lambda iid: f"Stok devri kaydedildi — İşlem no: {iid} — {adet_s} adet",
+            temizle=temizle)
+
+
+def kasa_devir_ekrani() -> None:
+    kayit_sonucu_goster("kasa_devir")
+    st.caption("Programı kullanmaya başlamadan önce kasada (nakit), bankada ve POS'ta olan "
+               "para. Her hesap için bir kez girilir; gelir sayılmaz.")
+    acilislar = kasa.gecerli_acilislar(R)
+    v = surum("kasa_devir")
+    hesap = st.radio("Hesap *", list(HESAP_AD), format_func=HESAP_AD.get, horizontal=True,
+                     index=1, key=f"kdv_hesap_{v}")
+    if hesap in acilislar:
+        a = acilislar[hesap]
+        st.info(f"{HESAP_AD[hesap]} devri zaten girilmiş: {tl(a['toplam'])} "
+                f"({gosterim(a['tarih'])}). Değiştirmek için Kasa > Açılış tablosunda satırı "
+                "işaretleyip silin, sonra yeniden girin.")
+        return
+    k_tutar = tutar_girisi("Tutar *", key=f"kdv_tutar_{hesap}_{v}",
+                           yardim="Devir tarihindeki hesap bakiyesi.")
+    k_tarih = st.date_input("Devir tarihi *", value=bugun(), max_value=bugun(),
+                            format="DD.MM.YYYY", key=f"kdv_tarih_{v}")
+    k_aciklama = st.text_input("Açıklama", key=f"kdv_aciklama_{v}")
+    with alt_cubuk("kasa_devir"):
+        kayit_dugmesi(
+            "kasa_devir", f"✔ {HESAP_AD[hesap]} devrini kaydet ({tl(k_tutar)})",
+            lambda kimlik: kasa.acilis_bakiyesi(R, K, hesap=hesap, tutar=k_tutar, tarih=k_tarih,
+                                                aciklama=k_aciklama, islem_id=kimlik),
+            tur="ACILIS", hazir=k_tutar > 0,
+            basari=lambda iid: f"{HESAP_AD[hesap]} devri kaydedildi — İşlem no: {iid} — {tl(k_tutar)}",
+            temizle=lambda: surum_artir("kasa_devir"))
+
+
+def cari_devir_ekrani() -> None:
     kayit_sonucu_goster("devir")
     st.caption("Programı kullanmaya başlamadan önceki borç ve alacakları bir kez girin. "
                "Kasaya ve stoğa dokunmaz, satış raporuna girmez; yalnızca carinin "
@@ -733,8 +809,21 @@ def devir_ekrani() -> None:
             temizle=lambda: surum_artir("devir"))
 
 
+def fatura_ekrani() -> None:
+    """Satış ve alış tek 'Fatura' başlığında: önce tür seçilir (yasal fatura kesilmez)."""
+    st.session_state.setdefault("fatura_tur", FATURA_TURLERI[0])
+    tur = st.segmented_control("Fatura türü", FATURA_TURLERI, key="fatura_tur",
+                               format_func=lambda t: f"🛒 {t} faturası" if t == "Satış"
+                               else f"📥 {t} faturası")
+    if tur is None:  # seçili olana tekrar basınca boşalmasın
+        tur = st.session_state.get("_son_fatura_tur", FATURA_TURLERI[0])
+    st.session_state["_son_fatura_tur"] = tur
+    st.caption("Satış: müşteriye mal sattık · Alış: tedarikçiden mal aldık. "
+               "Bu kayıt yasal fatura yerine geçmez; fatura GİB portalından kesilir.")
+    (satis_ekrani if tur == "Satış" else alis_ekrani)()
+
+
 {
-    "🛒 Satış": satis_ekrani, "💵 Tahsilat": tahsilat_ekrani, "🧾 Gider": gider_ekrani,
-    "📥 Alış": alis_ekrani, "📤 Ödeme": odeme_ekrani, "↩️ İade": iade_ekrani,
-    "📒 Devir": devir_ekrani,
-}[secim]()
+    "📄 Fatura": fatura_ekrani, "💵 Tahsilat": tahsilat_ekrani, "🧾 Gider": gider_ekrani,
+    "📤 Ödeme": odeme_ekrani, "↩️ İade": iade_ekrani, "📒 Devir": devir_ekrani,
+}.get(secim, fatura_ekrani)()

@@ -76,10 +76,9 @@ sayfalar = [
     st.Page("views/ana_sayfa.py", title="Ana Sayfa", icon="🏠", default=True),
     st.Page("views/islem_gir.py", title="İşlem Gir", icon="➕"),
     st.Page("views/stok.py", title="Stok", icon="📦"),
-    st.Page("views/siparisler.py", title="Siparişler", icon="📝"),
     st.Page("views/cariler.py", title="Cariler", icon="👥"),
     st.Page("views/kasa.py", title="Kasa", icon="💰"),
-    st.Page("views/kartlar.py", title="Kredi Kartları", icon="💳"),
+    st.Page("views/banka.py", title="Banka", icon="🏦"),
     st.Page("views/raporlar.py", title="Raporlar", icon="📊"),
     st.Page("views/ayarlar.py", title="Ayarlar", icon="⚙️"),
 ]
