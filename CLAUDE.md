@@ -102,7 +102,7 @@ Her sekmenin 1. satırı başlıktır. Kolon adları `core/schema.py` içinde te
 
 | Sekme | Kolonlar |
 |---|---|
-| `urunler` | urun_id, ad, kategori, aciklama, aktif, olusturma |
+| `urunler` | urun_id, ad, kategori, aciklama, aktif (1 aktif / 0 pasif / -1 silindi), olusturma |
 | `varyantlar` | varyant_id, urun_id, renk, ebat, alis_fiyat, satis_fiyat, kritik_seviye, aktif |
 | `cariler` | cari_id, tip (MUSTERI/TEDARIKCI), ad, telefon, adres, notlar, olusturma |
 | `islemler` | islem_id, tarih, tip (SATIS/ALIS/TAHSILAT/ODEME/GIDER/STOK_DUZELTME/DEPO_CIKIS/DEPO_GIRIS/ACILIS/VIRMAN/IADE/DEVIR/KART_ODEME/CARI_VIRMAN), cari_id, ara_toplam, indirim, toplam, pesinat, odeme_hesabi (NAKIT/BANKA/POS/YOK/CARI veya kart kimliği KRT-…), gider_kategori, aciklama, kullanici, iptal (0/1), iptal_ref |
@@ -181,6 +181,8 @@ SİPARİŞ (`services/siparis.py`, önek `SPR`): tedarikçiye verilen sipariş; 
 STOK DÜZELTME (sayım): fark kadar `stok_hareketleri`, açıklama zorunlu. Tek ürün (`sayim_duzelt`) veya TOPLU SAYIM (`toplu_sayim`: {varyant: sayılan}, tek STOK_DUZELTME işlemi, yalnızca farkı olanlara hareket; hiçbiri değişmediyse engellenir).
 
 DEPO GİRİŞ/ÇIKIŞ (`services/stok.py`, alış/satış dışı stok hareketi; kasa/cari YOK, `odeme_hesabi` = YOK, `cari_id` boş): DEPODAN ÇIKIŞ (DEPO_CIKIS, önek `DCK`; sebepler: Montajda kullanıldı / Fire / hasarlı / Numune / hediye / Diğer) her satıra stok − adet, stok yetmezse engellenir (eksi stok izni açık değilse); DEPOYA GİRİŞ (DEPO_GIRIS, önek `DGR`; sebepler: Montajdan çıktı (hazır ürün) / Diğer) stok + adet. Çok kalemli tek kayıt, aynı ürün satırları birleşir; `toplam` = Σ alis_fiyat × adet (bilgi amaçlı, raporlara girmez); `aciklama` = "sebep: açıklama"; stok hareketinin tipi işlem tipidir. İptal genel iptal kuralıyla stoğu geri alır.
+
+ÜRÜN SİLME (`stok.urun_sil`): kayıt tablodan SİLİNMEZ; ürünün `aktif` değeri -1 (silindi), aktif varyantları 0 olur, log `URUN_SIL`. Silinen ürün ve varyantları Stok listesinde, seçim kutularında, kritik stokta ve satış/alış/siparişte görünmez (`stok.urunler` varsayılan olarak silinenleri vermez; `VaryantSatiri.silindi`); geçmiş işlemlerde, fişlerde ve ekstrelerde adı görünmeye devam eder. Silinen ürün aktifleştirilemez ve ikinci kez silinemez; aynı adla yeni ürün açılabilir. Ekranda Ürün düzenle altında "🗑 Ürünü sil" onay kutusu (ürün başına ayrı, silince kapanır).
 
 STOK HAREKET GEÇMİŞİ (`stok.hareket_gecmisi`): bir varyantın tüm hareketleri, en yeni önce, her satırda o hareketten sonraki kalan; aynı saniyedekiler yazım sırasıyla.
 

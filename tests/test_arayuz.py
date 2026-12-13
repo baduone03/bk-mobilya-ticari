@@ -373,3 +373,16 @@ def test_acik_hesap_satista_vade_sorulmaz(at):
     _dugme(at, "Satışı kaydet").click().run()
     _hatasiz(at)
     assert cari.bakiye(R, m) > onceki
+
+
+def test_urun_silme_ekrani(at):
+    R = at.session_state["repo"]
+    u = stok.urunler(R)[0]
+    at.switch_page("views/stok.py").run()
+    at.selectbox(key="urun_duzenle_sec").set_value(str(u["urun_id"])).run()
+    at.button(key=f"urun_sil_{u['urun_id']}").click().run()
+    _hatasiz(at)
+    assert str(u["urun_id"]) not in {str(x["urun_id"]) for x in stok.urunler(R)}
+    assert str(u["urun_id"]) not in at.selectbox(key="urun_duzenle_sec").options
+    liste = at.dataframe[0].value
+    assert u["ad"] not in set(liste["Ürün"])
