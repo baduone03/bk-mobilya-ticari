@@ -56,12 +56,12 @@ def _sepete_ekle(a, R, sira=0):
 
 
 def test_ana_sayfa_logo_baslik_ve_kritik_stok(at):
-    """Ana sayfa yalnızca logo, ortalanmış kalın 'BK Mobilya' ve kritik stoktan oluşur."""
+    """Ana sayfa yalnızca logo ve kritik stoktan oluşur."""
     _hatasiz(at)
     assert not [b for b in at.button if "Satış gir" in b.label or "Tahsil et" in b.label]
     assert not at.expander and not at.metric
     metin = " ".join(str(h.proto.body) for h in at.get("html"))
-    assert "app/static/logo.jpg" in metin and "<h1>BK Mobilya</h1>" in metin
+    assert "app/static/logo.jpg" in metin and "<h1>" not in metin   # yalnızca logo
     assert "Kritik stok" in metin and "🏠" not in metin
 
 
