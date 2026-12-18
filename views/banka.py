@@ -8,7 +8,7 @@ from datetime import timedelta
 import pandas as pd
 import streamlit as st
 
-from services import banka, rapor
+from services import banka, dokum, rapor
 from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import bekleyen_bildirimi_goster, kaydet, kullanici, repo, silinebilir_tablo
@@ -37,6 +37,17 @@ else:
 
 bankalar = banka.bankalar(R)
 bakiyeler = banka.banka_bakiyeleri(R)
+def ekstre_dugmesi(idler: list[str]) -> None:
+    """Seçilen işlemin carisinin hesap ekstresini (Cariler > Ekstre) açar."""
+    hedef, neden = dokum.islem_carisi(R, idler)
+    if st.button("📄 Hesap ekstresi", key="banka_ekstre", width="stretch",
+                 disabled=hedef is None):
+        st.session_state["_git_ekstre"] = hedef
+        st.switch_page("views/cariler.py")
+    if neden:
+        st.caption(neden)
+
+
 tab_hareket, tab_bankalar = st.tabs(["Hareketler", "Bankalar"], key="banka_sekme")
 
 # ---------------------------------------------------------------------------
@@ -52,10 +63,7 @@ with tab_hareket:
                                        label_visibility="collapsed") or "*"
     filtre = None if secilen == "*" else secilen
 
-    iptal_goster = st.toggle("İptal edilenleri göster", key="banka_iptal",
-                             help="Kapalıyken iptal edilen işlem ve iptal kaydı listede "
-                                  "görünmez; bakiye değişmez.")
-    d = rapor.kasa_dokumu(R, hesap="BANKA", baslangic=bas, bitis=bit, iptaller=iptal_goster,
+    d = rapor.kasa_dokumu(R, hesap="BANKA", baslangic=bas, bitis=bit, iptaller=False,
                           banka=filtre)
     bakiye = (rapor.kasa_bakiyeleri(R)["BANKA"] if filtre is None
               else bakiyeler.get(filtre, 0))
@@ -87,7 +95,8 @@ with tab_hareket:
                 "Bakiye": tl(h.bakiye),
             })
             satirlar.append(s)
-        silinebilir_tablo(pd.DataFrame(satirlar), "banka_hareket", [h.islem_id for h in sirali])
+        silinebilir_tablo(pd.DataFrame(satirlar), "banka_hareket", [h.islem_id for h in sirali],
+                          ek=ekstre_dugmesi)
         st.caption("Bankaya giren ve çıkan tüm para: tahsilat, QNBpay aktarımı, ödeme, gider, "
                    "virman, açılış. Nakit ve POS için Kasa ekranına bakın.")
 

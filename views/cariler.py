@@ -67,6 +67,9 @@ def cari_sil_penceresi(sc) -> None:
 SEKMELER = ["📋 Liste", "➕ Yeni", "✏️ Düzenle", "📄 Ekstre", "🔁 Virman"]
 st.title("👥 Cariler")
 cariler = cari.cari_listesi(R)
+if (git := st.session_state.pop("_git_ekstre", None)):  # Banka > Hesap ekstresi
+    st.session_state["cari_sekme"] = SEKMELER[3]
+    st.session_state["ekstre_cari"] = git
 tab_liste, tab_ekle, tab_duzenle, tab_ekstre, tab_virman = st.tabs(
     SEKMELER, key="cari_sekme", on_change="rerun"
 )

@@ -148,3 +148,38 @@ def test_gider_listesinde_banka_adi(repo, ortam):
     nasil = {g.kategori: g.nasil for g in rapor.gider_listesi(repo)}
     assert nasil["Kira"] == "Banka (Ziraat)"
     assert nasil["POS komisyonu"] == "QNBpay → Ziraat"
+
+
+def test_islem_carisi_ekstre_icin(repo):
+    from services import dokum, gider, tahsilat
+    m = musteri(repo)
+    m2 = musteri(repo, ad="Mehmet", tel="05339998877")
+    t1 = tahsilat.tahsilat(repo, K, cari_id=m, tutar=100, odeme_hesabi="NAKIT").islem_id
+    t2 = tahsilat.tahsilat(repo, K, cari_id=m, tutar=50, odeme_hesabi="NAKIT").islem_id
+    t3 = tahsilat.tahsilat(repo, K, cari_id=m2, tutar=50, odeme_hesabi="NAKIT").islem_id
+    g = gider.gider(repo, K, kategori="Kira", tutar=10, odeme_hesabi="NAKIT")
+    assert dokum.islem_carisi(repo, [t1]) == (m, "")
+    assert dokum.islem_carisi(repo, [t1, t2]) == (m, "")
+    assert dokum.islem_carisi(repo, [t1, t3])[0] is None
+    assert "cari yok" in dokum.islem_carisi(repo, [g])[1]
+
+
+def test_yil_sonu_devri(repo):
+    from datetime import date, datetime
+    from services import banka, devir, rapor, tahsilat
+    z = banka.banka_ekle(repo, K, ad="Ziraat")
+    m = musteri(repo)
+    devir.devir(repo, K, cari_id=m, tutar=1000, bize_borclu=True, tarih=date(2026, 3, 1))
+    tahsilat.tahsilat(repo, K, cari_id=m, tutar=400, odeme_hesabi="BANKA", banka_id=z,
+                      zaman=datetime(2026, 6, 1, 10))
+    tahsilat.tahsilat(repo, K, cari_id=m, tutar=100, odeme_hesabi="NAKIT",
+                      zaman=datetime(2027, 1, 5, 10))   # sonraki yıl: 2026 devrine girmez
+    d = rapor.yil_sonu_devri(repo, 2026, bugun=date(2027, 2, 1))
+    assert d.bitti and d.tarih == date(2026, 12, 31)
+    assert dict(d.hesaplar)["Ziraat"] == Decimal("400.00")
+    assert dict(d.hesaplar)["Nakit"] == Decimal("0.00")
+    assert d.kasa_toplam == Decimal("400.00")
+    assert [(c.cari_id, c.bakiye) for c in d.cariler] == [(m, Decimal("600.00"))]
+    assert d.bize_borclu == Decimal("600.00") and d.biz_borcluyuz == 0
+    d2 = rapor.yil_sonu_devri(repo, 2027, bugun=date(2027, 2, 1))
+    assert not d2.bitti and d2.cariler[0].bakiye == Decimal("500.00")

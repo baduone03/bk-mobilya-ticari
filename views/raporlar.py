@@ -32,17 +32,6 @@ metrik(m2, "Brüt kâr", tl(o.brut_kar), f"Maliyet {tl(o.maliyet)}")
 metrik(m3, "Giderler", tl(o.gider))
 metrik(m4, "Net", tl(o.net), "Brüt kâr − giderler")
 
-oran = rapor.taksit_tahsilat_orani(R, bas, bit)
-oran_tum = rapor.taksit_tahsilat_orani(R)
-t1, t2 = st.columns(2)
-metrik(t1, "Taksit tahsilat oranı (bu ay vadeli)",
-       f"%{str(oran.oran).replace('.', ',')}" if oran.oran is not None else "—",
-       f"{tl(oran.tahsil_edilen)} / {tl(oran.vadesi_gelen)} · {oran.taksit_sayisi} taksit"
-       if oran.taksit_sayisi else "Bu ay vadesi gelmiş taksit yok")
-metrik(t2, "Taksit tahsilat oranı (tüm zamanlar)",
-       f"%{str(oran_tum.oran).replace('.', ',')}" if oran_tum.oran is not None else "—",
-       f"{tl(oran_tum.tahsil_edilen)} / {tl(oran_tum.vadesi_gelen)} · vadesi bugüne kadar gelenler")
-
 k1, k2 = st.columns(2)
 with k1:
     st.markdown("**En çok satanlar (bu ay)**")

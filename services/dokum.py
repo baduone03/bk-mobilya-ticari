@@ -702,3 +702,21 @@ def dosya_adi(d: Dokum, uzanti: str) -> str:
     guvenli = "-".join("".join(ch if ch.isascii() and ch.isalnum() else " " for ch in ad).split())
     guvenli = guvenli[:40].strip("-") or "cari"
     return f"hesap-dokumu-{guvenli}-{bugun().isoformat()}.{uzanti}"
+
+
+def islem_carisi(repo: Repo, islem_idleri: list[str]) -> tuple[str | None, str]:
+    """Seçilen işlemlerin ekstresi açılacak carisi: (cari_id, "") ya da (None, neden).
+
+    Tek bir (silinmemiş) cari olmalı; gider, virman, açılış gibi carisiz işlemlerde yoktur."""
+    from services.ortak import cari_silindi_mi
+    cidler = list(dict.fromkeys(
+        metin(i["cari_id"]) for iid in islem_idleri
+        if (i := repo.find(schema.ISLEMLER, iid)) is not None and metin(i["cari_id"])))
+    if not cidler:
+        return None, "Seçilen işlemde cari yok (gider, virman, açılış…)."
+    if len(cidler) > 1:
+        return None, "Ekstre için tek bir carinin işlemlerini seçin."
+    if cari_silindi_mi(repo.find(schema.CARILER, cidler[0])) or \
+            repo.find(schema.CARILER, cidler[0]) is None:
+        return None, "Bu işlemin carisi silinmiş."
+    return cidler[0], ""
