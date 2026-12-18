@@ -16,9 +16,11 @@ from services.dokum import (
     Dokum,
     DokumIslemi,
     HesapHareketleri,
+    guncel_bakiye_metni,
+    durum_metni,
     fis_basligi,
     fis_dosya_adi,
-    kalan_metni,
+    satir_aciklamasi,
 )
 from utils.para import tl
 from utils.tarih import bugun, gosterim
@@ -103,68 +105,123 @@ def fis_pdf_adi(d: Dokum, i: DokumIslemi) -> str:
     return fis_dosya_adi(d, i).removesuffix(".html") + ".pdf"
 
 
+_VURGU = (139, 90, 43)       # uygulama temasıyla aynı kahve
+_VURGU_ACIK = (244, 236, 226)
+_ZEBRA = (250, 247, 243)
+
+
 def ekstre_pdf(e: HesapHareketleri, baslangic: date | None = None, bitis: date | None = None,
                *, firma: str = "BK Mobilya") -> bytes:
-    """Günlük dille cari hesap ekstresinin PDF'i (A4).
+    """Cari hesap ekstresinin PDF'i (A4): başlık, cari/dönem bilgisi, hareket tablosu
+    (Tarih, İşlem, Açıklama, Satış / borç, Tahsilat, Kalan, Durum), toplam satırı ve sağ
+    altta güncel bakiye. İşlem no ve iletişim bilgisi YAZILMAZ."""
+    from fpdf.fonts import FontFace
 
-    Ekrandaki ekstreyle aynı satırlar; işlem no ve iletişim bilgisi YAZILMAZ."""
     pdf = _yeni_pdf((210, 297))  # A4
     pdf.set_title(f"Hesap ekstresi - {e.cari_ad}")
     pdf.set_creator(firma)
+    pdf.alias_nb_pages()
     pdf.add_page()
     genislik = pdf.w - pdf.l_margin - pdf.r_margin
     donem = (f"{gosterim(baslangic)} – {gosterim(bitis)}" if baslangic and bitis
              else "Tüm geçmiş")
+    musteri = e.cari_tip == "MUSTERI"
 
-    pdf.set_font("DejaVu", "B", 15)
-    pdf.cell(genislik / 2, 7, firma)
-    pdf.set_font("DejaVu", "B", 11)
-    pdf.cell(genislik / 2, 7, e.cari_ad, align="R", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font("DejaVu", "", 9)
-    pdf.set_text_color(90, 90, 90)
-    pdf.cell(genislik / 2, 5, "Hesap ekstresi")
-    pdf.cell(genislik / 2, 5, donem, align="R", new_x="LMARGIN", new_y="NEXT")
+    # Başlık
+    pdf.set_font("DejaVu", "B", 18)
+    pdf.cell(genislik / 2, 9, firma)
+    pdf.set_font("DejaVu", "B", 13)
+    pdf.set_text_color(*_VURGU)
+    pdf.cell(genislik / 2, 9, "HESAP EKSTRESİ", align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_draw_color(*_VURGU)
+    pdf.set_line_width(0.6)
+    pdf.line(pdf.l_margin, pdf.get_y() + 1, pdf.l_margin + genislik, pdf.get_y() + 1)
+    pdf.ln(4)
+
+    # Cari ve dönem bilgisi
+    pdf.set_text_color(110, 110, 110)
+    pdf.set_font("DejaVu", "", 8)
+    pdf.cell(genislik / 2, 4.5, "Cari")
+    pdf.cell(genislik / 2, 4.5, "Dönem", align="R", new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(0, 0, 0)
-    pdf.ln(3)
-
-    # Özet: iki toplam ve kalan
+    pdf.set_font("DejaVu", "B", 11)
+    pdf.cell(genislik / 2, 6, e.cari_ad)
     pdf.set_font("DejaVu", "", 10)
-    pdf.cell(genislik / 2, 6, f"{e.sol_baslik}: {tl(e.toplam_sol)}")
-    pdf.cell(genislik / 2, 6, f"{e.sag_baslik}: {tl(e.toplam_sag)}", align="R",
+    pdf.cell(genislik / 2, 6, donem, align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(110, 110, 110)
+    pdf.set_font("DejaVu", "", 8)
+    pdf.cell(genislik / 2, 4.5, "Müşteri" if musteri else "Tedarikçi")
+    pdf.cell(genislik / 2, 4.5, f"Düzenleme tarihi: {gosterim(bugun())}", align="R",
              new_x="LMARGIN", new_y="NEXT")
-    if e.donem_var:
-        pdf.set_text_color(90, 90, 90)
-        pdf.cell(0, 6, f"Dönem başında: {kalan_metni(e.devir)}", new_x="LMARGIN", new_y="NEXT")
-        pdf.set_text_color(0, 0, 0)
-    pdf.set_font("DejaVu", "B", 12)
-    pdf.cell(0, 8, f"Kalan: {kalan_metni(e.kalan)}", new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(2)
+    pdf.set_text_color(0, 0, 0)
+    pdf.ln(5)
 
-    if e.satirlar:
+    if e.satirlar or e.donem_var:
         pdf.set_font("DejaVu", "", 8)
-        with pdf.table(col_widths=(22, 22, 50, 24, 24, 30, 18), line_height=5,
+        pdf.set_draw_color(215, 205, 192)
+        pdf.set_line_width(0.2)
+        baslik_stili = FontFace(emphasis="BOLD", color=_VURGU, fill_color=_VURGU_ACIK)
+        with pdf.table(col_widths=(19, 19, 55, 25, 25, 25, 22), line_height=5.2,
                        text_align=("LEFT", "LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT", "LEFT"),
-                       borders_layout="HORIZONTAL_LINES", first_row_as_headings=True) as tablo:
+                       borders_layout="HORIZONTAL_LINES", headings_style=baslik_stili,
+                       cell_fill_color=_ZEBRA, cell_fill_mode="ROWS", padding=1.4,
+                       first_row_as_headings=True) as tablo:
             r = tablo.row()
-            for b in ("Tarih", "İşlem", "Ne", e.sol_baslik, e.sag_baslik, "Kalan", "Nasıl"):
+            for b in ("Tarih", "İşlem", "Açıklama", e.sol_baslik, e.sag_baslik, "Kalan",
+                      "Durum"):
                 r.cell(b)
-            for s in e.satirlar:
+            if e.donem_var:
                 r = tablo.row()
+                r.cell(gosterim(baslangic) if baslangic else "")
+                r.cell("Devreden")
+                r.cell("Dönem başı bakiyesi")
+                r.cell("")
+                r.cell("")
+                r.cell(tl(abs(e.devir)))
+                r.cell(durum_metni(e.devir))
+            for s in e.satirlar:
+                gri = FontFace(color=(150, 150, 150)) if s.iptal else None
+                r = tablo.row(style=gri)
                 r.cell(gosterim(s.tarih))
-                r.cell(s.islem.replace("❌ ", ""))
-                r.cell(s.icerik)
+                r.cell(s.islem.replace("❌ İptal edildi · ", ""))
+                r.cell(satir_aciklamasi(s).replace("❌ ", ""))
                 r.cell(tl(s.sol) if s.sol else "")
                 r.cell(tl(s.sag) if s.sag else "")
-                r.cell("" if s.iptal else kalan_metni(s.kalan))
-                r.cell(s.nasil)
+                r.cell("" if s.iptal else tl(abs(s.kalan)))
+                r.cell("İptal edildi" if s.iptal else durum_metni(s.kalan))
+            r = tablo.row(style=FontFace(emphasis="BOLD", fill_color=_VURGU_ACIK))
+            r.cell("Toplam", colspan=3)
+            r.cell(tl(e.toplam_sol))
+            r.cell(tl(e.toplam_sag))
+            r.cell("")
+            r.cell("")
     else:
         pdf.set_font("DejaVu", "", 10)
         pdf.cell(0, 6, "Bu dönemde hareket yok.", new_x="LMARGIN", new_y="NEXT")
 
-    pdf.ln(6)
+    # Sağ altta güncel bakiye
+    pdf.ln(5)
+    kutu_g = 88
+    pdf.set_x(pdf.l_margin + genislik - kutu_g)
+    pdf.set_fill_color(*_VURGU_ACIK)
+    pdf.set_draw_color(*_VURGU)
+    pdf.set_line_width(0.4)
     pdf.set_font("DejaVu", "", 8)
     pdf.set_text_color(110, 110, 110)
-    pdf.multi_cell(0, 4, UYARI, align="C")
+    etiket = "Dönem sonu bakiyesi" if e.donem_var else "Güncel bakiye"
+    pdf.cell(kutu_g, 6, f"  {etiket}", border="LTR", fill=True, new_x="LEFT", new_y="NEXT")
+    pdf.set_x(pdf.l_margin + genislik - kutu_g)
+    pdf.set_font("DejaVu", "B", 13)
+    pdf.set_text_color(*_VURGU)
+    pdf.cell(kutu_g, 9, f"{guncel_bakiye_metni(e.kalan)}  ", border="LBR", fill=True, align="R",
+             new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(0, 0, 0)
+
+    pdf.ln(8)
+    pdf.set_font("DejaVu", "", 7.5)
+    pdf.set_text_color(120, 120, 120)
+    pdf.multi_cell(0, 4, UYARI, align="C", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 4, f"Sayfa {pdf.page_no()}/{{nb}}", align="C")
     return bytes(pdf.output())
 
 

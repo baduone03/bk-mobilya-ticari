@@ -322,7 +322,7 @@ def test_stok_sekmeleri_ve_hareketler(at):
     _dugme(at, "Değişiklikleri kaydet").click().run()
     _hatasiz(at)
     assert next(x for x in stok.varyant_listesi(R) if x.varyant_id == v.varyant_id).satis_fiyat == 9999
-    # Hareketler: iptal edilen işlem varsayılan olarak gizli
+    # Hareketler: iptal edilen işlem hep gizli ("İptal edilenleri göster" yok)
     iid = stok.depodan_cikis(R, "test", sebep="Diğer",
                              satirlar=[{"varyant_id": v.varyant_id, "adet": 1}])
     iptal.iptal_et(R, "test", iid, "deneme")
@@ -330,8 +330,7 @@ def test_stok_sekmeleri_ve_hareketler(at):
     _hatasiz(at)
     tablo = at.dataframe[-1].value
     assert tablo.iloc[0]["Kalan"] == v.stok and iid not in set(tablo["İşlem no"])
-    at.toggle(key="stok_hareket_iptal").set_value(True).run()
-    assert iid in set(at.dataframe[-1].value["İşlem no"])
+    assert not any(t.label == "İptal edilenleri göster" for t in at.toggle)
 
 
 def test_cari_virman_ekrani(at):
@@ -700,3 +699,17 @@ def test_raporlarda_taksit_tahsilat_orani_yok(at):
     at.switch_page("views/raporlar.py").run()
     _hatasiz(at)
     assert not any("Taksit tahsilat oranı" in m.label for m in at.metric)
+
+
+def test_hicbir_ekranda_iptal_edilenleri_goster_yok(at):
+    R = at.session_state["repo"]
+    for sayfa in ("views/kasa.py", "views/banka.py", "views/cariler.py", "views/stok.py",
+                  "views/ayarlar.py"):
+        at.switch_page(sayfa).run()
+        _hatasiz(at)
+        assert not any(t.label == "İptal edilenleri göster" for t in at.toggle), sayfa
+    m = _musteri(R)
+    at.session_state["_git_ekstre"] = m
+    at.switch_page("views/cariler.py").run()
+    _hatasiz(at)
+    assert not any(t.label == "İptal edilenleri göster" for t in at.toggle)
