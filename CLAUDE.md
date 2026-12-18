@@ -151,7 +151,7 @@ SATIŞ:
 2. Stok kontrolü: adet > mevcut stok ise kaydı ENGELLE ve açık hata göster (ayarlardan "eksi stoğa izin ver" seçeneği, varsayılan kapalı).
 3. Her satır için `stok_hareketleri` −adet. `birim_maliyet` = o anki varyant `alis_fiyat` (kâr hesabı için anlık görüntü).
 4. Ödeme şekli:
-   - PEŞİN (müşteri seçmek opsiyonel; boşsa "Perakende Müşteri" sabit carisi): kasa + toplam.
+   - PEŞİN (müşteri seçmek opsiyonel; boşsa işlem carisiz yazılır, `cari_id` boş): kasa + toplam.
    - TAKSİTLİ (müşteri ZORUNLU): cari borç + toplam. Peşinat > 0 ise kasa + peşinat ve cari alacak + peşinat. Kalan tutar taksit sayısına eşit bölünür; kuruş farkı SON taksite eklenir. Vadeler ilk vade tarihinden itibaren aylık (ay sonu taşmasında ayın son günü).
    - AÇIK HESAP/VERESİYE: taksitli ile aynı, tek taksit.
 5. Teslimat istenirse `teslimatlar` kaydı açılır.
@@ -200,7 +200,11 @@ DEPO GİRİŞ/ÇIKIŞ (`services/stok.py`, alış/satış dışı stok hareketi;
 
 ÜRÜN = TEK RENK/EBAT (arayüzde "varyant" kavramı YOKTUR, kullanıcı isteği): her renk/ebat ayrı ürün olarak girilir. `stok.urun_ekle_tam` ad + kategori + renk + ebat + alış/satış fiyatı + kritik seviye + açılış stoğu ile TEK atomik yazımda 1 `urunler` + 1 `varyantlar` satırı (+ açılış stoğu sayım kaydı) yazar ve varyant_id döner; aynı ad farklı renk/ebatla serbesttir, ad + renk + ebat üçü aynıysa (büyük/küçük harf ve boşluk duyarsız, silinenler hariç) engellenir. `stok.urun_duzenle(varyant_id, …)` ad/kategori/açıklamayı ürün kaydında, renk/ebat/fiyat/kritik seviyeyi varyant kaydında günceller (eski kayıtta kardeş renkler varsa ad/kategori onlarda da değişir). `stok.kalem_aktiflik` pasifleştirir/aktifleştirir. Veri modeli değişmedi: eski çok varyantlı ürünler ekranda her renk/ebat ayrı satır olarak görünür.
 
-CARİ SİLME (`cari.cari_sil`, `cari.silme_engeli`): kayıt tablodan SİLİNMEZ; carinin `aktif` değeri -1 olur, log `CARI_SIL`. Silinen cari `cari.cari_listesi` (varsayılan), seçim kutuları ve aynı ad uyarısında görünmez; geçmiş işlemlerde, fişlerde, ekstre/raporlarda adı görünmeye devam eder; düzenlenemez ve ona yeni işlem girilemez (servisler `ortak.silinmis_cari_engeli` ile engeller; iptal etkilenmez). Silme ENGELLENİR: Perakende Müşteri, bakiye ≠ 0 ("önce hesabı kapatın ya da yanlış işlemleri silin"), ödenmemiş taksit, açık sipariş (tedarikçi ya da müşteri olarak). Aynı adla yeni cari açılabilir. Şemaya sonradan eklenen kolonlar (`aktif` gibi) `SheetsRepo.sekme_hazirla` tarafından mevcut başlığın SONUNA eklenir ("kolon_eklendi"); mevcut satırlar değişmez, boş okunur.
+CARİ SİLME (`cari.cari_sil`, `cari.silme_engeli`): kayıt tablodan SİLİNMEZ; carinin `aktif` değeri -1 olur, log `CARI_SIL`. Silinen cari `cari.cari_listesi` (varsayılan), seçim kutuları ve aynı ad uyarısında görünmez; geçmiş işlemlerde, fişlerde, ekstre/raporlarda adı görünmeye devam eder; düzenlenemez ve ona yeni işlem girilemez (servisler `ortak.silinmis_cari_engeli` ile engeller; iptal etkilenmez). Silme ENGELLENİR: Perakende Müşteri, bakiye ≠ 0 ("önce hesabı kapatın ya da yanlış işlemleri silin"), ödenmemiş taksit, açık sipariş (tedarikçi ya da müşteri olarak). Aynı adla yeni cari açılabilir.
+
+PERAKENDE MÜŞTERİ KALDIRILDI (kullanıcı isteği: "komple sistemden sil"): `schema.PERAKENDE_CARI_ID` (`CAR-PERAKENDE`) artık oluşturulmaz; `semayi_hazirla` eski tabloda bulursa satırı SİLMEZ, bir kez `aktif` = -1 + log `CARI_SIL` (kullanıcı "sistem") yazar; `ortak.cari_silindi_mi` bu kimliği işaretsiz olsa da silinmiş sayar. Böylece hiçbir listede/seçimde görünmez, ona işlem girilemez; geçmiş işlemlerde adı görünmeye devam eder. Kurallarda geçen "Perakende Müşteri olamaz/hariç" engelleri eski kayıtlar için durur.
+
+Şemaya sonradan eklenen kolonlar (`aktif` gibi) `SheetsRepo.sekme_hazirla` tarafından mevcut başlığın SONUNA eklenir ("kolon_eklendi"); mevcut satırlar değişmez, boş okunur.
 
 STOK HAREKET GEÇMİŞİ (`stok.hareket_gecmisi`): bir varyantın tüm hareketleri, en yeni önce, her satırda o hareketten sonraki kalan; aynı saniyedekiler yazım sırasıyla. `iptaller=False` iptal edilen işlemlerin asıl ve ters hareketlerini atlar (birbirini sıfırladıkları için kalan değişmez).
 
@@ -230,7 +234,7 @@ WHATSAPP HATIRLATMA: `https://wa.me/90XXXXXXXXXX?text=...` linki üretilir (mesa
 
 TABLODAN SİLME (`views/ortak.silinebilir_tablo`): işlem satırları gösteren tablolarda (Kasa Hareketler ve Giderler, Stok Hareketler, Cariler ekstre ve geçmiş alışverişler, İşlem Gir son giderler, Banka, Ayarlar > İşlem geçmişi) her satırın başında kutucuk vardır (çoklu seçim). Kutucuk işaretlenince tablonun HEMEN ALTINDA çerçeveli işlem kutusu açılır: "N satır seçildi — ne yapılsın?", "🗑 Sil" ve "✖ Seçimi kaldır" düğmeleri (araç çubuğuna simge/JS EKLENMEZ). Cariler ekstresi ve geçmiş alışverişlerde tek satır seçiliyse o işlemin fişi de görünür. "🗑 Sil"e basınca onay penceresi (`st.dialog`) işaretli işlemleri, uyarıları/engelleri ve isteğe bağlı sebebi gösterir; "Evet, sil" her işlemi `iptal.iptal_et` ile iptal eder (kayıt tablodan SİLİNMEZ, ters kayıt yazılır; iptal edilenler listelerde gizli olduğu için satır kaybolur). Başarıdan sonra tablo seçimleri temizlenir (`tablo_anahtari` sürümü artar). Kasa Açılış tablosu da böyledir (girilmemiş satırda silinecek kayıt yoktur).
 Kayıt listeleri de aynı kutuyu kullanır (`secimli_tablo` + `islem_kutusu`; düğmeler sekmeye geçişte `st.tabs(key=…)` ile ilgili sekmeyi açar ve seçimi oraya taşır):
-- Cariler listesi (tek seçim): Hesap ekstresi, Düzenle (Perakende Müşteri'de pasif), WhatsApp'tan yaz (telefon varsa), 🗑 Cariyi sil (Perakende Müşteri hariç; onay penceresi, bkz. CARİ SİLME); geçmiş alışverişler altında açılır.
+- Cariler listesi (tek seçim): Hesap ekstresi, Düzenle, WhatsApp'tan yaz (telefon varsa), 🗑 Cariyi sil (onay penceresi, bkz. CARİ SİLME); geçmiş alışverişler altında açılır.
 - Stok listesi (çoklu): tek seçimde ✏️ Düzenle ve 📜 Hareketler; her zaman Pasifleştir/Aktifleştir (`stok.kalem_aktiflik`) ve 🗑 Sil (onay penceresi, `stok.kalem_sil`).
 Salt özet tablolarda (raporlar, kritik stok, gün sonu, kategori kırılımı, ödeme planı önizlemesi) kutucuk yoktur.
 
@@ -271,7 +275,7 @@ Telefonda uygulama gibi kullanım ("Ana Ekrana Ekle"): `static/` klasöründeki 
 - Kota hatası (429) alınırsa üstel bekleme ile en fazla 3 deneme.
 - `MemoryRepo`: aynı arayüz, sözlük tabanlı; testlerde ve `APP_MODE=demo` ile yerel denemede kullanılır.
 - UYANIK TUTMA: ücretsiz Streamlit Cloud ~12 saat ziyaretsiz kalan uygulamayı uyutur. `.github/workflows/uyanik_tut.yml` her 6 saatte bir (ve elle "Run workflow") `scripts/uyanik_tut.mjs`'i çalıştırır: uygulamayı gerçek tarayıcıyla (çalıştırıcıdaki Chrome + `playwright-core`, yalnızca iş akışında kurulur, uygulama bağımlılığı DEĞİL) açar, "Yes, get this app back up!" düğmesi varsa basar, uygulama yüklenene kadar (en çok 5 dk) bekler; giriş yapmaz. Adres depo sırrı `UYGULAMA_ADRESI`'nden okunur (koda/günlüğe yazılmaz). Zamanlanmış çalışmada iş akışı API ile yeniden etkinleştirilir (herkese açık depoda 60 gün sessizlikte kapanmasın). Ücretsizdir (herkese açık depoda Actions dakikası ücretsiz).
-- `scripts/init_sheets.py`: eksik sekmeleri oluşturur, başlıkları yazar, "Perakende Müşteri" carisini ekler. Mevcut veriye dokunmaz (idempotent).
+- `scripts/init_sheets.py`: eksik sekmeleri oluşturur, başlıkları yazar; Perakende Müşteri OLUŞTURMAZ (eski tablodaysa bir kez silindi işaretler). Mevcut veriye dokunmaz (idempotent).
 
 ## 9. Geliştirme fazları
 

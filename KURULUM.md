@@ -124,7 +124,7 @@ harf/rakam yazın; servis hesabı JSON'unu `'''` … `'''` arasına bütün olar
 2. "Google bu uygulamayı doğrulamadı" uyarısı çıkarsa: **Gelişmiş → BK Mobilya'ya git
    (güvenli değil)**. Bu, uygulamanın "Testing" durumunda olmasından kaynaklanır; normaldir.
 3. Ana Sayfa açılmalı. Google Sheets tablosunu yenileyin: `urunler`, `islemler`, `kasa_hareketleri`
-   gibi sekmeler ve `cariler` içinde **Perakende Müşteri** oluşmuş olmalı.
+   gibi sekmeler oluşmuş olmalı.
    Boş "Sayfa1" sekmesini silebilirsiniz.
 4. İkinci kişi de kendi telefonundan giriş yapıp denesin.
 

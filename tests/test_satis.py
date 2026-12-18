@@ -21,7 +21,7 @@ def test_pesin_satis_stok_azalir_kasa_artar(repo):
     islem = repo.find(schema.ISLEMLER, iid)
     assert islem["tip"] == "SATIS" and islem["iptal"] == 0
     assert (islem["ara_toplam"], islem["indirim"], islem["toplam"]) == (3650, 200, 3450)
-    assert islem["cari_id"] == schema.PERAKENDE_CARI_ID  # müşteri seçilmedi
+    assert islem["cari_id"] == ""  # müşteri seçilmedi: carisiz
     assert islem["odeme_hesabi"] == "NAKIT" and islem["kullanici"] == K
 
     satirlar = [s for s in repo.read(schema.ISLEM_SATIRLARI) if s["islem_id"] == iid]

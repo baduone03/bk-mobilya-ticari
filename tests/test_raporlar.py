@@ -84,7 +84,7 @@ def test_excel_tum_sekmeler(repo):
         ws = wb[sekme]
         assert [c.value for c in ws[1]] == kolonlar
         assert ws.max_row == len(repo.read(sekme)) + 1
-    assert wb["cariler"]["D3"].value == "05321234567"  # telefon metin olarak kalır
+    assert wb["cariler"]["D2"].value == "05321234567"  # telefon metin olarak kalır
     assert stok  # modül kullanımda
 
 

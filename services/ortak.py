@@ -218,7 +218,11 @@ CARI_SILINDI = -1
 
 
 def cari_silindi_mi(c) -> bool:
-    return c is not None and str(c.get("aktif", "")).strip() in ("-1", "-1.0")
+    """Perakende Müşteri kullanıcı isteğiyle kaldırıldı: tabloda işaretsiz kalsa da silinmiş sayılır."""
+    if c is None:
+        return False
+    return (str(c.get("aktif", "")).strip() in ("-1", "-1.0")
+            or metin(c.get("cari_id")) == schema.PERAKENDE_CARI_ID)
 
 
 def silinmis_cari_engeli(c) -> None:

@@ -4,7 +4,7 @@ import pytest
 from core import schema
 from services import cari, cari_virman, dokum, iptal
 from services.ortak import IsKuraliHatasi
-from tests.yardimci import K
+from tests.yardimci import K, eski_perakende
 
 
 @pytest.fixture
@@ -51,6 +51,7 @@ def test_kurallar(repo, iki_cari):
     m, t = iki_cari
     with pytest.raises(IsKuraliHatasi, match="Aynı cari"):
         cari_virman.cari_virman(repo, K, kaynak_id=m, hedef_id=m, tutar=1, aciklama="x")
+    eski_perakende(repo)
     with pytest.raises(IsKuraliHatasi, match="Perakende"):
         cari_virman.cari_virman(repo, K, kaynak_id=m, hedef_id=schema.PERAKENDE_CARI_ID,
                                 tutar=1, aciklama="x")

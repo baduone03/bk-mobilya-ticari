@@ -538,7 +538,7 @@ def tahsilat_ekrani() -> None:
                      if komisyon > 0 else "")
                     + f"{yer} geçen **gelir**: {tl(t_tutar - komisyon)}")
     if t_hesap == schema.CARI_AKTARIM:
-        # Tedarikçiler önce; müşterinin kendisi ve Perakende Müşteri hariç.
+        # Tedarikçiler önce; müşterinin kendisi hariç.
         hmap = {c.cari_id: c for c in sorted(
             (c for c in cariler if c.cari_id != tcid and not cari.sabit_mi(c.cari_id)),
             key=lambda c: (c.tip != "TEDARIKCI", c.ad.casefold()))}

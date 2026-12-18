@@ -90,17 +90,29 @@ def test_semayi_hazirla_idempotent(repo):
     repo.append_rows(schema.URUNLER, [{"urun_id": "URN-1", "ad": "Dolap"}])
     rapor = semayi_hazirla(repo)
     assert all(rapor[s] == "mevcut" for s in schema.SEKMELER)
-    assert rapor["perakende_cari"] == "mevcut"
-    cariler = repo.read(schema.CARILER)
-    assert [c["cari_id"] for c in cariler].count(schema.PERAKENDE_CARI_ID) == 1
+    assert rapor["perakende_cari"] == "yok"  # Perakende Müşteri artık oluşturulmaz
+    assert repo.read(schema.CARILER) == []
     assert len(repo.read(schema.URUNLER)) == 1
+
+
+def test_eski_perakende_bir_kez_silindi_isaretlenir(repo):
+    repo.append_rows(schema.CARILER, [{"cari_id": schema.PERAKENDE_CARI_ID, "tip": "MUSTERI",
+                                       "ad": schema.PERAKENDE_CARI_AD}])
+    assert semayi_hazirla(repo)["perakende_cari"] == "silindi"
+    c = repo.find(schema.CARILER, schema.PERAKENDE_CARI_ID)
+    assert str(c["aktif"]) in ("-1", "-1.0") and c["ad"] == schema.PERAKENDE_CARI_AD
+    loglar = [x for x in repo.read(schema.LOG) if x["eylem"] == "CARI_SIL"]
+    assert len(loglar) == 1 and loglar[0]["kayit_id"] == schema.PERAKENDE_CARI_ID
+    assert semayi_hazirla(repo)["perakende_cari"] == "silinmiş"  # ikinci kez yazmaz
+    assert len(repo.read(schema.CARILER)) == 1
+    assert len([x for x in repo.read(schema.LOG) if x["eylem"] == "CARI_SIL"]) == 1
 
 
 def test_ilk_kurulum_raporu():
     r = sheets_repo()
     rapor = semayi_hazirla(r)
     assert all(rapor[s] == "olusturuldu" for s in schema.SEKMELER)
-    assert rapor["perakende_cari"] == "eklendi"
+    assert rapor["perakende_cari"] == "yok"
     ws = r._ss.sayfalar[schema.CARILER]
     assert ws.satirlar[0] == schema.kolonlar(schema.CARILER)
 
@@ -191,6 +203,7 @@ def test_eski_tabloya_yeni_sekme_eklenir_veriye_dokunulmaz():
 def _hazir_tablo():
     r = sheets_repo()
     semayi_hazirla(r)
+    r.append_rows(schema.CARILER, [{"cari_id": "CAR-1", "tip": "MUSTERI", "ad": "Ayşe"}])
     ss = r._ss
     ss.cagri = {k: 0 for k in ss.cagri}
     for ws in ss.sayfalar.values():
@@ -256,7 +269,7 @@ def test_donen_satiri_degistirmek_onbellegi_bozmaz():
         satir = r.read(schema.CARILER)[0]
         satir["ad"] = "DEĞİŞTİ"
         r.read(schema.CARILER).append({"x": 1})
-        assert r.read(schema.CARILER)[0]["ad"] == schema.PERAKENDE_CARI_AD
+        assert r.read(schema.CARILER)[0]["ad"] == "Ayşe"
         assert len(r.read(schema.CARILER)) == 1
 
 
