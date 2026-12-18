@@ -218,10 +218,10 @@ def test_hesap_hareketleri_gunluk_dil(repo):
     yanlis = odeme.odeme(repo, K, cari_id=t, tutar=999, odeme_hesabi="NAKIT")
     iptal.iptal_et(repo, K, yanlis, "yanlış tutar")
     h = dokum.hesap_hareketleri(repo, t)
-    assert (h.sol_baslik, h.sag_baslik) == ("Aldığımız mal / borç", "Ödediğimiz para")
+    assert (h.sol_baslik, h.sag_baslik) == ("Alış / borç", "Ödeme")
     # aynı saniyedeki kayıtlar işlem no sırasıyla gelir; içerik sıradan bağımsız kontrol edilir
     assert sorted((s.islem, s.sol, s.sag) for s in h.satirlar) == sorted([
-        ("Aldık", D("3400"), 0), ("Para ödedik", 0, D("2000")), ("Aldık", D("500"), D("500"))])
+        ("Alış", D("3400"), 0), ("Ödeme", 0, D("2000")), ("Alış", D("500"), D("500"))])
     assert any("(4 adet)" in s.icerik for s in h.satirlar)
     assert (h.toplam_sol, h.toplam_sag, h.kalan) == (D("3900"), D("2500"), D("-1400"))
     assert dokum.kalan_metni(h.kalan) == "Biz borçluyuz 1.400,00 ₺"
@@ -233,7 +233,7 @@ def test_hesap_hareketleri_gunluk_dil(repo):
 
 def test_hesap_hareketleri_musteri(repo, cem):
     h = dokum.hesap_hareketleri(repo, cem["m"])
-    assert (h.sol_baslik, h.sag_baslik) == ("Satış / borç", "Aldığımız para")
+    assert (h.sol_baslik, h.sag_baslik) == ("Satış / borç", "Tahsilat")
     assert h.kalan == cari.bakiye(repo, cem["m"])
-    assert any(s.islem == "Para aldık" for s in h.satirlar)
-    assert all(s.islem != "Sattık" or s.icerik for s in h.satirlar)
+    assert any(s.islem == "Tahsilat" for s in h.satirlar)
+    assert all(s.islem != "Satış" or s.icerik for s in h.satirlar)

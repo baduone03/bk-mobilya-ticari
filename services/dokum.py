@@ -479,7 +479,7 @@ def islem_dosya_adi(i: DokumIslemi) -> str:
 class HesapSatiri:
     islem_id: str
     tarih: str
-    islem: str          # "Sattık", "Para aldık"…
+    islem: str          # "Satış", "Tahsilat"…
     icerik: str         # ürünler ve adetleri ya da açıklama
     nasil: str          # ödeme şekli (peşin/Nakit, taksitli, veresiye…)
     sol: Decimal        # müşteride: satış/borç · tedarikçide: aldığımız mal/borcumuz
@@ -503,8 +503,8 @@ class HesapHareketleri:
 
 
 _FIIL = {
-    "SATIS": "Sattık", "ALIS": "Aldık", "TAHSILAT": "Para aldık", "ODEME": "Para ödedik",
-    "IADE": "Para iade ettik", "DEVIR": "Önceki bakiye (devir)",
+    "SATIS": "Satış", "ALIS": "Alış", "TAHSILAT": "Tahsilat", "ODEME": "Ödeme",
+    "IADE": "İade", "DEVIR": "Devir",
     "CARI_VIRMAN": "Cari virman",
 }
 
@@ -516,6 +516,32 @@ def kalan_metni(bakiye: Decimal) -> str:
     if bakiye < 0:
         return f"Biz borçluyuz {tl(-bakiye)}"
     return "Hesap kapalı"
+
+
+def durum_metni(bakiye: Decimal) -> str:
+    """Ekstre "Durum" sütunu: Bize borçlu / Biz borçluyuz / Kapalı."""
+    if bakiye > 0:
+        return "Bize borçlu"
+    if bakiye < 0:
+        return "Biz borçluyuz"
+    return "Kapalı"
+
+
+def guncel_bakiye_metni(bakiye: Decimal) -> str:
+    """Güncel bakiye: "31.650,00 ₺ (Bize borçlu)"."""
+    return f"{tl(abs(bakiye))} ({durum_metni(bakiye)})" if bakiye else f"{tl(0)} (Kapalı)"
+
+
+_PARA_ISLEMLERI = ("Tahsilat", "Ödeme", "İade")
+
+
+def satir_aciklamasi(s: "HesapSatiri") -> str:
+    """Ekstre "Açıklama" sütunu: ürünler ya da açıklama; para hareketinde nereden/nereye
+    (Nakit, Banka (Ad), QNBpay…) önde."""
+    icerik = s.icerik
+    if s.nasil and s.islem.split(" · ")[-1] in _PARA_ISLEMLERI and s.nasil not in icerik:
+        return f"{s.nasil} — {icerik}" if icerik else s.nasil
+    return icerik
 
 
 def hesap_hareketleri(repo: Repo, cari_id: str, baslangic: date | None = None,
@@ -550,8 +576,8 @@ def hesap_hareketleri(repo: Repo, cari_id: str, baslangic: date | None = None,
             sol=yuvarla(sol), sag=yuvarla(sag), kalan=i.bakiye, iptal=i.iptal))
     return HesapHareketleri(
         cari_ad=d.cari_ad, cari_tip=d.cari_tip,
-        sol_baslik="Satış / borç" if musteri else "Aldığımız mal / borç",
-        sag_baslik="Aldığımız para" if musteri else "Ödediğimiz para",
+        sol_baslik="Satış / borç" if musteri else "Alış / borç",
+        sag_baslik="Tahsilat" if musteri else "Ödeme",
         devir=d.devir, satirlar=satirlar, toplam_sol=yuvarla(t_sol), toplam_sag=yuvarla(t_sag),
         kalan=d.son_bakiye, donem_var=baslangic is not None)
 

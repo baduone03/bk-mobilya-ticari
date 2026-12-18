@@ -45,7 +45,7 @@ def test_tamami_cariye_aktarilir_komisyon_bizden(repo, ortam):
     assert taksit.acik_taksitler(repo, m)[0].odenen == D("1000.00")
     # tedarikçi ekstresinde ödeme görünür
     e = dokum.hesap_hareketleri(repo, t)
-    assert any(x.islem == "Para ödedik" and x.sag == D("1000.00") for x in e.satirlar)
+    assert any(x.islem == "Ödeme" and x.sag == D("1000.00") for x in e.satirlar)
     # aynı kimlikle tekrar: çift kayıt yok
     s2 = tahsilat.tahsilat(repo, K, cari_id=m, tutar=1000, odeme_hesabi="POS",
                            komisyon_orani="2,99", pos_aktarim_cari_id=t, islem_id=s.islem_id)

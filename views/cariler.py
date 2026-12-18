@@ -205,9 +205,10 @@ with tab_ekstre:
         musteri = e.cari_tip == "MUSTERI"
         with st.container(border=True):
             m1, m2 = st.columns(2)
-            m1.metric("Sattığımız" if musteri else "Aldığımız mal", tl(e.toplam_sol))
-            m2.metric("Aldığımız para" if musteri else "Ödediğimiz para", tl(e.toplam_sag))
-            st.markdown(f"**Kalan: {dokum.kalan_metni(e.kalan)}**"
+            m1.metric(e.sol_baslik, tl(e.toplam_sol))
+            m2.metric(e.sag_baslik, tl(e.toplam_sag))
+            st.markdown(f"**{'Dönem sonu bakiyesi' if e.donem_var else 'Güncel bakiye'}: "
+                        f"{dokum.guncel_bakiye_metni(e.kalan)}**"
                         + (f"  \n:gray[Dönem başında: {dokum.kalan_metni(e.devir)}]"
                            if e.donem_var else ""))
             if e.satirlar:
@@ -222,17 +223,20 @@ with tab_ekstre:
                        "kutusu (sil) ve o işlemin fişi (ne, ne zaman, ne kadar) açılır.")
             esec = silinebilir_tablo(
                 pd.DataFrame([{
-                    "Tarih": gosterim(s.tarih), "İşlem": s.islem, "Ne": s.icerik,
+                    "Tarih": gosterim(s.tarih), "İşlem": s.islem,
+                    "Açıklama": dokum.satir_aciklamasi(s),
                     e.sol_baslik: tl(s.sol) if s.sol else "",
                     e.sag_baslik: tl(s.sag) if s.sag else "",
-                    "Kalan": "" if s.iptal else dokum.kalan_metni(s.kalan),
-                    "Nasıl": s.nasil, "İşlem no": s.islem_id,
+                    "Kalan": "" if s.iptal else tl(abs(s.kalan)),
+                    "Durum": "" if s.iptal else dokum.durum_metni(s.kalan),
+                    "İşlem no": s.islem_id,
                 } for s in e.satirlar]),
                 f"ekstre_tablo_{eid}",
                 [("" if s.iptal else s.islem_id) for s in e.satirlar],
                 column_config={
-                    "Ne": st.column_config.TextColumn(
-                        "Ne", width="medium", help="Alınan/satılan ürünler ve adetleri"),
+                    "Açıklama": st.column_config.TextColumn(
+                        "Açıklama", width="medium",
+                        help="Ürünler ve adetleri ya da paranın nereden geldiği"),
                 },
             )
             if len(esec) == 1:
@@ -245,9 +249,9 @@ with tab_ekstre:
                     st.markdown(f"#### 🧾 {dokum.fis_basligi(oi)} · {gosterim(oi.tarih)}")
                     fis_goster(od, oi, f"islem_ozet_{oi.islem_id}")
         st.caption(("Satış / borç: sattığımız mal (peşin satışta aynı satırda parası da "
-                    "görünür). Aldığımız para: tahsilatlar ve peşinatlar.") if musteri else
-                   ("Aldığımız mal: alışlar (peşin alışta aynı satırda ödemesi de görünür). "
-                    "Ödediğimiz para: tedarikçiye yaptığımız ödemeler."))
+                    "görünür). Tahsilat: müşteriden aldığımız para ve peşinatlar.") if musteri
+                   else ("Alış / borç: aldığımız mal (peşin alışta aynı satırda ödemesi de "
+                         "görünür). Ödeme: tedarikçiye yaptığımız ödemeler."))
 
     # ---- Son alışveriş: yalnızca ne alınıp satıldı, ne zaman, bedeli ----
     st.divider()

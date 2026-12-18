@@ -3,6 +3,8 @@ import re
 import zlib
 from datetime import timedelta
 
+import pytest
+
 from services import dokum, satis
 from services.fis_pdf import fis_pdf, fis_pdf_adi
 from tests.yardimci import K, katalog, musteri
@@ -56,3 +58,32 @@ def test_ekstre_pdf_uretilir_sade(repo):
     # Hareketsiz cari de PDF verir
     bos = dokum.hesap_hareketleri(repo, musteri(repo, ad="Boş Cari"))
     assert ekstre_pdf(bos).startswith(b"%PDF")
+
+
+def test_ekstre_pdf_profesyonel_basliklar(repo):
+    """Ekstre: Açıklama, Tahsilat, Kalan, Durum sütunları; 'Aldığımız para', 'Nasıl' ve
+    'Para aldık' yok; sağ altta Güncel bakiye (Bize borçlu)."""
+    from services import tahsilat
+    from services.fis_pdf import ekstre_pdf
+
+    _, a, _ = katalog(repo, stoklar=(5, 5))
+    m = musteri(repo, ad="Lazev Mobilya", tel="05321112233", adres="Atakum")
+    satis.acik_hesap_satis(repo, K, cari_id=m, vade=bugun() + timedelta(days=30),
+                           satirlar=[{"varyant_id": a, "adet": 2, "birim_fiyat": 1500}])
+    tahsilat.tahsilat(repo, K, cari_id=m, tutar=1000, odeme_hesabi="NAKIT")
+    e = dokum.hesap_hareketleri(repo, m)
+    assert [s.islem for s in e.satirlar] == ["Satış", "Tahsilat"]
+    assert e.sag_baslik == "Tahsilat"
+    assert dokum.satir_aciklamasi(e.satirlar[1]).startswith("Nakit")
+    assert dokum.guncel_bakiye_metni(e.kalan) == "2.000,00 ₺ (Bize borçlu)"
+    import shutil
+    import subprocess
+    if not shutil.which("pdftotext"):
+        pytest.skip("pdftotext yok: PDF metni okunamıyor")
+    metin = subprocess.run(["pdftotext", "-", "-"], input=ekstre_pdf(e),
+                           capture_output=True, check=True).stdout.decode()
+    for v in ("Açıklama", "Tahsilat", "Kalan", "Durum", "Güncel bakiye",
+              "2.000,00 ₺ (Bize borçlu)"):
+        assert v in metin, v
+    for yok in ("Aldığımız para", "Nasıl", "Para aldık"):
+        assert yok not in metin, yok
