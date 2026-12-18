@@ -21,6 +21,7 @@ from services import (
     fis_pdf,
     gider,
     kasa,
+    rapor,
     satis,
     stok,
     tahsilat,
@@ -29,7 +30,7 @@ from services import (
 from services import banka as banka_srv
 from services import kart as kart_srv
 from services import odeme as odeme_srv
-from services.ortak import IsKuraliHatasi, aktif_mi, islem_durumu, satirlari_coz
+from services.ortak import IsKuraliHatasi, islem_durumu, satirlari_coz
 from utils.para import tl, tutar_coz
 from utils.tarih import bugun, gosterim
 from views.ortak import (
@@ -611,19 +612,17 @@ def gider_ekrani() -> None:
                                 f"{yer_metni(hesap_g, karsi_g)}"),
             temizle=lambda: surum_artir("gider"))
 
-    son = [i for i in R.read(schema.ISLEMLER) if i["tip"] == "GIDER"][-5:]
+    # Yalnızca geçerli (silinmemiş) son 5 gider: silinen gider listeden kalkar.
+    son = rapor.gider_listesi(R)[:5]
     if son:
         st.caption("Son giderler")
-        son = list(reversed(son))
         silinebilir_tablo(pd.DataFrame([{
-            "Tarih": gosterim(i["tarih"]), "Kategori": i["gider_kategori"],
-            "Tutar": tl(i["toplam"]), "Hesap": (AKTAR_AD if i["odeme_hesabi"] == AKTAR
-                      else kart_srv.hesap_adi(R, i["odeme_hesabi"])),
-            "Durum": f"İptal edildi ({i['iptal_ref']})" if aktif_mi(i["iptal"]) else "Geçerli",
-            "Açıklama": i["aciklama"],
-        } for i in son]), "son_giderler", [str(i["islem_id"]) for i in son])
-        st.caption("İptal edilen (silinen) giderler kasaya ve raporlara yansımaz. Silmek için "
-                   "satır başındaki kutucuğu işaretleyin; tablonun altında işlem kutusu açılır.")
+            "Tarih": gosterim(g.tarih), "Kategori": g.kategori, "Tutar": tl(g.tutar),
+            "Nasıl": g.nasil, "Açıklama": g.aciklama,
+        } for g in son]), "son_giderler", [g.islem_id for g in son])
+        st.caption("Yanlış girilen gideri silmek için satır başındaki kutucuğu işaretleyin; "
+                   "tablonun altında işlem kutusu açılır. Silinen gider listeden kalkar, kasaya "
+                   "ve raporlara yansımaz.")
 
 
 # ---------------------------------------------------------------------------

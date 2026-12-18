@@ -228,3 +228,4 @@ __marimo__/
 __pycache__/
 .venv/
 *.xlsx
+node_modules/

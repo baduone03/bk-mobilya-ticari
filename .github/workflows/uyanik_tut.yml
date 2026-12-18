@@ -1,0 +1,44 @@
+# Streamlit Cloud uygulamasını uyanık tutar (ücretsiz planda ~12 saat ziyaretsiz kalan
+# uygulama uyutulur). Her 6 saatte bir uygulamayı gerçek bir tarayıcıyla açar; uyuyorsa
+# "Yes, get this app back up!" düğmesine basıp açılmasını bekler.
+#
+# Gerekli: depo sırrı UYGULAMA_ADRESI = uygulamanın adresi (https://….streamlit.app).
+# Elle çalıştırma: Actions > "Uygulamayı uyanık tut" > Run workflow.
+name: Uygulamayı uyanık tut
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"   # her 6 saatte bir (UTC 00:23, 06:23, 12:23, 18:23)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write   # zamanlanmış çalışmanın 60 gün sessizlikten sonra kapanmaması için
+
+concurrency:
+  group: uyanik-tut
+  cancel-in-progress: false
+
+jobs:
+  uyandir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - name: Tarayıcı kütüphanesi
+        run: npm install --no-save --no-package-lock --no-audit --no-fund playwright-core@1
+      - name: Uygulamayı aç (uyuyorsa uyandır)
+        env:
+          UYGULAMA_ADRESI: ${{ secrets.UYGULAMA_ADRESI }}
+          CHROME_YOLU: /usr/bin/google-chrome   # çalıştırıcıda hazır Chrome
+        run: node scripts/uyanik_tut.mjs
+      - name: Zamanlamayı açık tut
+        # GitHub, 60 gün hiç değişiklik olmayan herkese açık depolarda zamanlanmış
+        # çalışmaları kapatır; bu adım iş akışını yeniden etkin olarak işaretler.
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/uyanik_tut.yml/enable"
