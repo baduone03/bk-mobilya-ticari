@@ -196,9 +196,8 @@ with tab_ekstre:
                        format_func=lambda i: f"{emap[i].etiket} — {TIP_AD.get(emap[i].tip, '')}")
     bas, bit = takvim("ekstre", gun=90, tum_gecmis=True)
     tum_gecmis = bas is None
-    iptal_goster = st.toggle("İptal edilenleri göster", value=False, key="ekstre_iptal")
     try:
-        e = dokum.hesap_hareketleri(R, eid, bas, bit, iptaller=iptal_goster)
+        e = dokum.hesap_hareketleri(R, eid, bas, bit, iptaller=False)
     except (ValueError, IsKuraliHatasi) as hata:
         st.error(str(hata))
     else:

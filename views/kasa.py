@@ -64,12 +64,9 @@ with tab_hareket:
             if banka_filtre is not None:
                 st.caption(f"🏦 {b_secenek[b_sec]} bakiyesi: "
                            f"{tl(b_bakiye.get(banka_filtre, 0))}")
-    iptal_goster = st.toggle("İptal edilenleri göster", key="kasa_iptal",
-                             help="Kapalıyken iptal edilen işlem ve iptal kaydı listede görünmez; "
-                                  "bakiyeler değişmez.")
     try:
         d = rapor.kasa_dokumu(R, hesap=hesap or None, baslangic=bas, bitis=bit,
-                              iptaller=iptal_goster, banka=banka_filtre)
+                              iptaller=False, banka=banka_filtre)
     except ValueError as e:
         st.error(str(e))
     else:

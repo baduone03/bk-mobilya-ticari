@@ -237,11 +237,7 @@ with tab_hareket:
                            format_func=lambda i: hmap[i].etiket + ("" if hmap[i].aktif else " (pasif)"))
         if hid:
             st.metric("Şu an depoda", hmap[hid].stok)
-            iptal_goster = st.toggle(
-                "İptal edilenleri göster", key="stok_hareket_iptal",
-                help="Kapalıyken iptal edilen işlemin hareketi ve iptal (geri alma) hareketi "
-                     "listede görünmez. Kayıtlar silinmez; 'Kalan' değişmez.")
-            gecmis = stok.hareket_gecmisi(R, hid, iptaller=iptal_goster)
+            gecmis = stok.hareket_gecmisi(R, hid, iptaller=False)
             if not gecmis:
                 st.caption("Bu ürünün hareketi yok.")
             else:
