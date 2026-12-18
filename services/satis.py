@@ -81,7 +81,9 @@ def stok_kontrolu(repo: Repo, satirlar: list[SatirGirdisi], *,
 
 
 def _musteri(repo: Repo, cari_id: str | None) -> dict:
-    cid = metin(cari_id) or schema.PERAKENDE_CARI_ID
+    cid = metin(cari_id)
+    if not cid:
+        raise IsKuraliHatasi("Satışta müşteri seçmek zorunludur.")
     c = repo.find(schema.CARILER, cid)
     if c is None:
         raise IsKuraliHatasi("Müşteri bulunamadı.")
@@ -89,6 +91,14 @@ def _musteri(repo: Repo, cari_id: str | None) -> dict:
     if metin(c["tip"]) != "MUSTERI":
         raise IsKuraliHatasi("Satışta yalnızca müşteri tipindeki cariler seçilebilir.")
     return c
+
+
+def _musteri_istege_bagli(repo: Repo, cari_id: str | None) -> dict:
+    """Peşin satışta müşteri isteğe bağlıdır; seçilmezse işlem carisiz yazılır
+    (Perakende Müşteri kullanıcı isteğiyle kaldırıldı)."""
+    if not metin(cari_id):
+        return {"cari_id": "", "ad": "Müşterisiz satış", "adres": ""}
+    return _musteri(repo, cari_id)
 
 
 def _musteri_zorunlu(repo: Repo, cari_id: str | None) -> dict:
@@ -133,13 +143,13 @@ def pesin_satis(repo: Repo, kullanici: str, *, satirlar, odeme_hesabi: str,
                 teslimat: TeslimatGirdisi | None = None, eksi_stok_izni: bool | None = None,
                 aktarim_cari_id: str | None = None,
                 zaman: datetime | None = None, islem_id: str) -> str:
-    """PEŞİN: müşteri opsiyonel (boşsa Perakende Müşteri); kasa + toplam.
+    """PEŞİN: müşteri opsiyonel (boşsa işlem carisiz yazılır); kasa + toplam.
 
     odeme_hesabi = CARI: müşterinin parası doğrudan başka bir cariye gitti; kasa yerine
     o cariye borç + toplam yazılır."""
     girdiler = satirlari_coz(satirlar, fiyat_sifir_olabilir=True)
     ozet = ozet_hesapla(girdiler, indirim)
-    musteri = _musteri(repo, cari_id)
+    musteri = _musteri_istege_bagli(repo, cari_id)
     karsi = None
     if aktarim.aktarim_mi(odeme_hesabi):
         hesap = aktarim.CARI

@@ -7,7 +7,7 @@ import pytest
 from core import schema
 from services import cari, devir, iptal, rapor, tahsilat, taksit
 from services.ortak import IsKuraliHatasi
-from tests.yardimci import K, kasa, musteri, tedarikci
+from tests.yardimci import K, eski_perakende, kasa, musteri, tedarikci
 from utils.tarih import bugun
 
 D = Decimal
@@ -122,5 +122,6 @@ def test_tedarikciye_taksit_acilamaz_ve_perakende_reddedilir(repo):
     with pytest.raises(IsKuraliHatasi, match="yalnızca bize borçlu müşteri"):
         devir.devir(repo, K, cari_id=t, tutar=100, bize_borclu=True,
                     taksit_sayisi=2, ilk_vade=bugun())
+    eski_perakende(repo)
     with pytest.raises(IsKuraliHatasi, match="Perakende"):
         devir.devir(repo, K, cari_id=schema.PERAKENDE_CARI_ID, tutar=100, bize_borclu=True)

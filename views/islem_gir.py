@@ -538,7 +538,7 @@ def tahsilat_ekrani() -> None:
                      if komisyon > 0 else "")
                     + f"{yer} geçen **gelir**: {tl(t_tutar - komisyon)}")
     if t_hesap == schema.CARI_AKTARIM:
-        # Tedarikçiler önce; müşterinin kendisi ve Perakende Müşteri hariç.
+        # Tedarikçiler önce; müşterinin kendisi hariç.
         hmap = {c.cari_id: c for c in sorted(
             (c for c in cariler if c.cari_id != tcid and not cari.sabit_mi(c.cari_id)),
             key=lambda c: (c.tip != "TEDARIKCI", c.ad.casefold()))}
@@ -713,7 +713,7 @@ def odeme_ekrani() -> None:
 # ---------------------------------------------------------------------------
 # DEVİR (programdan önceki borç / alacak)
 # ---------------------------------------------------------------------------
-DEVIR_TURLERI = ["Cari", "Stok", "Kasa / Banka"]
+DEVIR_TURLERI = ["Cari", "Stok", "Kasa / Banka", "Yıl sonu"]
 
 
 def devir_ekrani() -> None:
@@ -721,12 +721,53 @@ def devir_ekrani() -> None:
     st.session_state.setdefault("devir_tur", DEVIR_TURLERI[0])
     tur = st.segmented_control("Devir türü", DEVIR_TURLERI, key="devir_tur",
                                format_func={"Cari": "👥 Cari", "Stok": "📦 Stok",
-                                            "Kasa / Banka": "🏦 Kasa / Banka"}.get)
+                                            "Kasa / Banka": "🏦 Kasa / Banka",
+                                            "Yıl sonu": "📅 Yıl sonu"}.get)
     if tur is None:
         tur = st.session_state.get("_son_devir_tur", DEVIR_TURLERI[0])
     st.session_state["_son_devir_tur"] = tur
     {"Cari": cari_devir_ekrani, "Stok": stok_devir_ekrani,
-     "Kasa / Banka": kasa_devir_ekrani}.get(tur, cari_devir_ekrani)()
+     "Kasa / Banka": kasa_devir_ekrani,
+     "Yıl sonu": yil_sonu_ekrani}.get(tur, cari_devir_ekrani)()
+
+
+def yil_sonu_ekrani() -> None:
+    """Yıl sonu devir bakiyesi: bir yıldan ötekine devreden bakiyeler (bilgi amaçlı)."""
+    st.subheader("📅 Yıl sonu devir bakiyesi")
+    bu_yil = bugun().year
+    yillar = list(range(bu_yil, 2024, -1))
+    yil = st.selectbox("Yıl", yillar, key="yil_sonu_yil",
+                       format_func=lambda y: f"{y}'den {y + 1}'ye devir")
+    d = rapor.yil_sonu_devri(R, yil)
+    if d.bitti:
+        st.info(f"**{d.yil}'den {d.yil + 1}'ye devir bakiyesi** — 31.12.{d.yil} gün sonu "
+                f"itibarıyla {d.yil + 1} yılına devreden bakiyeler.")
+    else:
+        st.info(f"**{d.yil}'den {d.yil + 1}'ye devir bakiyesi** — {d.yil} henüz bitmedi; "
+                f"bugün ({gosterim(d.tarih)}) itibarıyla devredecek bakiyeler. Yıl bitince "
+                f"31.12.{d.yil} kapanışı görünür.")
+    st.caption("Bilgi amaçlıdır, kayıt yazmaz: program bakiyeleri yeni yıla kendiliğinden "
+               "devreder, ayrıca devir girmeniz gerekmez.")
+    m1, m2 = st.columns(2)
+    m1.metric("Kasa + banka", tl(d.kasa_toplam))
+    m2.metric("Stok (alış fiyatıyla)", tl(d.stok_degeri))
+    st.caption(f"Stokta {d.stok_adet} adet ürün")
+    m3, m4 = st.columns(2)
+    m3.metric("Bize borçlu", tl(d.bize_borclu))
+    m4.metric("Biz borçluyuz", tl(d.biz_borcluyuz))
+
+    st.markdown("**Kasa / Banka**")
+    st.dataframe(pd.DataFrame([{"Hesap": ad, "Devreden": tl(b)} for ad, b in d.hesaplar]),
+                 hide_index=True, width="stretch")
+    st.markdown("**Cariler**")
+    if not d.cariler:
+        st.caption("Devreden cari bakiyesi yok.")
+    else:
+        st.dataframe(pd.DataFrame([{
+            "Cari": c.ad, "Tip": "Müşteri" if c.tip == "MUSTERI" else "Tedarikçi",
+            "Durum": "Bize borçlu" if c.bakiye > 0 else "Biz borçluyuz",
+            "Devreden": tl(abs(c.bakiye)),
+        } for c in d.cariler]), hide_index=True, width="stretch")
 
 
 def stok_devir_ekrani() -> None:

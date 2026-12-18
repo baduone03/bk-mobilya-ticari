@@ -608,8 +608,8 @@ class SheetsRepo(Repo):
 # Kurulum (idempotent) — scripts/init_sheets.py ve demo modu kullanır
 # ---------------------------------------------------------------------------
 def semayi_hazirla(repo: Repo, sekmeler: Iterable[str] | None = None) -> dict[str, str]:
-    """Eksik sekmeleri oluşturur, başlıkları yazar, eksik varsayılan ayarları ve
-    Perakende Müşteri carisini ekler.
+    """Eksik sekmeleri oluşturur, başlıkları yazar, eksik varsayılan ayarları ekler;
+    eski tablolardaki Perakende Müşteri carisini "silindi" işaretler.
 
     Mevcut veriye dokunmaz; tekrar tekrar çalıştırılabilir.
     """
@@ -622,20 +622,22 @@ def semayi_hazirla(repo: Repo, sekmeler: Iterable[str] | None = None) -> dict[st
         if eksik:
             repo.append_rows(schema.AYARLAR, eksik)
         rapor["varsayilan_ayarlar"] = f"{len(eksik)} eklendi" if eksik else "mevcut"
-    if repo.find(schema.CARILER, schema.PERAKENDE_CARI_ID) is None:
-        repo.append_rows(
-            schema.CARILER,
-            [{
-                "cari_id": schema.PERAKENDE_CARI_ID,
-                "tip": "MUSTERI",
-                "ad": schema.PERAKENDE_CARI_AD,
-                "notlar": "Sabit cari: peşin satışta müşteri seçilmezse kullanılır.",
-                "olusturma": simdi(),
-            }],
-        )
-        rapor["perakende_cari"] = "eklendi"
-    else:
-        rapor["perakende_cari"] = "mevcut"
+    # "Perakende Müşteri" kullanıcı isteğiyle sistemden kaldırıldı: artık oluşturulmaz.
+    # Eski tablolarda varsa kayıt silinmez, bir kez "silindi" (aktif = -1) işaretlenir.
+    if schema.CARILER in hedef:
+        pc = repo.find(schema.CARILER, schema.PERAKENDE_CARI_ID)
+        if pc is None:
+            rapor["perakende_cari"] = "yok"
+        elif str(pc.get("aktif", "")).strip() in ("-1", "-1.0"):
+            rapor["perakende_cari"] = "silinmiş"
+        else:
+            repo.uygula(
+                {schema.LOG: [{"zaman": iso_zaman(), "kullanici": "sistem", "eylem": "CARI_SIL",
+                               "kayit_id": schema.PERAKENDE_CARI_ID,
+                               "detay": schema.PERAKENDE_CARI_AD}]},
+                [(schema.CARILER, schema.PERAKENDE_CARI_ID, {"aktif": -1})],
+            )
+            rapor["perakende_cari"] = "silindi"
     return rapor
 
 

@@ -503,7 +503,7 @@ def islem_kutusu(ad: str, baslik: str):
             st.rerun()
 
 
-def silinebilir_tablo(df, ad: str, islem_idleri: list[str], **kw) -> list[int]:
+def silinebilir_tablo(df, ad: str, islem_idleri: list[str], *, ek=None, **kw) -> list[int]:
     """Satır başında kutucuklu işlem tablosu. Kutucuk işaretlenince tablonun hemen
     altında işlem kutusu açılır: "🗑 Sil" (onay penceresi) veya "Seçimi kaldır".
 
@@ -520,6 +520,8 @@ def silinebilir_tablo(df, ad: str, islem_idleri: list[str], **kw) -> list[int]:
                 _sil_penceresi(idler, ad)
             if not idler:
                 st.caption("Seçilen satırlarda silinecek kayıt yok.")
+            if ek is not None:
+                ek(idler)  # sayfaya özel ek düğmeler (ör. Banka'da hesap ekstresi)
     return satirlar
 
 

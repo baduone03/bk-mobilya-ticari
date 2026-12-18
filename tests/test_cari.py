@@ -6,6 +6,7 @@ import pytest
 from core import schema
 from services import cari
 from services.ortak import IsKuraliHatasi
+from tests.yardimci import eski_perakende
 
 K = "test@example.com"
 
@@ -57,7 +58,7 @@ def test_etiket_son_dort_hane(repo):
     a2 = cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ali Kaya", telefon="0533 444 55 66")
     etiketler = {c.cari_id: c.etiket for c in cari.cari_listesi(repo)}
     assert etiketler[a1] == "Ali Kaya (…2233)" and etiketler[a2] == "Ali Kaya (…5566)"
-    assert etiketler[schema.PERAKENDE_CARI_ID] == schema.PERAKENDE_CARI_AD
+    assert schema.PERAKENDE_CARI_ID not in etiketler  # Perakende Müşteri kaldırıldı
 
 
 def test_guncellemede_ayni_ad_telefon_engeli(repo):
@@ -75,18 +76,19 @@ def test_guncelle(repo):
     c = repo.find(schema.CARILER, cid)
     assert c["ad"] == "Kaya Mobilya A.Ş." and c["telefon"] == "03621112233"
     assert c["tip"] == "TEDARIKCI"
+    eski_perakende(repo)
     with pytest.raises(IsKuraliHatasi, match="sabit"):
         cari.cari_guncelle(repo, K, schema.PERAKENDE_CARI_ID, ad="X")
     with pytest.raises(IsKuraliHatasi, match="bulunamadı"):
         cari.cari_guncelle(repo, K, "YOK", ad="X")
 
 
-def test_liste_perakende_ilk_ve_tip_filtresi(repo):
+def test_liste_perakende_yok_ve_tip_filtresi(repo):
+    eski_perakende(repo)  # eski tabloda işaretsiz kalmış olsa da listede görünmez
     cari.cari_ekle(repo, K, tip="MUSTERI", ad="Zeynep")
     cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ahmet")
     cari.cari_ekle(repo, K, tip="TEDARIKCI", ad="Bora")
-    assert [c.ad for c in cari.cari_listesi(repo, "MUSTERI")] == [
-        schema.PERAKENDE_CARI_AD, "Ahmet", "Zeynep"]
+    assert [c.ad for c in cari.cari_listesi(repo, "MUSTERI")] == ["Ahmet", "Zeynep"]
     assert [c.ad for c in cari.cari_listesi(repo, "TEDARIKCI")] == ["Bora"]
 
 
@@ -205,6 +207,7 @@ def test_cari_sil_listelerden_kalkar_kayit_kalir(repo):
 def test_cari_sil_engelleri_ve_yeni_islem_engeli(repo):
     from services import devir, tahsilat
     r = repo
+    eski_perakende(r)
     with pytest.raises(IsKuraliHatasi, match="sabit"):
         cari.cari_sil(r, "test", schema.PERAKENDE_CARI_ID)
     cid = cari.cari_ekle(r, "test", tip="MUSTERI", ad="Borçlu")

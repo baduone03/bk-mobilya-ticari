@@ -25,6 +25,13 @@ def katalog(repo, *, stoklar=(5, 1)):
     return uid, a, b
 
 
+def eski_perakende(repo):
+    """Eski tablolardaki 'Perakende Müşteri' satırı (artık oluşturulmuyor)."""
+    repo.append_rows(schema.CARILER, [{
+        "cari_id": schema.PERAKENDE_CARI_ID, "tip": "MUSTERI", "ad": schema.PERAKENDE_CARI_AD}])
+    return schema.PERAKENDE_CARI_ID
+
+
 def musteri(repo, ad="Ayşe Yılmaz", tel="05321234567", adres="Atakum, Samsun"):
     return cari.cari_ekle(repo, K, tip="MUSTERI", ad=ad, telefon=tel, adres=adres)
 

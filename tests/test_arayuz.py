@@ -668,3 +668,35 @@ def test_son_giderlerde_silinen_gider_gorunmez(at):
     assert "Durum" not in tablo.columns
     assert "222,00 ₺" in set(tablo["Tutar"]) and "111,00 ₺" not in set(tablo["Tutar"])
     assert b
+
+
+def test_banka_hesap_ekstresi_carinin_ekstresini_acar(at):
+    """Banka > Hareketler: 'İptal edilenleri göster' yoktur; 'Hesap ekstresi' düğmesi
+    Cariler > Ekstre'yi seçilen işlemin carisiyle açar (AppTest tablo kutucuğunu
+    taklit edemez: düğmenin bıraktığı yönlendirme test edilir)."""
+    R = at.session_state["repo"]
+    m = _musteri(R)
+    at.switch_page("views/banka.py").run()
+    _hatasiz(at)
+    assert not any(t.label == "İptal edilenleri göster" for t in at.toggle)
+    at.session_state["_git_ekstre"] = m
+    at.switch_page("views/cariler.py").run()
+    _hatasiz(at)
+    assert at.selectbox(key="ekstre_cari").value == m
+    assert at.session_state["cari_sekme"] == "📄 Ekstre"
+
+
+def test_devirde_yil_sonu_devir_bakiyesi(at):
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("📒 Devir").run()
+    at.segmented_control(key="devir_tur").set_value("Yıl sonu").run()
+    _hatasiz(at)
+    assert any("Yıl sonu devir bakiyesi" in s.value for s in at.subheader)
+    yil = at.selectbox(key="yil_sonu_yil").value
+    assert any(f"{yil}'den {yil + 1}'ye devir bakiyesi" in i.value for i in at.info)
+
+
+def test_raporlarda_taksit_tahsilat_orani_yok(at):
+    at.switch_page("views/raporlar.py").run()
+    _hatasiz(at)
+    assert not any("Taksit tahsilat oranı" in m.label for m in at.metric)

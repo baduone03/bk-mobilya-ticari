@@ -449,3 +449,90 @@ def gider_listesi(repo: Repo, baslangic: date | None = None,
             tutar=yuvarla(i["toplam"]), nasil=nasil, aciklama=metin(i["aciklama"])))
     sonuc.sort(key=lambda g: g.tarih, reverse=True)
     return sonuc
+
+
+# ---------------------------------------------------------------------------
+# Yıl sonu devir bakiyesi (bilgi amaçlı; kayıt yazmaz)
+# ---------------------------------------------------------------------------
+@dataclass
+class DevirCari:
+    cari_id: str
+    ad: str
+    tip: str
+    bakiye: Decimal  # + bize borçlu, − biz borçluyuz
+
+
+@dataclass
+class YilSonuDevri:
+    yil: int
+    tarih: date                       # bakiyelerin alındığı gün (yıl sonu ya da bugün)
+    bitti: bool                       # yıl tamamlandı mı
+    hesaplar: list[tuple[str, Decimal]]  # (hesap adı, bakiye) — Nakit, POS, her banka
+    kasa_toplam: Decimal
+    cariler: list[DevirCari]          # bakiyesi 0 olmayanlar
+    bize_borclu: Decimal
+    biz_borcluyuz: Decimal
+    stok_adet: int
+    stok_degeri: Decimal              # adet × güncel alış fiyatı
+
+
+def yil_sonu_devri(repo: Repo, yil: int, *, bugun: date | None = None) -> YilSonuDevri:
+    """`yil` sonundan bir sonraki yıla devreden kasa/banka, cari ve stok bakiyeleri.
+
+    Yıl henüz bitmediyse bugüne kadarki bakiyeler verilir. İptal edilen işlemlerin
+    asıl ve ters hareketleri birbirini sıfırladığı için ayrıca süzülmez."""
+    from services import banka
+
+    bugun = bugun or bugun_()
+    yil_sonu = date(yil, 12, 31)
+    bitti = bugun > yil_sonu
+    son = yil_sonu if bitti else bugun
+
+    def dahil(h) -> bool:
+        t = tarih_coz(h["tarih"])
+        return t is not None and t <= son
+
+    kasa: dict[str, Decimal] = defaultdict(lambda: SIFIR)
+    bankalar: dict[str, Decimal] = defaultdict(lambda: SIFIR)
+    for k in repo.read(schema.KASA_HAREKETLERI):
+        if not dahil(k):
+            continue
+        hesap = metin(k["hesap"])
+        if hesap == "BANKA":
+            bankalar[metin(k.get("banka_id", ""))] += yuvarla(k["tutar"])
+        else:
+            kasa[hesap] += yuvarla(k["tutar"])
+    adlar = banka.banka_adlari(repo)
+    hesaplar = [("Nakit", yuvarla(kasa["NAKIT"])), ("QNBpay (POS)", yuvarla(kasa["POS"]))]
+    for bid, ad in adlar.items():
+        hesaplar.append((ad, yuvarla(bankalar.get(bid, SIFIR))))
+    if bankalar.get("", SIFIR) or not adlar:
+        hesaplar.append((banka.SECILMEMIS_AD if adlar else "Banka", yuvarla(bankalar.get("", SIFIR))))
+    kasa_toplam = yuvarla(sum((b for _, b in hesaplar), SIFIR))
+
+    cb: dict[str, Decimal] = defaultdict(lambda: SIFIR)
+    for h in repo.read(schema.CARI_HAREKETLERI):
+        if dahil(h):
+            cb[str(h["cari_id"])] += yuvarla(h["borc"]) - yuvarla(h["alacak"])
+    cariler = []
+    for c in repo.read(schema.CARILER):
+        b = yuvarla(cb.get(str(c["cari_id"]), SIFIR))
+        if b != 0:
+            cariler.append(DevirCari(str(c["cari_id"]), metin(c["ad"]), metin(c["tip"]), b))
+    cariler.sort(key=lambda c: (-c.bakiye, c.ad.casefold()))
+
+    adet: dict[str, int] = defaultdict(int)
+    for h in repo.read(schema.STOK_HAREKETLERI):
+        if dahil(h):
+            adet[str(h["varyant_id"])] += int(Decimal(str(h["miktar"] or 0)))
+    fiyat = {str(v["varyant_id"]): yuvarla(v["alis_fiyat"] or 0) for v in repo.read(schema.VARYANTLAR)}
+    stok_adet = sum(a for a in adet.values() if a > 0)
+    stok_degeri = yuvarla(sum((fiyat.get(v, SIFIR) * a for v, a in adet.items() if a > 0), SIFIR))
+
+    return YilSonuDevri(
+        yil=yil, tarih=son, bitti=bitti, hesaplar=hesaplar, kasa_toplam=kasa_toplam,
+        cariler=cariler,
+        bize_borclu=yuvarla(sum((c.bakiye for c in cariler if c.bakiye > 0), SIFIR)),
+        biz_borcluyuz=yuvarla(sum((-c.bakiye for c in cariler if c.bakiye < 0), SIFIR)),
+        stok_adet=stok_adet, stok_degeri=stok_degeri,
+    )

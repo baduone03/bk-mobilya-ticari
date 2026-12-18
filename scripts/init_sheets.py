@@ -1,7 +1,7 @@
 """Google Sheets tablosunu hazırlar (idempotent).
 
 - Eksik sekmeleri oluşturur ve başlık satırını yazar.
-- "Perakende Müşteri" sabit carisini (yoksa) ekler.
+- Eski tablolarda kalan "Perakende Müşteri" carisini bir kez "silindi" işaretler (oluşturmaz).
 - Mevcut veriye DOKUNMAZ. Başlığı şemadan farklı bir sekme varsa durur ve bildirir.
 
 Kullanım (repo kökünden):

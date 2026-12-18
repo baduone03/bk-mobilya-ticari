@@ -97,7 +97,7 @@ Yerelde, doldurulmuş `.streamlit/secrets.toml` ile bir kez çalıştırın:
 python scripts/init_sheets.py
 ```
 
-Eksik sekmeleri ve başlıkları oluşturur, varsayılan ayarları ve "Perakende Müşteri" carisini
+Eksik sekmeleri ve başlıkları oluşturur, varsayılan ayarları
 ekler. **Mevcut veriye dokunmaz**; yeni sürüm yeni sekme getirdiğinde tekrar çalıştırmanız
 yeterlidir. Tablodaki boş "Sayfa1" sekmesini isterseniz elle silebilirsiniz.
 
