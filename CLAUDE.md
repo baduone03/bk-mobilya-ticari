@@ -92,6 +92,7 @@ bk-mobilya-ticari/
 │   └── telefon.py          # 05xx -> 905xx, wa.me linki
 ├── scripts/
 │   ├── init_sheets.py      # sayfaları ve başlıkları oluşturur
+│   ├── uyanik_tut.mjs      # Streamlit Cloud uygulamasını açar, uyuyorsa uyandırır (GitHub Actions)
 │   └── seed_demo.py        # sahte demo veri (yalnızca test tablosuna)
 └── tests/
     └── test_*.py           # services/ için, MemoryRepo ile
@@ -269,6 +270,7 @@ Telefonda uygulama gibi kullanım ("Ana Ekrana Ekle"): `static/` klasöründeki 
 - İşlem yazımı: `uygula` → tek `batchUpdate` (appendCells + updateCells, metin `stringValue`, sayı `numberValue`; formül yorumlanmaz).
 - Kota hatası (429) alınırsa üstel bekleme ile en fazla 3 deneme.
 - `MemoryRepo`: aynı arayüz, sözlük tabanlı; testlerde ve `APP_MODE=demo` ile yerel denemede kullanılır.
+- UYANIK TUTMA: ücretsiz Streamlit Cloud ~12 saat ziyaretsiz kalan uygulamayı uyutur. `.github/workflows/uyanik_tut.yml` her 6 saatte bir (ve elle "Run workflow") `scripts/uyanik_tut.mjs`'i çalıştırır: uygulamayı gerçek tarayıcıyla (çalıştırıcıdaki Chrome + `playwright-core`, yalnızca iş akışında kurulur, uygulama bağımlılığı DEĞİL) açar, "Yes, get this app back up!" düğmesi varsa basar, uygulama yüklenene kadar (en çok 5 dk) bekler; giriş yapmaz. Adres depo sırrı `UYGULAMA_ADRESI`'nden okunur (koda/günlüğe yazılmaz). Zamanlanmış çalışmada iş akışı API ile yeniden etkinleştirilir (herkese açık depoda 60 gün sessizlikte kapanmasın). Ücretsizdir (herkese açık depoda Actions dakikası ücretsiz).
 - `scripts/init_sheets.py`: eksik sekmeleri oluşturur, başlıkları yazar, "Perakende Müşteri" carisini ekler. Mevcut veriye dokunmaz (idempotent).
 
 ## 9. Geliştirme fazları

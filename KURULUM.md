@@ -215,6 +215,18 @@ tekrar giriş istememesi beklenir (bkz. 9. adım).
 Uygulama uzun süre kullanılmazsa Streamlit Cloud onu uyutur; açarken "Yes, get this app
 back up" düğmesine basmak yeterlidir, veriler Google Sheets'te durduğu için kaybolmaz.
 
+### Uygulamayı uyanık tutma (GitHub ile, ücretsiz)
+
+Depodaki `.github/workflows/uyanik_tut.yml` her 6 saatte bir uygulamayı açar; uyuyorsa
+uyandırır. Bir kez şu ayar yapılır:
+
+1. GitHub'da depo → **Settings** → **Secrets and variables** → **Actions** →
+   **New repository secret**.
+2. Name: `UYGULAMA_ADRESI`, Secret: uygulamanın adresi (`https://UYGULAMA-ADI.streamlit.app`)
+   → **Add secret**.
+3. **Actions** sekmesi → solda **Uygulamayı uyanık tut** → **Run workflow** ile bir kez
+   deneyin; yeşil tik "Uygulama zaten uyanıktı" ya da "Uygulama uyandırıldı" demektir.
+
 ## Güncelleme ve bakım
 
 - Kodda yapılan değişiklik GitHub'da `main` dalına birleştirildiğinde Streamlit Cloud
