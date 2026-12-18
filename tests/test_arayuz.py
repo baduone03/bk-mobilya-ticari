@@ -650,3 +650,21 @@ def test_kasa_hareketlerinde_banka_secilince_banka_sorulur(at):
     at.segmented_control(key="kasa_banka").select(z).run()
     assert not [d for d in at.dataframe if "Saat" in d.value.columns]   # Ziraat'te hareket yok
     assert any("Bu aralıkta hareket yok" in i.value for i in at.info)
+
+
+def test_son_giderlerde_silinen_gider_gorunmez(at):
+    """İşlem Gir > Gider > Son giderler: silinen (iptal edilen) gider listeden kalkar."""
+    R = at.session_state["repo"]
+    from services import gider as gider_srv
+    from services import iptal as iptal_srv
+    a = gider_srv.gider(R, "test@example.com", kategori="Kira", tutar=111, odeme_hesabi="NAKIT")
+    b = gider_srv.gider(R, "test@example.com", kategori="Elektrik", tutar=222,
+                        odeme_hesabi="NAKIT")
+    iptal_srv.iptal_et(R, "test@example.com", a, "")
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
+    _hatasiz(at)
+    tablo = [d.value for d in at.dataframe if "Nasıl" in d.value.columns][0]
+    assert "Durum" not in tablo.columns
+    assert "222,00 ₺" in set(tablo["Tutar"]) and "111,00 ₺" not in set(tablo["Tutar"])
+    assert b
