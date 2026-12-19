@@ -183,3 +183,15 @@ def test_yil_sonu_devri(repo):
     assert d.bize_borclu == Decimal("600.00") and d.biz_borcluyuz == 0
     d2 = rapor.yil_sonu_devri(repo, 2027, bugun=date(2027, 2, 1))
     assert not d2.bitti and d2.cariler[0].bakiye == Decimal("500.00")
+
+
+def test_bos_secilmemis_banka_gorunmez(repo):
+    """Banka tanımlanmadan girilen BANKA kaydı silindiyse 'Banka (seçilmemiş)' çıkmaz;
+    geçerli kaydı varsa görünür."""
+    from services import banka, gider, iptal
+    g = gider.gider(repo, K, kategori="Kira", tutar=100, odeme_hesabi="BANKA")
+    assert banka.banka_bakiyeleri(repo)[""] == Decimal("-100.00")
+    iptal.iptal_et(repo, K, g, "")
+    z = banka.banka_ekle(repo, K, ad="Ziraat")
+    assert "" not in banka.banka_bakiyeleri(repo)
+    assert set(banka.banka_bakiyeleri(repo)) <= {z}

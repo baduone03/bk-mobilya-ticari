@@ -37,13 +37,23 @@ def _aktif(deger) -> bool:
 
 
 def banka_bakiyeleri(repo: Repo) -> dict[str, Decimal]:
-    """banka_id -> bakiye. Banka seçilmemiş BANKA hareketleri "" anahtarında."""
+    """banka_id -> bakiye. Banka seçilmemiş BANKA hareketleri "" anahtarında; o grup
+    boşsa (geçerli, iptal edilmemiş hareketi yok) hiç verilmez (kullanıcı isteği)."""
     b: dict[str, Decimal] = {}
+    secilmemis_gecerli = False
+    iptal = None
     for k in repo.read(schema.KASA_HAREKETLERI):
         if metin(k["hesap"]) != "BANKA":
             continue
         bid = metin(k.get("banka_id", ""))
         b[bid] = b.get(bid, SIFIR) + yuvarla(k["tutar"])
+        if not bid and not secilmemis_gecerli:
+            if iptal is None:
+                iptal = {str(i["islem_id"]) for i in repo.read(schema.ISLEMLER)
+                         if str(i.get("iptal", "")).strip() in ("1", "1.0")}
+            secilmemis_gecerli = str(k["islem_id"]) not in iptal
+    if "" in b and not secilmemis_gecerli and b[""] == 0:
+        del b[""]
     return {k: yuvarla(v) for k, v in b.items()}
 
 
