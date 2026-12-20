@@ -176,7 +176,7 @@ BANKA HESAPLARI (`services/banka.py`, kullanıcı isteği): Banka > Bankalar sek
 
 ÖDEME (tedarikçiye para): kasa − tutar, cari borç + tutar.
 
-GİDER: kasa − tutar, `gider_kategori` (Kira, Elektrik, Nakliye, Maaş, Diğer…). Cari yok. Gider ekranında Ödeme hesabı seçenekleri Nakit / Banka / Cariye aktar'dır; POS kullanıcı isteğiyle GÖSTERİLMEZ (`cikis_hesabi_sec(..., pos=False)`; servis ve eski POS giderleri, POS komisyonu dahil, aynen çalışır).
+GİDER: kasa − tutar, `gider_kategori` (Kira, Elektrik, Nakliye, Maaş, Diğer…). Cari yok. Gider ekranında Ödeme hesabı seçenekleri YALNIZCA Nakit / Banka'dır; POS ve Cariye aktar kullanıcı isteğiyle GÖSTERİLMEZ (`cikis_hesabi_sec(..., pos=False)`, `aktarim_key` verilmez; servis ve eski POS/cariye aktarılmış giderler, POS komisyonu dahil, aynen çalışır).
 
 AÇILIŞ BAKİYESİ (ACILIS): NAKIT/BANKA/POS için başlangıç bakiyesi. Yalnızca kasa + tutar yazar (cari/stok yok); `odeme_hesabi` = hesap. Seçilen tarihin 00:00'ına yazılır (ileri tarih olamaz). Her hesap için tek geçerli açılış olur; değiştirmek için önce iptal edilir.
 

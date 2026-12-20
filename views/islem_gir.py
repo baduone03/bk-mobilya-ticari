@@ -600,7 +600,7 @@ def gider_ekrani() -> None:
                             help="Kategoriler Ayarlar ekranından düzenlenir.")
     tutar_g = tutar_girisi("Tutar *", key=f"gid_tutar_{v}")
     hesap_g, asim_g, karsi_g = cikis_hesabi_sec("Ödeme hesabı *", f"gid_hesap_{v}", tutar_g,
-                                                aktarim_key=f"gid_aktar_{v}", pos=False)
+                                                pos=False)
     aciklama_g = st.text_input("Açıklama", key=f"gid_aciklama_{v}")
     with alt_cubuk("gider"):
         kayit_dugmesi(

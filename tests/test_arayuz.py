@@ -288,23 +288,26 @@ def test_tahsilat_pos_komisyonu(at):
     assert any("Bu aralıkta gider yok" in i.value for i in at.info)
 
 
-def test_gider_ve_pesin_satis_cariye_aktar(at):
-    """Gider ve peşin satışta "Cariye aktar": kasa değişmez, seçilen carinin bakiyesi değişir."""
+def test_odemede_cariye_aktar(at):
+    """Ödeme ekranında "Cariye aktar": kasa değişmez, iki carinin bakiyesi değişir.
+    (Gider ekranında Cariye aktar kullanıcı isteğiyle yok.)"""
     from tests.yardimci import kasa as kasa_bakiye
     R = at.session_state["repo"]
     t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
-    tb, kb = cari.bakiye(R, t), kasa_bakiye(R)
+    m = _musteri(R)
+    tb, mb, kb = cari.bakiye(R, t), cari.bakiye(R, m), kasa_bakiye(R)
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
-    at.text_input(key="gid_tutar_0").input("300").run()
-    at.radio(key="gid_hesap_0").set_value("CARI").run()
-    assert _dugme(at, "Gideri kaydet").disabled              # cari seçilmeden kaydedilmez
-    at.selectbox(key="gid_aktar_0").set_value(t).run()
+    at.segmented_control(key="islem_secim").set_value("📤 Ödeme").run()
+    at.selectbox(key="odm_tedarikci_0").set_value(t).run()
+    at.text_input(key=f"odm_tutar_{t}_0").input("300").run()
+    at.radio(key="odm_hesap_0").set_value("CARI").run()
+    assert _dugme(at, "kaydet").disabled                     # cari seçilmeden kaydedilmez
+    at.selectbox(key=f"odm_aktar_{t}_0").set_value(m).run()
     _hatasiz(at)
-    _dugme(at, "Gideri kaydet").click().run()
+    _dugme(at, "kaydet").click().run()
     _hatasiz(at)
-    assert cari.bakiye(R, t) == tb - 300 and kasa_bakiye(R) == kb
-    assert any("hesabına aktarıldı" in s.value for s in at.success)
+    assert cari.bakiye(R, t) == tb + 300 and cari.bakiye(R, m) == mb - 300
+    assert kasa_bakiye(R) == kb
 
 
 def test_stok_sekmeleri_ve_hareketler(at):
@@ -715,9 +718,9 @@ def test_hicbir_ekranda_iptal_edilenleri_goster_yok(at):
     assert not any(t.label == "İptal edilenleri göster" for t in at.toggle)
 
 
-def test_giderde_pos_secenegi_yok(at):
+def test_giderde_pos_ve_cariye_aktar_yok(at):
     at.switch_page("views/islem_gir.py").run()
     at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
     _hatasiz(at)
     r = next(x for x in at.radio if x.key.startswith("gid_hesap_"))
-    assert "POS" not in r.options and "Nakit" in r.options and "Banka" in r.options
+    assert r.options == ["Nakit", "Banka"]   # POS ve Cariye aktar yok
