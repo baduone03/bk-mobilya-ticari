@@ -132,3 +132,34 @@ def test_her_yazma_loglanir(repo, urun):
     eylemler = [l["eylem"] for l in repo.read(schema.LOG)]
     assert eylemler == ["URUN_EKLE", "VARYANT_EKLE", "FIYAT_GUNCELLE", "STOK_DUZELTME"]
     assert all(l["kullanici"] == K for l in repo.read(schema.LOG))
+
+
+def test_stok_ekstresi_donem_ve_iptal():
+    """Ekstre: devreden, alış, satış, diğer, kalan; iptal edilen işlem sayılmaz."""
+    from datetime import date, datetime
+    from decimal import Decimal as D
+
+    from core.repo import MemoryRepo
+    from services import alis, iptal, satis, stok
+    from utils.tarih import TZ
+    repo = MemoryRepo()
+    K = "test@example.com"
+    vid = stok.urun_ekle_tam(repo, K, ad="Koltuk", alis_fiyat=1000, satis_fiyat=2000,
+                             acilis_stogu=5)
+    from tests.yardimci import tedarikci, musteri
+    t, m = tedarikci(repo), musteri(repo)
+    eski = datetime(2026, 1, 10, 12, tzinfo=TZ)
+    alis.alis(repo, K, cari_id=t, satirlar=[{"varyant_id": vid, "adet": 3, "birim_fiyat": 1000}],
+              pesin=False, zaman=eski)
+    satis.acik_hesap_satis(repo, K, cari_id=m, satirlar=[{"varyant_id": vid, "adet": 2,
+                                                           "birim_fiyat": 2000}], vade=date(2026, 12, 31))
+    iptal_edilen = satis.acik_hesap_satis(repo, K, cari_id=m,
+                                          satirlar=[{"varyant_id": vid, "adet": 1,
+                                                     "birim_fiyat": 2000}],
+                                          vade=date(2026, 12, 31))
+    iptal.iptal_et(repo, K, getattr(iptal_edilen, "islem_id", iptal_edilen), "")
+    tum = stok.stok_ekstresi(repo)[0]
+    assert (tum.alis, tum.satis, tum.diger, tum.kalan) == (3, 2, 5, 6)
+    assert tum.deger == D("6000.00")
+    donem = stok.stok_ekstresi(repo, date(2026, 2, 1), None)[0]
+    assert donem.devreden == 3 and donem.alis == 0 and donem.kalan == 6

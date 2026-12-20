@@ -17,7 +17,7 @@ from services.ortak import (
     zorunlu,
 )
 from utils.para import tl, yuvarla
-from utils.tarih import iso_zaman
+from utils.tarih import iso_zaman, tarih_coz
 
 
 # ---------------------------------------------------------------------------
@@ -613,4 +613,69 @@ def hareket_gecmisi(repo: Repo, varyant_id: str, *, iptaller: bool = True) -> li
             miktar=miktar, kalan=kalan, aciklama=" · ".join(x for x in parca if x),
             islem_id=str(h["islem_id"])))
     sonuc.reverse()
+    return sonuc
+
+
+# ---------------------------------------------------------------------------
+# Stok ekstresi: dönem başı, giriş, çıkış, dönem sonu (ürün bazında)
+# ---------------------------------------------------------------------------
+@dataclass
+class StokEkstreSatiri:
+    varyant_id: str
+    urun: str            # "Ürün – Renk – Ebat"
+    devreden: int        # dönem başındaki stok
+    alis: int            # dönemde alışla giren
+    satis: int           # dönemde satışla çıkan (pozitif sayı)
+    diger: int           # dönemdeki diğer hareketler (devir, açılış stoğu, sayım, depo; ±)
+    kalan: int           # dönem sonu stok
+    alis_fiyat: Decimal
+    aktif: bool
+
+    @property
+    def deger(self) -> Decimal:
+        """Dönem sonu stoğun alış fiyatıyla değeri (eksi stok 0 sayılır)."""
+        return yuvarla(Decimal(max(self.kalan, 0)) * self.alis_fiyat)
+
+
+def stok_ekstresi(repo: Repo, baslangic=None, bitis=None) -> list[StokEkstreSatiri]:
+    """Silinmemiş her ürün için dönem başı / alış / satış / diğer / dönem sonu stok.
+
+    İptal edilen işlemlerin asıl ve ters (IPTAL) hareketleri sayılmaz (birbirini sıfırlar).
+    Tarih verilmezse tüm geçmiş (devreden 0).
+    """
+    if baslangic and bitis and baslangic > bitis:
+        raise IsKuraliHatasi("Başlangıç tarihi bitiş tarihinden sonra olamaz.")
+    islemler = {str(i["islem_id"]): i for i in repo.read(schema.ISLEMLER)}
+    kalemler = {v.varyant_id: v for v in varyant_listesi(repo) if not v.silindi}
+    toplam: dict[str, dict[str, int]] = defaultdict(
+        lambda: {"devreden": 0, "alis": 0, "satis": 0, "diger": 0})
+    for h in repo.read(schema.STOK_HAREKETLERI):
+        vid = str(h["varyant_id"])
+        if vid not in kalemler:
+            continue
+        i = islemler.get(str(h["islem_id"]), {})
+        if aktif_mi(i.get("iptal", 0)):
+            continue
+        gun = tarih_coz(h["tarih"])
+        if bitis and gun and gun > bitis:
+            continue
+        miktar = tamsayi(h["miktar"], "miktar")
+        t = toplam[vid]
+        if baslangic and gun and gun < baslangic:
+            t["devreden"] += miktar
+        elif metin(i.get("tip")) == "ALIS":
+            t["alis"] += miktar
+        elif metin(i.get("tip")) == "SATIS":
+            t["satis"] -= miktar
+        else:
+            t["diger"] += miktar
+    sonuc = []
+    for vid, v in kalemler.items():
+        t = toplam[vid]
+        sonuc.append(StokEkstreSatiri(
+            varyant_id=vid, urun=" – ".join([v.urun_ad] + [x for x in (v.renk, v.ebat) if x]),
+            devreden=t["devreden"], alis=t["alis"], satis=t["satis"], diger=t["diger"],
+            kalan=t["devreden"] + t["alis"] - t["satis"] + t["diger"],
+            alis_fiyat=v.alis_fiyat, aktif=v.aktif))
+    sonuc.sort(key=lambda r: (not r.aktif, r.urun.casefold()))
     return sonuc

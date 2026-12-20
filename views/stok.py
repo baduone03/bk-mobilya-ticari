@@ -6,7 +6,7 @@ from utils.para import tl
 from utils.tarih import gosterim
 from views.ortak import (
     adet_girisi, bekleyen_bildirimi_goster, islem_kutusu, kaydet, kullanici, repo,
-    secimi_temizle, secimli_tablo, silinebilir_tablo, tutar_girisi,
+    secimi_temizle, secimli_tablo, silinebilir_tablo, takvim, tutar_girisi,
 )
 
 bekleyen_bildirimi_goster()
@@ -21,7 +21,7 @@ kalem = {v.varyant_id: v for v in kalemler}
 urun_kayitlari = {str(u["urun_id"]): u for u in stok.urunler(R)}
 kategoriler = sorted({v.kategori.strip() for v in kalemler if v.kategori.strip()})
 
-SEKMELER = ["Liste", "Yeni ürün", "Düzenle", "Hareketler"]
+SEKMELER = ["Liste", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre"]
 
 
 def ad_yaz(v) -> str:
@@ -60,7 +60,7 @@ def urun_sil_penceresi(vidler: list[str]) -> None:
         st.rerun()
 
 
-tab_liste, tab_yeni, tab_duzenle, tab_hareket = st.tabs(
+tab_liste, tab_yeni, tab_duzenle, tab_hareket, tab_ekstre = st.tabs(
     SEKMELER, key="stok_sekme", on_change="rerun")
 
 # ---------------------------------------------------------------------------
@@ -249,3 +249,40 @@ with tab_hareket:
                 st.caption("En yeni en üstte. Adet: + depoya girdi, − depodan çıktı. "
                            "'Kalan', o hareketten sonra depoda kalan adettir. "
                            "Silmek için satır başındaki kutucuğu işaretleyin; tablonun altında işlem kutusu açılır.")
+
+# ---------------------------------------------------------------------------
+# Ekstre: seçilen dönemde her ürünün başı, girişi, çıkışı ve sonu
+# ---------------------------------------------------------------------------
+with tab_ekstre:
+    e_bas, e_bit = takvim("stok_ekstre", gun=30)
+    try:
+        ekstre = stok.stok_ekstresi(R, e_bas, e_bit)
+    except Exception as e:  # tarih hatası
+        st.error(str(e))
+        ekstre = []
+    e_ara = st.text_input("Ara", placeholder="Ürün adı…", key="stok_ekstre_ara").strip().casefold()
+    satirlar_e = [r for r in ekstre if not e_ara or e_ara in r.urun.casefold()]
+    if not satirlar_e:
+        st.info("Ürün yok.")
+    else:
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Alınan", sum(r.alis for r in satirlar_e))
+        m2.metric("Satılan", sum(r.satis for r in satirlar_e))
+        m3.metric("Dönem sonu stok", sum(r.kalan for r in satirlar_e))
+        st.metric("Stok değeri (alış fiyatıyla)", tl(sum((r.deger for r in satirlar_e), 0)))
+        diger_var = any(r.diger for r in satirlar_e)
+        tablo_e = pd.DataFrame([{
+            "Ürün": r.urun + ("" if r.aktif else " (pasif)"),
+            **({"Devreden": r.devreden} if e_bas else {}),
+            "Alış": r.alis, "Satış": r.satis,
+            **({"Diğer": r.diger} if diger_var else {}),
+            "Kalan": r.kalan, "Değer": tl(r.deger),
+        } for r in satirlar_e])
+        st.dataframe(tablo_e, hide_index=True, width="stretch")
+        st.caption(("Devreden: dönem başındaki stok. " if e_bas else "")
+                   + "Alış: alışla giren, Satış: satışla çıkan adet. "
+                   + ("Diğer: açılış stoğu, stok devri ve eski sayım/depo kayıtları (±). "
+                      if diger_var else "")
+                   + "Kalan: dönem sonunda depoda kalan. Değer: kalan × alış fiyatı. "
+                   "Silinen (iptal edilen) işlemler sayılmaz. Bir ürünün tek tek hareketleri "
+                   "için Hareketler sekmesine bakın.")
