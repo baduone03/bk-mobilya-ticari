@@ -166,12 +166,14 @@ def banka_degeri(key: str, hesap: str) -> str:
 
 
 def cikis_hesabi_sec(etiket: str, key: str, tutar, *, aktarim_key: str | None = None,
-                     haric: str | None = None) -> tuple[str, bool, str | None]:
+                     haric: str | None = None,
+                     pos: bool = True) -> tuple[str, bool, str | None]:
     """Nakit/Banka/POS, kredi kartı veya "Cariye aktar" seçimi.
 
     (hesap, kayda engel var mı, karşı cari) döner. Engel: kart limiti aşıldı ya da
     cariye aktarımda cari seçilmedi."""
-    secenek = {**CIKIS_AD, **({AKTAR: AKTAR_AD} if aktarim_key else {})}
+    secenek = {**{h: ad for h, ad in CIKIS_AD.items() if pos or h != "POS"},
+               **({AKTAR: AKTAR_AD} if aktarim_key else {})}
     yardim = []
     if KARTLAR:
         yardim.append("Kredi kartı: para kasadan çıkmaz; tutar kartın borcuna yazılır.")
@@ -598,7 +600,7 @@ def gider_ekrani() -> None:
                             help="Kategoriler Ayarlar ekranından düzenlenir.")
     tutar_g = tutar_girisi("Tutar *", key=f"gid_tutar_{v}")
     hesap_g, asim_g, karsi_g = cikis_hesabi_sec("Ödeme hesabı *", f"gid_hesap_{v}", tutar_g,
-                                                aktarim_key=f"gid_aktar_{v}")
+                                                aktarim_key=f"gid_aktar_{v}", pos=False)
     aciklama_g = st.text_input("Açıklama", key=f"gid_aciklama_{v}")
     with alt_cubuk("gider"):
         kayit_dugmesi(

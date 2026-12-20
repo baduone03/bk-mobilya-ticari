@@ -713,3 +713,11 @@ def test_hicbir_ekranda_iptal_edilenleri_goster_yok(at):
     at.switch_page("views/cariler.py").run()
     _hatasiz(at)
     assert not any(t.label == "İptal edilenleri göster" for t in at.toggle)
+
+
+def test_giderde_pos_secenegi_yok(at):
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
+    _hatasiz(at)
+    r = next(x for x in at.radio if x.key.startswith("gid_hesap_"))
+    assert "POS" not in r.options and "Nakit" in r.options and "Banka" in r.options
