@@ -1,13 +1,13 @@
 import pandas as pd
 import streamlit as st
 
-from services import dokum, fis_pdf, stok
+from services import dokum, stok
 from services.ortak import IsKuraliHatasi
 from utils.para import tl
 from utils.tarih import gosterim
 from views.ortak import (
     adet_girisi, bekleyen_bildirimi_goster, islem_kutusu, kaydet, kullanici, repo,
-    fis_goster, pdf_paylas, secimi_temizle, secimli_tablo, silinebilir_tablo, takvim,
+    fis_goster, secimi_temizle, secimli_tablo, silinebilir_tablo, takvim,
     tutar_girisi,
 )
 
@@ -277,10 +277,6 @@ with tab_ekstre:
                             f"{e.kalan} adet · {tl(e.deger)}**"
                             + (f"  \n:gray[Dönem başında: {e.devir} adet]"
                                if e.donem_var else ""))
-                if e.satirlar:
-                    pdf_paylas(fis_pdf.stok_ekstre_pdf(e, e_bas, e_bit),
-                               fis_pdf.stok_ekstre_pdf_adi(e), f"stok_ekstre_pdf_{eid}",
-                               etiket="📲 Ekstreyi PDF olarak WhatsApp'tan gönder")
             if not e.satirlar:
                 st.info("Bu ürünün hareketi yok." if e_bas is None
                         else "Bu tarih aralığında hareket yok.")

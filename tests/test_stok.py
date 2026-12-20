@@ -140,7 +140,7 @@ def test_urun_ekstresi_donem_ve_iptal():
     from decimal import Decimal as D
 
     from core.repo import MemoryRepo
-    from services import alis, fis_pdf, iptal, satis, stok
+    from services import alis, iptal, satis, stok
     from tests.yardimci import musteri, tedarikci
     from utils.tarih import TZ
     repo = MemoryRepo()
@@ -167,5 +167,3 @@ def test_urun_ekstresi_donem_ve_iptal():
     d = stok.urun_ekstresi(repo, vid, date(2026, 2, 1), None)
     assert d.devir == 3 and d.donem_var and [s.islem for s in d.satirlar] == ["Açılış stoğu", "Satış"]
     assert d.kalan == 6
-    pdf = fis_pdf.stok_ekstre_pdf(d, date(2026, 2, 1), date(2026, 12, 31))
-    assert pdf.startswith(b"%PDF") and fis_pdf.stok_ekstre_pdf_adi(d).isascii()
