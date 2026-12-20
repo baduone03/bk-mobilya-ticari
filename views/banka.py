@@ -41,6 +41,8 @@ else:
 
 bankalar = banka.bankalar(R)
 bakiyeler = banka.banka_bakiyeleri(R)
+pos_bakiye = rapor.kasa_bakiyeleri(R)["POS"]
+ESKI_POS = "__POS__"   # süzgeçte eski POS hesabı (banka kimliğiyle karışmaz)
 def ekstre_dugmesi(idler: list[str]) -> None:
     """Seçilen işlemin carisinin hesap ekstresini (Cariler > Ekstre) açar."""
     hedef, neden = dokum.islem_carisi(R, idler)
@@ -55,7 +57,6 @@ def ekstre_dugmesi(idler: list[str]) -> None:
 tab_hareket, tab_aktar, tab_acilis, tab_bankalar = st.tabs(
     ["Hareketler", "Kasaya aktar", "Açılış", "Bankalar"], key="banka_sekme")
 aktif_bankalar = banka.bankalar(R, pasifler=False)
-pos_bakiye = rapor.kasa_bakiyeleri(R)["POS"]
 
 # ---------------------------------------------------------------------------
 with tab_hareket:
@@ -63,6 +64,12 @@ with tab_hareket:
     secenek = {"*": "Tümü", **{b.banka_id: b.ad for b in bankalar}}
     if "" in bakiyeler:
         secenek[""] = banka.SECILMEMIS_AD
+    # Eski POS hesabı (banka seçilmeden alınan QNBpay tahsilatları): hareketi ya da bakiyesi
+    # varsa ayrı süzgeç; bakiyenin nereden geldiği görülsün, yanlışsa silinsin.
+    pos_var = bool(pos_bakiye) or bool(
+        rapor.kasa_dokumu(R, hesap="POS", iptaller=False).hareketler)
+    if pos_var:
+        secenek[ESKI_POS] = "QNBpay (eski)"
     secilen = "*"
     if len(secenek) > 1:
         secilen = st.segmented_control("Banka", list(secenek), format_func=secenek.get,
@@ -70,10 +77,17 @@ with tab_hareket:
                                        label_visibility="collapsed") or "*"
     filtre = None if secilen == "*" else secilen
 
-    d = rapor.kasa_dokumu(R, hesap="BANKA", baslangic=bas, bitis=bit, iptaller=False,
-                          banka=filtre)
-    bakiye = (rapor.kasa_bakiyeleri(R)["BANKA"] if filtre is None
-              else bakiyeler.get(filtre, 0))
+    if filtre == ESKI_POS:
+        d = rapor.kasa_dokumu(R, hesap="POS", baslangic=bas, bitis=bit, iptaller=False)
+        bakiye = pos_bakiye
+        st.caption("Eskiden QNBpay ile banka seçilmeden alınan tahsilatlar ve POS'a girilen "
+                   "kayıtlar. Yeni kayıt buraya yazılmaz. Para hangi bankaya geçtiyse Kasaya "
+                   "aktar sekmesinden o bankaya aktarın; yanlış girilen kaydı silin.")
+    else:
+        d = rapor.kasa_dokumu(R, hesap="BANKA", baslangic=bas, bitis=bit, iptaller=False,
+                              banka=filtre)
+        bakiye = (rapor.kasa_bakiyeleri(R)["BANKA"] if filtre is None
+                  else bakiyeler.get(filtre, 0))
     m1, m2, m3 = st.columns(3)
     m1.metric("Banka bakiyesi" if filtre is None else f"{secenek[filtre]} bakiyesi", tl(bakiye))
     m2.metric("Giriş", tl(d.giris))
@@ -82,7 +96,7 @@ with tab_hareket:
         st.caption(f"Devreden {tl(d.devir)} · dönem sonu {tl(d.kapanis)}")
     if filtre is None and len(secenek) > 2:
         st.caption(" · ".join(f"{ad}: {tl(bakiyeler.get(bid, 0))}"
-                              for bid, ad in secenek.items() if bid != "*"))
+                              for bid, ad in secenek.items() if bid not in ("*", ESKI_POS)))
 
     if not d.hareketler:
         st.info("Banka hareketi yok." if tum else "Bu aralıkta banka hareketi yok.")
@@ -106,9 +120,11 @@ with tab_hareket:
                           ek=ekstre_dugmesi)
         st.caption("Bankaya giren ve çıkan tüm para: tahsilat, QNBpay, ödeme, gider, "
                    "kasa aktarımı, açılış. Kasa için Kasa ekranına bakın.")
-    if pos_bakiye:
-        st.info(f"QNBpay'de (eski POS hesabı) {tl(pos_bakiye)} kaldı. Kasaya aktar sekmesinden "
-                "bankaya ya da kasaya aktarabilirsiniz.")
+    if pos_bakiye and filtre != ESKI_POS:
+        st.info(f"QNBpay (eski) hesabında {tl(pos_bakiye)} kaldı: eskiden banka seçilmeden "
+                "alınan QNBpay tahsilatları. Nereden geldiğini görmek için yukarıdan "
+                "QNBpay (eski)'yi seçin; para hangi bankaya geçtiyse Kasaya aktar "
+                "sekmesinden o bankaya aktarın.")
 
 # ---------------------------------------------------------------------------
 with tab_aktar:

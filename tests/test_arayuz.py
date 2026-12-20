@@ -749,3 +749,24 @@ def test_giderde_pos_ve_cariye_aktar_yok(at):
     _hatasiz(at)
     r = next(x for x in at.radio if x.key.startswith("gid_hesap_"))
     assert r.options == ["Kasa", "Banka"]   # POS ve Cariye aktar yok
+
+
+def test_banka_eski_qnbpay_suzgeci(at):
+    """Eski POS hesabında bakiye varsa Banka > Hareketler'de "QNBpay (eski)" süzgeci çıkar ve
+    o bakiyenin hangi kayıtlardan geldiği görünür."""
+    R = at.session_state["repo"]
+    from services import banka
+    from tests.yardimci import kasa as kasa_bakiye
+    banka.banka_ekle(R, "test@example.com", ad="Qnb")
+    pos = kasa_bakiye(R).get("POS", 0)
+    assert pos   # demo veride eski POS tahsilatları var
+    at.switch_page("views/banka.py").run()
+    _hatasiz(at)
+    sec = at.segmented_control(key="banka_filtre")
+    assert "QNBpay (eski)" in sec.options
+    sec.set_value("__POS__").run()
+    _hatasiz(at)
+    from utils.para import tl
+    assert next(m for m in at.metric if m.label == "QNBpay (eski) bakiyesi").value == tl(pos)
+    tablo = [d.value for d in at.dataframe if "Saat" in d.value.columns][0]
+    assert len(tablo) > 0
