@@ -1,12 +1,14 @@
 import pandas as pd
 import streamlit as st
 
-from services import stok
+from services import dokum, fis_pdf, stok
+from services.ortak import IsKuraliHatasi
 from utils.para import tl
 from utils.tarih import gosterim
 from views.ortak import (
     adet_girisi, bekleyen_bildirimi_goster, islem_kutusu, kaydet, kullanici, repo,
-    secimi_temizle, secimli_tablo, silinebilir_tablo, takvim, tutar_girisi,
+    fis_goster, pdf_paylas, secimi_temizle, secimli_tablo, silinebilir_tablo, takvim,
+    tutar_girisi,
 )
 
 bekleyen_bildirimi_goster()
@@ -251,38 +253,57 @@ with tab_hareket:
                            "Silmek için satır başındaki kutucuğu işaretleyin; tablonun altında işlem kutusu açılır.")
 
 # ---------------------------------------------------------------------------
-# Ekstre: seçilen dönemde her ürünün başı, girişi, çıkışı ve sonu
+# Ekstre (cari ekstresi gibi): ürün seç → giren/çıkan, yürüyen kalan, güncel stok, PDF
 # ---------------------------------------------------------------------------
 with tab_ekstre:
-    e_bas, e_bit = takvim("stok_ekstre", gun=30)
-    try:
-        ekstre = stok.stok_ekstresi(R, e_bas, e_bit)
-    except Exception as e:  # tarih hatası
-        st.error(str(e))
-        ekstre = []
-    e_ara = st.text_input("Ara", placeholder="Ürün adı…", key="stok_ekstre_ara").strip().casefold()
-    satirlar_e = [r for r in ekstre if not e_ara or e_ara in r.urun.casefold()]
-    if not satirlar_e:
-        st.info("Ürün yok.")
+    if not kalemler:
+        st.info("Henüz ürün yok.")
     else:
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Alınan", sum(r.alis for r in satirlar_e))
-        m2.metric("Satılan", sum(r.satis for r in satirlar_e))
-        m3.metric("Dönem sonu stok", sum(r.kalan for r in satirlar_e))
-        st.metric("Stok değeri (alış fiyatıyla)", tl(sum((r.deger for r in satirlar_e), 0)))
-        diger_var = any(r.diger for r in satirlar_e)
-        tablo_e = pd.DataFrame([{
-            "Ürün": r.urun + ("" if r.aktif else " (pasif)"),
-            **({"Devreden": r.devreden} if e_bas else {}),
-            "Alış": r.alis, "Satış": r.satis,
-            **({"Diğer": r.diger} if diger_var else {}),
-            "Kalan": r.kalan, "Değer": tl(r.deger),
-        } for r in satirlar_e])
-        st.dataframe(tablo_e, hide_index=True, width="stretch")
-        st.caption(("Devreden: dönem başındaki stok. " if e_bas else "")
-                   + "Alış: alışla giren, Satış: satışla çıkan adet. "
-                   + ("Diğer: açılış stoğu, stok devri ve eski sayım/depo kayıtları (±). "
-                      if diger_var else "")
-                   + "Kalan: dönem sonunda depoda kalan. Değer: kalan × alış fiyatı. "
-                   "Silinen (iptal edilen) işlemler sayılmaz. Bir ürünün tek tek hareketleri "
-                   "için Hareketler sekmesine bakın.")
+        emap = kalem
+        eid = st.selectbox("Ürün", list(emap), key="stok_ekstre_urun",
+                           format_func=lambda i: emap[i].etiket
+                           + ("" if emap[i].aktif else " (pasif)"))
+        e_bas, e_bit = takvim("stok_ekstre", gun=90, tum_gecmis=True)
+        try:
+            e = stok.urun_ekstresi(R, eid, e_bas, e_bit)
+        except IsKuraliHatasi as hata:
+            st.error(str(hata))
+        else:
+            with st.container(border=True):
+                m1, m2 = st.columns(2)
+                m1.metric("Giren", f"{e.toplam_giren} adet")
+                m2.metric("Çıkan", f"{e.toplam_cikan} adet")
+                st.markdown(f"**{'Dönem sonu stok' if e.donem_var else 'Güncel stok'}: "
+                            f"{e.kalan} adet · {tl(e.deger)}**"
+                            + (f"  \n:gray[Dönem başında: {e.devir} adet]"
+                               if e.donem_var else ""))
+                if e.satirlar:
+                    pdf_paylas(fis_pdf.stok_ekstre_pdf(e, e_bas, e_bit),
+                               fis_pdf.stok_ekstre_pdf_adi(e), f"stok_ekstre_pdf_{eid}",
+                               etiket="📲 Ekstreyi PDF olarak WhatsApp'tan gönder")
+            if not e.satirlar:
+                st.info("Bu ürünün hareketi yok." if e_bas is None
+                        else "Bu tarih aralığında hareket yok.")
+            else:
+                st.caption("☑️ Satırın başındaki kutucuğu işaretleyin: tablonun altında işlem "
+                           "kutusu (sil) ve satış/alışsa o işlemin fişi açılır.")
+                sirali = list(reversed(e.satirlar))   # en yeni üstte
+                esec = silinebilir_tablo(pd.DataFrame([{
+                    "Tarih": gosterim(s.tarih), "İşlem": s.islem, "Açıklama": s.aciklama,
+                    "Giren": s.giren or "", "Çıkan": s.cikan or "", "Kalan": s.kalan,
+                    "İşlem no": s.islem_id,
+                } for s in sirali]), f"stok_ekstre_tablo_{eid}", [s.islem_id for s in sirali],
+                    column_config={"Açıklama": st.column_config.TextColumn(
+                        "Açıklama", width="medium")})
+                if len(esec) == 1 and sirali[esec[0]].cari_id:
+                    secilen = sirali[esec[0]]
+                    try:
+                        od, oi = dokum.islem_ozeti(R, secilen.cari_id, secilen.islem_id)
+                    except IsKuraliHatasi as hata:
+                        st.warning(str(hata))
+                    else:
+                        st.markdown(f"#### 🧾 {dokum.fis_basligi(oi)} · {gosterim(oi.tarih)}")
+                        fis_goster(od, oi, f"stok_fis_{oi.islem_id}")
+            st.caption("Giren: alış, açılış stoğu ve stok devriyle depoya giren adet. Çıkan: "
+                       "satışla depodan çıkan adet. Kalan: o hareketten sonra depoda kalan. "
+                       "Değer: kalan × alış fiyatı. Silinen işlemler gösterilmez.")

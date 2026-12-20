@@ -134,32 +134,38 @@ def test_her_yazma_loglanir(repo, urun):
     assert all(l["kullanici"] == K for l in repo.read(schema.LOG))
 
 
-def test_stok_ekstresi_donem_ve_iptal():
-    """Ekstre: devreden, alış, satış, diğer, kalan; iptal edilen işlem sayılmaz."""
+def test_urun_ekstresi_donem_ve_iptal():
+    """Ürün ekstresi: giren/çıkan, yürüyen kalan, devreden; iptal edilen işlem görünmez."""
     from datetime import date, datetime
     from decimal import Decimal as D
 
     from core.repo import MemoryRepo
-    from services import alis, iptal, satis, stok
+    from services import alis, fis_pdf, iptal, satis, stok
+    from tests.yardimci import musteri, tedarikci
     from utils.tarih import TZ
     repo = MemoryRepo()
     K = "test@example.com"
     vid = stok.urun_ekle_tam(repo, K, ad="Koltuk", alis_fiyat=1000, satis_fiyat=2000,
                              acilis_stogu=5)
-    from tests.yardimci import tedarikci, musteri
     t, m = tedarikci(repo), musteri(repo)
     eski = datetime(2026, 1, 10, 12, tzinfo=TZ)
     alis.alis(repo, K, cari_id=t, satirlar=[{"varyant_id": vid, "adet": 3, "birim_fiyat": 1000}],
               pesin=False, zaman=eski)
     satis.acik_hesap_satis(repo, K, cari_id=m, satirlar=[{"varyant_id": vid, "adet": 2,
-                                                           "birim_fiyat": 2000}], vade=date(2026, 12, 31))
-    iptal_edilen = satis.acik_hesap_satis(repo, K, cari_id=m,
-                                          satirlar=[{"varyant_id": vid, "adet": 1,
-                                                     "birim_fiyat": 2000}],
-                                          vade=date(2026, 12, 31))
-    iptal.iptal_et(repo, K, getattr(iptal_edilen, "islem_id", iptal_edilen), "")
-    tum = stok.stok_ekstresi(repo)[0]
-    assert (tum.alis, tum.satis, tum.diger, tum.kalan) == (3, 2, 5, 6)
-    assert tum.deger == D("6000.00")
-    donem = stok.stok_ekstresi(repo, date(2026, 2, 1), None)[0]
-    assert donem.devreden == 3 and donem.alis == 0 and donem.kalan == 6
+                                                           "birim_fiyat": 2000}],
+                           vade=date(2026, 12, 31))
+    silinen = satis.acik_hesap_satis(repo, K, cari_id=m,
+                                     satirlar=[{"varyant_id": vid, "adet": 1,
+                                                "birim_fiyat": 2000}],
+                                     vade=date(2026, 12, 31))
+    iptal.iptal_et(repo, K, getattr(silinen, "islem_id", silinen), "")
+    e = stok.urun_ekstresi(repo, vid)
+    assert [s.islem for s in e.satirlar] == ["Alış", "Açılış stoğu", "Satış"]
+    assert [s.kalan for s in e.satirlar] == [3, 8, 6]
+    assert (e.toplam_giren, e.toplam_cikan, e.kalan, e.deger) == (8, 2, 6, D("6000.00"))
+    assert "2 × 2.000,00 ₺" in e.satirlar[-1].aciklama
+    d = stok.urun_ekstresi(repo, vid, date(2026, 2, 1), None)
+    assert d.devir == 3 and d.donem_var and [s.islem for s in d.satirlar] == ["Açılış stoğu", "Satış"]
+    assert d.kalan == 6
+    pdf = fis_pdf.stok_ekstre_pdf(d, date(2026, 2, 1), date(2026, 12, 31))
+    assert pdf.startswith(b"%PDF") and fis_pdf.stok_ekstre_pdf_adi(d).isascii()
