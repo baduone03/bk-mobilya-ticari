@@ -1,6 +1,5 @@
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 from services import cari, cari_virman, dokum, fis_pdf, taksit
 from services.ortak import IsKuraliHatasi
@@ -8,6 +7,7 @@ from utils import telefon
 from utils.para import tl
 from utils.tarih import gosterim
 from views.ortak import (
+    fis_goster,
     bekleyen_bildirimi_goster, kaydet, kayit_dugmesi, kayit_sonucu_goster, kullanici, metrik,
     islem_kutusu, pdf_paylas, repo, secimi_temizle, secimli_tablo, silinebilir_tablo, takvim, tutar_girisi,
 )
@@ -27,11 +27,6 @@ def durum(bakiye, tip: str = "") -> str:
     return "—"
 
 
-def fis_goster(d, i, anahtar: str) -> None:
-    fis = dokum.fis_html(d, i)
-    yukseklik = 300 + 50 * len(i.urunler) + (40 if i.indirim else 0)
-    components.html(fis, height=min(yukseklik, 800), scrolling=True)
-    pdf_paylas(fis_pdf.fis_pdf(d, i), fis_pdf.fis_pdf_adi(d, i), anahtar, telefon=d.telefon)
 
 
 def sekmeye_git(sekme: str, alan: str, cari_id: str) -> None:

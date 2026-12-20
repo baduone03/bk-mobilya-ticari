@@ -230,3 +230,4 @@ def ekstre_pdf_adi(e: HesapHareketleri) -> str:
     ad = e.cari_ad.translate(_ASCII)
     guvenli = "-".join("".join(ch if ch.isascii() and ch.isalnum() else " " for ch in ad).split())
     return f"ekstre-{guvenli[:40].strip('-') or 'cari'}-{bugun().isoformat()}.pdf"
+

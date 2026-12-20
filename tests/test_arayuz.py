@@ -321,7 +321,7 @@ def test_stok_sekmeleri_ve_hareketler(at):
     v = next(x for x in stok.varyant_listesi(R, sadece_aktif=True) if x.stok > 0)
     at.switch_page("views/stok.py").run()
     _hatasiz(at)
-    assert [t.label for t in at.tabs] == ["Liste", "Yeni ürün", "Düzenle", "Hareketler"]
+    assert [t.label for t in at.tabs] == ["Liste", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre"]
     # Liste: "Sadece kritik" / "Pasifleri göster" kutucukları yok
     assert not at.checkbox
     # Düzenle: ürün (renk/ebat) seçilir; fiyat ve renk aynı formda
@@ -337,7 +337,7 @@ def test_stok_sekmeleri_ve_hareketler(at):
     iptal.iptal_et(R, "test", iid, "deneme")
     at.selectbox(key="hareket_varyant").set_value(v.varyant_id).run()
     _hatasiz(at)
-    tablo = at.dataframe[-1].value
+    tablo = [d.value for d in at.dataframe if "İşlem no" in d.value.columns][-1]
     assert tablo.iloc[0]["Kalan"] == v.stok and iid not in set(tablo["İşlem no"])
     assert not any(t.label == "İptal edilenleri göster" for t in at.toggle)
 
@@ -828,3 +828,18 @@ def test_kart_limit_asimi_kaydi_engellemez(at):
     _dugme(at, "Ödemeyi kaydet").click().run()
     _hatasiz(at)
     assert kart_srv.kart(R, kk).kalan_limit == Decimal("-100000.00")
+
+
+def test_stok_ekstre_sekmesi(at):
+    """Stok > Ekstre: ürün seçilir; Giren/Çıkan, güncel stok, yürüyen kalanlı tablo, PDF."""
+    R = at.session_state["repo"]
+    v = next(x for x in stok.varyant_listesi(R, sadece_aktif=True) if x.stok > 0)
+    at.switch_page("views/stok.py").run()
+    _hatasiz(at)
+    assert [t.label for t in at.tabs][-1] == "Ekstre"
+    at.selectbox(key="stok_ekstre_urun").set_value(v.varyant_id).run()
+    _hatasiz(at)
+    assert {"Giren", "Çıkan"} <= {m.label for m in at.metric}
+    assert any(f"Güncel stok: {v.stok} adet" in m.value for m in at.markdown)
+    tablo = [d.value for d in at.dataframe if "Giren" in d.value.columns][0]
+    assert tablo.iloc[0]["Kalan"] == v.stok
