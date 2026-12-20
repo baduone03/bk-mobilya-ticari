@@ -209,8 +209,8 @@ def cikis_hesabi_sec(etiket: str, key: str, tutar, *, aktarim_key: str | None = 
                + (f" → bu işlemden sonra **{tl(k.kalan_limit - tutar)}**" if tutar > 0 else ""))
     uyari = kart_srv.limit_uyarisi(R, hesap, tutar) if tutar > 0 else None
     if uyari:
-        st.error(uyari)
-    return hesap, bool(uyari), None
+        st.warning(uyari)   # engellemez: kalan limit eksiye düşebilir
+    return hesap, False, None
 
 
 # ---------------------------------------------------------------------------

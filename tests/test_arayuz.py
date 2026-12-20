@@ -809,3 +809,22 @@ def test_odemede_sirket_kredi_karti(at):
                             odeme_hesabi="BANKA", banka_id=z)
     assert kart_srv.kart(R, kk).borc == 0
     assert banka.banka_bakiyeleri(R)[z] == Decimal("-1200.00")
+
+
+def test_kart_limit_asimi_kaydi_engellemez(at):
+    """Limit aşılınca sarı uyarı çıkar ama kayıt yapılır; kalan limit eksiye düşer."""
+    R = at.session_state["repo"]
+    from services import kart as kart_srv
+    kk = kart_srv.kart_ekle(R, "test@example.com", ad="QNB", limit=300000)
+    t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("📤 Ödeme").run()
+    at.selectbox(key="odm_tedarikci_0").set_value(t).run()
+    at.text_input(key=f"odm_tutar_{t}_0").input("400000").run()
+    at.radio(key="odm_hesap_0").set_value("__KART__").run()
+    _hatasiz(at)
+    assert any("limiti aşıyor" in w.value for w in at.warning)
+    assert not _dugme(at, "Ödemeyi kaydet").disabled
+    _dugme(at, "Ödemeyi kaydet").click().run()
+    _hatasiz(at)
+    assert kart_srv.kart(R, kk).kalan_limit == Decimal("-100000.00")
