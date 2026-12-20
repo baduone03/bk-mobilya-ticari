@@ -167,7 +167,7 @@ def banka_degeri(key: str, hesap: str) -> str:
 
 def cikis_hesabi_sec(etiket: str, key: str, tutar, *, aktarim_key: str | None = None,
                      haric: str | None = None,
-                     pos: bool = True) -> tuple[str, bool, str | None]:
+                     pos: bool = False) -> tuple[str, bool, str | None]:
     """Nakit/Banka/POS, kredi kartı veya "Cariye aktar" seçimi.
 
     (hesap, kayda engel var mı, karşı cari) döner. Engel: kart limiti aşıldı ya da
@@ -527,14 +527,17 @@ def tahsilat_ekrani() -> None:
             if komisyon >= t_tutar:
                 st.error("Komisyon tahsilat tutarından küçük olmalı.")
                 oran_hatali = True
-        # QNBpay parası hangi bankaya geçti: dokunarak seçilir (seçilmezse POS'ta kalır).
-        t_banka = banka_sec(f"tah_pos_banka_{v}", etiket="Bankaya aktar", zorunlu=False) or ""
+        # QNBpay parası bankaya geçer (kullanıcı isteği): banka seçimi zorunlu.
+        if not banka_srv.bankalar(R, pasifler=False):
+            st.warning("QNBpay parası bankaya geçer: önce Banka > Bankalar'dan banka ekleyin.")
+            t_banka = None
+        else:
+            t_banka = banka_sec(f"tah_pos_banka_{v}", etiket="Hangi bankaya geçti? *")
+        yer = ""
         if t_banka:
             ad = BANKA_AD.get(t_banka, "")
             yer = f"**{ad}** " + ("hesabına" if "bank" in ad.casefold() else "bankasına")
-        else:
-            yer = "POS'a"
-        if not oran_hatali and t_tutar > 0:
+        if t_banka and not oran_hatali and t_tutar > 0:
             st.info((f"Kesinti ({ayarlar.taksit_adi(pos_taksit)} "
                      f"{tahsilat.oran_metni(komisyon_orani)}) **gider**: {tl(komisyon)}  \n"
                      if komisyon > 0 else "")
@@ -599,8 +602,7 @@ def gider_ekrani() -> None:
     kategori = st.selectbox("Kategori *", AYAR.gider_kategorileri, key=f"gid_kat_{v}",
                             help="Kategoriler Ayarlar ekranından düzenlenir.")
     tutar_g = tutar_girisi("Tutar *", key=f"gid_tutar_{v}")
-    hesap_g, asim_g, karsi_g = cikis_hesabi_sec("Ödeme hesabı *", f"gid_hesap_{v}", tutar_g,
-                                                pos=False)
+    hesap_g, asim_g, karsi_g = cikis_hesabi_sec("Ödeme hesabı *", f"gid_hesap_{v}", tutar_g)
     aciklama_g = st.text_input("Açıklama", key=f"gid_aciklama_{v}")
     with alt_cubuk("gider"):
         kayit_dugmesi(
@@ -801,11 +803,11 @@ def stok_devir_ekrani() -> None:
 
 def kasa_devir_ekrani() -> None:
     kayit_sonucu_goster("kasa_devir")
-    st.caption("Programı kullanmaya başlamadan önce kasada (nakit), bankada ve POS'ta olan "
+    st.caption("Programı kullanmaya başlamadan önce kasada (nakit) ve bankada olan "
                "para. Her hesap (her banka) için bir kez girilir; gelir sayılmaz.")
     acilislar = kasa.gecerli_acilislar(R)
     v = surum("kasa_devir")
-    hesap = st.radio("Hesap *", list(HESAP_AD), format_func=HESAP_AD.get, horizontal=True,
+    hesap = st.radio("Hesap *", ["NAKIT", "BANKA"], format_func=HESAP_AD.get, horizontal=True,
                      index=1, key=f"kdv_hesap_{v}")
     k_banka = banka_sec(f"kdv_banka_{v}") if hesap == "BANKA" else ""
     if k_banka is None:
@@ -815,7 +817,8 @@ def kasa_devir_ekrani() -> None:
     if anahtar in acilislar:
         a = acilislar[anahtar]
         st.info(f"{ad} devri zaten girilmiş: {tl(a['toplam'])} "
-                f"({gosterim(a['tarih'])}). Değiştirmek için Kasa > Açılış tablosunda satırı "
+                f"({gosterim(a['tarih'])}). Değiştirmek için "
+                f"{'Banka' if hesap == 'BANKA' else 'Kasa'} > Açılış tablosunda satırı "
                 "işaretleyip silin, sonra yeniden girin.")
         return
     k_tutar = tutar_girisi("Tutar *", key=f"kdv_tutar_{anahtar}_{v}",

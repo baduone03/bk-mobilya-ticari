@@ -412,6 +412,7 @@ class GiderSatiri:
     tutar: Decimal
     nasil: str          # Nakit / Banka / POS / 💳 Kart / Cari adı
     aciklama: str
+    hesap: str = ""     # odeme_hesabi (NAKIT / BANKA / POS / CARI / kart kimliği)
 
 
 def gider_listesi(repo: Repo, baslangic: date | None = None,
@@ -446,7 +447,8 @@ def gider_listesi(repo: Repo, baslangic: date | None = None,
             nasil = kart.hesap_adi(repo, hesap)
         sonuc.append(GiderSatiri(
             islem_id=iid, tarih=str(i["tarih"]), kategori=metin(i["gider_kategori"]) or "Diğer",
-            tutar=yuvarla(i["toplam"]), nasil=nasil, aciklama=metin(i["aciklama"])))
+            tutar=yuvarla(i["toplam"]), nasil=nasil, aciklama=metin(i["aciklama"]),
+            hesap=hesap))
     sonuc.sort(key=lambda g: g.tarih, reverse=True)
     return sonuc
 
