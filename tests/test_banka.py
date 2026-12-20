@@ -177,7 +177,7 @@ def test_yil_sonu_devri(repo):
     d = rapor.yil_sonu_devri(repo, 2026, bugun=date(2027, 2, 1))
     assert d.bitti and d.tarih == date(2026, 12, 31)
     assert dict(d.hesaplar)["Ziraat"] == Decimal("400.00")
-    assert dict(d.hesaplar)["Nakit"] == Decimal("0.00")
+    assert dict(d.hesaplar)["Kasa"] == Decimal("0.00")
     assert d.kasa_toplam == Decimal("400.00")
     assert [(c.cari_id, c.bakiye) for c in d.cariler] == [(m, Decimal("600.00"))]
     assert d.bize_borclu == Decimal("600.00") and d.biz_borcluyuz == 0

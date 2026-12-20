@@ -74,7 +74,7 @@ def test_ekstre_pdf_profesyonel_basliklar(repo):
     e = dokum.hesap_hareketleri(repo, m)
     assert [s.islem for s in e.satirlar] == ["Satış", "Tahsilat"]
     assert e.sag_baslik == "Tahsilat"
-    assert dokum.satir_aciklamasi(e.satirlar[1]).startswith("Nakit")
+    assert dokum.satir_aciklamasi(e.satirlar[1]).startswith("Kasa")
     assert dokum.guncel_bakiye_metni(e.kalan) == "2.000,00 ₺ (Bize borçlu)"
     import shutil
     import subprocess

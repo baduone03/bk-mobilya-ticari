@@ -247,9 +247,11 @@ def test_tahsilat_cariye_aktar(at):
 
 
 def test_tahsilat_pos_komisyonu(at):
-    """POS seçilince komisyon oranı sorulur; kesinti gider, kalanı POS'a gelir. Taksit seçimi yok."""
+    """POS seçilince komisyon oranı sorulur; kesinti gider, kalanı bankaya gelir. Taksit seçimi yok."""
     R = at.session_state["repo"]
+    from services import banka
     from tests.yardimci import kasa as kasa_bakiye
+    z = banka.banka_ekle(R, "test@example.com", ad="Ziraat")
     m = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
     mb, pos = cari.bakiye(R, m), kasa_bakiye(R).get("POS", 0)
     at.switch_page("views/islem_gir.py").run()
@@ -260,6 +262,7 @@ def test_tahsilat_pos_komisyonu(at):
     at.text_input(key=f"tah_tutar_{m}_0").input("1000").run()
     assert not [t for t in at.segmented_control if t.key == "tah_pos_taksit_0"]  # yalnızca POS'ta
     at.radio(key="tah_hesap_0").set_value("POS").run()
+    at.segmented_control(key="tah_pos_banka_0").set_value(z).run()
     _hatasiz(at)
     # varsayılan tek çekim %2,99
     assert any("Tek çekim %2,99" in x.value and "970,10" in x.value for x in at.info)
@@ -269,23 +272,26 @@ def test_tahsilat_pos_komisyonu(at):
     _dugme(at, "Tahsilatı kaydet").click().run()
     _hatasiz(at)
     assert cari.bakiye(R, m) == mb - 1000
-    assert kasa_bakiye(R)["POS"] == pos + Decimal("920.20")
+    assert kasa_bakiye(R).get("POS", 0) == pos                     # QNBpay parası bankada
+    assert banka.banka_bakiyeleri(R)[z] == Decimal("920.20")
     assert any("POS komisyonu 79,80" in s.value for s in at.success)
     gid = [i for i in R.read(schema.ISLEMLER) if i["gider_kategori"] == "POS komisyonu"][-1]
     assert gid["aciklama"].startswith("3 taksit %7,98 POS komisyonu")
-    # Kasa > Giderler: komisyon listede
+    # Kasa yalnızca nakit: komisyon bankadan düştüğü için Kasa > Giderler'de yok
     at.switch_page("views/kasa.py").run()
     _hatasiz(at)
-    assert [t.label for t in at.tabs] == ["Hareketler", "Giderler", "Gün sonu", "Virman", "Açılış"]
-    tablolar = [d.value for d in at.dataframe if "Kategori" in d.value.columns and "Nasıl" in d.value.columns]
-    assert tablolar and "POS komisyonu" in set(tablolar[0]["Kategori"])
+    assert [t.label for t in at.tabs] == ["Hareketler", "Giderler", "Gün sonu", "Bankaya aktar",
+                                          "Açılış"]
+    tablolar = [d.value for d in at.dataframe if "Kategori" in d.value.columns
+                and "İşlem no" in d.value.columns]
+    assert not tablolar or "POS komisyonu" not in set(tablolar[0]["Kategori"])
     # Tarih aralığı yalnızca başlıktaki takvimde; ayrı Başlangıç/Bitiş kutusu yok
     assert [d.label for d in at.date_input if d.label in ("Başlangıç", "Bitiş")] == []
     from datetime import date
     at.date_input(key="kasa_aralik").set_value((date(2020, 1, 1), date(2020, 1, 31))).run()
     _hatasiz(at)
     assert any("01.01.2020 – 31.01.2020" in c.value for c in at.caption)
-    assert any("Bu aralıkta gider yok" in i.value for i in at.info)
+    assert any("Bu aralıkta kasadan ödenen gider yok" in i.value for i in at.info)
 
 
 def test_odemede_cariye_aktar(at):
@@ -436,7 +442,8 @@ def test_menu_kart_ve_siparis_yok_banka_var(at):
     from utils.para import tl
     banka = next(m for m in at.metric if m.label == "Banka bakiyesi").value
     assert banka == tl(kasa_bakiye(R).get("BANKA", 0))
-    assert set(at.dataframe[-1].value.columns) >= {"Tarih", "Giriş", "Çıkış", "Bakiye"}
+    assert [t.label for t in at.tabs] == ["Hareketler", "Kasaya aktar", "Açılış", "Bankalar"]
+    assert any(set(d.value.columns) >= {"Tarih", "Giriş", "Çıkış", "Bakiye"} for d in at.dataframe)
     with pytest.raises(Exception):
         at.switch_page("views/kartlar.py").run()
 
@@ -542,7 +549,8 @@ def test_qnbpay_tahsilatini_bankaya_aktar(at):
     at.radio(key="tah_hesap_0").set_value("POS").run()
     _hatasiz(at)
     assert not [x for x in at.toggle if x.key == "tah_pos_aktar_0"]   # cariye aktar kalktı
-    assert any("POS'a geçen" in x.value for x in at.info)              # banka seçilmeden
+    assert not any("geçen" in x.value for x in at.info)               # banka seçilmeden
+    assert _dugme(at, "Tahsilatı kaydet").disabled                     # banka zorunlu
     at.segmented_control(key="tah_pos_banka_0").set_value(z).run()
     _hatasiz(at)
     assert any("**Ziraat** bankasına geçen **gelir**: 970,10" in x.value for x in at.info)
@@ -601,28 +609,48 @@ def test_tahsilatta_pos_adi_qnbpay(at):
     assert at.segmented_control(key="tah_pos_taksit_0")       # çekim şekli aynen
 
 
-def test_kasa_virman_ve_devirde_banka_secilir(at):
-    """Bankalar tanımlıyken Kasa virman/açılışta ve Devir > Kasa/Banka'da her banka ayrı
-    hesap olarak seçilir."""
+def test_kasa_ve_banka_arasi_aktarim(at):
+    """Kasa > Bankaya aktar: nakit → banka. Banka > Kasaya aktar: banka → kasa (ya da başka
+    bankaya). Devir > Kasa / Banka'da POS yok, banka seçilir."""
     R = at.session_state["repo"]
     from services import banka
+    from tests.yardimci import kasa as kasa_bakiye
     z = banka.banka_ekle(R, "test@example.com", ad="Ziraat")
     g = banka.banka_ekle(R, "test@example.com", ad="Garanti")
+    nakit = kasa_bakiye(R).get("NAKIT", 0)
     at.switch_page("views/kasa.py").run()
     _hatasiz(at)
-    assert at.selectbox(key="virman_kaynak").options == ["Nakit", "Ziraat", "Garanti", "POS"]
-    at.selectbox(key="virman_kaynak").select(f"BANKA:{z}").run()
-    at.selectbox(key=f"virman_hedef_BANKA:{z}").select(f"BANKA:{g}").run()
-    next(x for x in at.text_input if x.label == "Tutar * (₺)").input("100").run()
-    _dugme(at, "Virmanı kaydet").click().run()
+    assert at.segmented_control(key="bankaya_aktar_banka_0").options == ["Ziraat", "Garanti"]
+    at.segmented_control(key="bankaya_aktar_banka_0").set_value(z).run()
+    at.text_input(key="bankaya_aktar_tutar_0").input("300").run()
+    _dugme(at, "Bankaya aktar").click().run()
     _hatasiz(at)
-    assert banka.banka_bakiyeleri(R)[g] == Decimal("100.00")
-    assert banka.banka_bakiyeleri(R)[z] == Decimal("-100.00")
+    assert kasa_bakiye(R)["NAKIT"] == nakit - 300
+    assert banka.banka_bakiyeleri(R)[z] == Decimal("300.00")
+
     at.switch_page("views/banka.py").run()
     _hatasiz(at)
+    at.segmented_control(key="kasaya_aktar_kaynak_0").set_value(f"BANKA:{z}").run()
+    assert at.segmented_control(key="kasaya_aktar_hedef_0").options == ["Kasa", "Garanti"]
+    at.text_input(key="kasaya_aktar_tutar_0").input("100").run()
+    _dugme(at, "Kasaya aktar").click().run()
+    _hatasiz(at)
+    assert kasa_bakiye(R)["NAKIT"] == nakit - 200
+    assert banka.banka_bakiyeleri(R)[z] == Decimal("200.00")
+    # bankadan bankaya
+    at.segmented_control(key="kasaya_aktar_kaynak_1").set_value(f"BANKA:{z}").run()
+    at.segmented_control(key="kasaya_aktar_hedef_1").set_value(f"BANKA:{g}").run()
+    at.text_input(key="kasaya_aktar_tutar_1").input("50").run()
+    _dugme(at, "Bankaya aktar").click().run()
+    _hatasiz(at)
+    assert banka.banka_bakiyeleri(R)[g] == Decimal("50.00")
+    # Banka > Açılış: her banka ayrı
+    assert at.selectbox(key="banka_acilis_hesap_0").options == ["Ziraat", "Garanti"]
+
     at.switch_page("views/islem_gir.py").run()
     at.segmented_control(key="islem_secim").set_value("📒 Devir").run()
     at.segmented_control(key="devir_tur").set_value("Kasa / Banka").run()
+    assert at.radio(key="kdv_hesap_0").options == ["Kasa", "Banka"]
     at.radio(key="kdv_hesap_0").set_value("BANKA").run()
     _hatasiz(at)
     at.segmented_control(key="kdv_banka_0").set_value(z).run()
@@ -630,28 +658,25 @@ def test_kasa_virman_ve_devirde_banka_secilir(at):
     assert _dugme(at, "Ziraat devrini kaydet")
 
 
-def test_kasa_hareketlerinde_banka_secilince_banka_sorulur(at):
+def test_kasa_yalnizca_nakit(at):
+    """Kasa ekranında yalnızca nakit hareketleri ve nakit giderler görünür."""
     R = at.session_state["repo"]
     from services import banka
     from services import gider as gider_srv
-    z = banka.banka_ekle(R, "test@example.com", ad="Ziraat")
     g = banka.banka_ekle(R, "test@example.com", ad="Garanti")
     gider_srv.gider(R, "test@example.com", kategori="Kira", tutar=70, odeme_hesabi="BANKA",
                     banka_id=g)
+    gider_srv.gider(R, "test@example.com", kategori="Elektrik", tutar=40, odeme_hesabi="NAKIT")
     at.switch_page("views/kasa.py").run()
-    assert not [x for x in at.segmented_control if x.key == "kasa_banka"]
-    at.radio(key="kasa_hesap").set_value("BANKA").run()
     _hatasiz(at)
-    sec = at.segmented_control(key="kasa_banka")
-    assert sec.value == "*" and "Garanti" in sec.options
-    sec.select(g).run()
-    _hatasiz(at)
-    tablo = [d.value for d in at.dataframe if "Saat" in d.value.columns][0]
-    assert set(tablo["Hesap"]) == {"Garanti"} and len(tablo) == 1
-    assert any("Garanti bakiyesi: -70,00" in c.value for c in at.caption)
-    at.segmented_control(key="kasa_banka").select(z).run()
-    assert not [d for d in at.dataframe if "Saat" in d.value.columns]   # Ziraat'te hareket yok
-    assert any("Bu aralıkta hareket yok" in i.value for i in at.info)
+    assert not [x for x in at.radio if x.key == "kasa_hesap"]
+    assert [m.label for m in at.metric][0] == "Kasa bakiyesi"
+    hareket = [d.value for d in at.dataframe if "Saat" in d.value.columns][0]
+    assert "Hesap" not in hareket.columns
+    assert not any("Kira" in str(a) for a in hareket["Açıklama"])
+    gider_t = [d.value for d in at.dataframe if "Kategori" in d.value.columns
+               and "İşlem no" in d.value.columns][0]
+    assert "Elektrik" in set(gider_t["Kategori"]) and "Kira" not in set(gider_t["Kategori"])
 
 
 def test_son_giderlerde_silinen_gider_gorunmez(at):
@@ -723,4 +748,4 @@ def test_giderde_pos_ve_cariye_aktar_yok(at):
     at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
     _hatasiz(at)
     r = next(x for x in at.radio if x.key.startswith("gid_hesap_"))
-    assert r.options == ["Nakit", "Banka"]   # POS ve Cariye aktar yok
+    assert r.options == ["Kasa", "Banka"]   # POS ve Cariye aktar yok

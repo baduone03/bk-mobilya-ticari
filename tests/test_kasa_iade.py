@@ -66,7 +66,7 @@ def test_ayni_hesaba_ikinci_acilis_engellenir_iptalden_sonra_girilir(repo):
 @pytest.mark.parametrize("girdi, mesaj", [
     ({"hesap": "NAKIT", "tutar": 0}, "sıfırdan büyük"),
     ({"hesap": "NAKIT", "tutar": -5}, "sıfırdan büyük"),
-    ({"hesap": "KASA", "tutar": 10}, "Nakit, Banka veya POS"),
+    ({"hesap": "KASA", "tutar": 10}, "Kasa, Banka veya POS"),
 ])
 def test_acilis_gecersiz_girdiler(repo, girdi, mesaj):
     with pytest.raises(IsKuraliHatasi, match=mesaj):
