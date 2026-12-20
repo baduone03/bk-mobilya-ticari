@@ -85,7 +85,7 @@ def test_gider_listesi_komisyon_ve_giderler(repo, borclu):
     iptal.iptal_et(repo, K, iptal_edilen, "")
     liste = rapor.gider_listesi(repo)
     assert {(x.kategori, x.tutar, x.nasil) for x in liste} == {
-        ("POS komisyonu", D("20.00"), "POS"), ("Kira", D("500.00"), "Nakit")}
+        ("POS komisyonu", D("20.00"), "POS"), ("Kira", D("500.00"), "Kasa")}
     assert any(x.islem_id == tahsilat.komisyon_gider_id(s.islem_id) for x in liste)
     with pytest.raises(IsKuraliHatasi):
         rapor.gider_listesi(repo, date(2026, 12, 2), date(2026, 12, 1))

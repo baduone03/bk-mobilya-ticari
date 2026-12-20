@@ -105,7 +105,7 @@ with tab_hareket:
         silinebilir_tablo(pd.DataFrame(satirlar), "banka_hareket", [h.islem_id for h in sirali],
                           ek=ekstre_dugmesi)
         st.caption("Bankaya giren ve çıkan tüm para: tahsilat, QNBpay, ödeme, gider, "
-                   "kasa aktarımı, açılış. Nakit için Kasa ekranına bakın.")
+                   "kasa aktarımı, açılış. Kasa için Kasa ekranına bakın.")
     if pos_bakiye:
         st.info(f"QNBpay'de (eski POS hesabı) {tl(pos_bakiye)} kaldı. Kasaya aktar sekmesinden "
                 "bankaya ya da kasaya aktarabilirsiniz.")
@@ -121,13 +121,13 @@ with tab_aktar:
     if not kaynaklar:
         st.info("Önce Bankalar sekmesinden banka ekleyin.")
     else:
-        st.caption("Bankadan çekilen parayı kasaya (nakit) aktarın. Gelir veya gider sayılmaz.")
+        st.caption("Bankadan çekilen parayı kasaya aktarın. Gelir veya gider sayılmaz.")
         ano = st.session_state.get("kasaya_aktar_no", 0)
         kaynak = st.segmented_control(
             "Hangi bankadan? *", list(kaynaklar), format_func=kaynaklar.get,
             default=next(iter(kaynaklar)) if len(kaynaklar) == 1 else None,
             key=f"kasaya_aktar_kaynak_{ano}")
-        hedefler = {"NAKIT": "Kasa (nakit)",
+        hedefler = {"NAKIT": "Kasa",
                     **{k: ad for k, ad in kaynaklar.items() if k.startswith("BANKA") and k != kaynak}}
         hedef = "NAKIT"
         if len(hedefler) > 1:
@@ -157,7 +157,7 @@ with tab_aktar:
 with tab_acilis:
     st.caption("Programa geçmeden önce bankalarda bulunan para. Her banka için bir kez girilir; "
                "yanlış girildiyse satırın kutucuğunu işaretleyip silin ve yeniden girin. "
-               "Kasanın (nakit) açılışı Kasa > Açılış'tadır.")
+               "Kasanın açılışı Kasa > Açılış'tadır.")
     acilislar = kasa.gecerli_acilislar(R)
     banka_adi = banka.banka_adlari(R)
     hesaplar = ({f"BANKA:{b.banka_id}": b.ad for b in aktif_bankalar} if aktif_bankalar

@@ -29,7 +29,7 @@ from services.ortak import tutar as tutar_dogrula
 from utils.para import tl, yuvarla
 from utils.tarih import TZ, bugun, iso_zaman, tarih_coz
 
-KASA_AD = {"NAKIT": "Nakit", "BANKA": "Banka", "POS": "POS"}
+KASA_AD = {"NAKIT": "Kasa", "BANKA": "Banka", "POS": "POS"}
 
 
 def kart_mi(hesap) -> bool:

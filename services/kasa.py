@@ -22,7 +22,7 @@ from services.ortak import tutar as tutar_dogrula
 from utils.para import tl, yuvarla
 from utils.tarih import TZ, bugun, iso_zaman
 
-HESAP_AD = {"NAKIT": "Nakit", "BANKA": "Banka", "POS": "POS"}
+HESAP_AD = {"NAKIT": "Kasa", "BANKA": "Banka", "POS": "POS"}
 
 
 def acilis_anahtari(hesap: str, banka_id: str = "") -> str:

@@ -291,7 +291,7 @@ def test_tahsilat_pos_komisyonu(at):
     at.date_input(key="kasa_aralik").set_value((date(2020, 1, 1), date(2020, 1, 31))).run()
     _hatasiz(at)
     assert any("01.01.2020 – 31.01.2020" in c.value for c in at.caption)
-    assert any("Bu aralıkta nakit gider yok" in i.value for i in at.info)
+    assert any("Bu aralıkta kasadan ödenen gider yok" in i.value for i in at.info)
 
 
 def test_odemede_cariye_aktar(at):
@@ -631,7 +631,7 @@ def test_kasa_ve_banka_arasi_aktarim(at):
     at.switch_page("views/banka.py").run()
     _hatasiz(at)
     at.segmented_control(key="kasaya_aktar_kaynak_0").set_value(f"BANKA:{z}").run()
-    assert at.segmented_control(key="kasaya_aktar_hedef_0").options == ["Kasa (nakit)", "Garanti"]
+    assert at.segmented_control(key="kasaya_aktar_hedef_0").options == ["Kasa", "Garanti"]
     at.text_input(key="kasaya_aktar_tutar_0").input("100").run()
     _dugme(at, "Kasaya aktar").click().run()
     _hatasiz(at)
@@ -650,7 +650,7 @@ def test_kasa_ve_banka_arasi_aktarim(at):
     at.switch_page("views/islem_gir.py").run()
     at.segmented_control(key="islem_secim").set_value("📒 Devir").run()
     at.segmented_control(key="devir_tur").set_value("Kasa / Banka").run()
-    assert at.radio(key="kdv_hesap_0").options == ["Nakit", "Banka"]
+    assert at.radio(key="kdv_hesap_0").options == ["Kasa", "Banka"]
     at.radio(key="kdv_hesap_0").set_value("BANKA").run()
     _hatasiz(at)
     at.segmented_control(key="kdv_banka_0").set_value(z).run()
@@ -670,7 +670,7 @@ def test_kasa_yalnizca_nakit(at):
     at.switch_page("views/kasa.py").run()
     _hatasiz(at)
     assert not [x for x in at.radio if x.key == "kasa_hesap"]
-    assert [m.label for m in at.metric][0] == "Kasadaki nakit"
+    assert [m.label for m in at.metric][0] == "Kasa bakiyesi"
     hareket = [d.value for d in at.dataframe if "Saat" in d.value.columns][0]
     assert "Hesap" not in hareket.columns
     assert not any("Kira" in str(a) for a in hareket["Açıklama"])
@@ -748,4 +748,4 @@ def test_giderde_pos_ve_cariye_aktar_yok(at):
     at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
     _hatasiz(at)
     r = next(x for x in at.radio if x.key.startswith("gid_hesap_"))
-    assert r.options == ["Nakit", "Banka"]   # POS ve Cariye aktar yok
+    assert r.options == ["Kasa", "Banka"]   # POS ve Cariye aktar yok

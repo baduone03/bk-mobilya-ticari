@@ -176,7 +176,7 @@ def tutar(deger, alan: str, *, sifir_olabilir: bool = False) -> Decimal:
 def kasa_hesabi(deger) -> str:
     hesap = metin(deger).upper()
     if hesap not in schema.KASA_HESAPLARI:
-        raise IsKuraliHatasi("Ödeme hesabı Nakit, Banka veya POS olmalı.")
+        raise IsKuraliHatasi("Ödeme hesabı Kasa, Banka veya POS olmalı.")
     return hesap
 
 

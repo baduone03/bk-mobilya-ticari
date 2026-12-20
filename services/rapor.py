@@ -505,7 +505,7 @@ def yil_sonu_devri(repo: Repo, yil: int, *, bugun: date | None = None) -> YilSon
         else:
             kasa[hesap] += yuvarla(k["tutar"])
     adlar = banka.banka_adlari(repo)
-    hesaplar = [("Nakit", yuvarla(kasa["NAKIT"])), ("QNBpay (POS)", yuvarla(kasa["POS"]))]
+    hesaplar = [("Kasa", yuvarla(kasa["NAKIT"])), ("QNBpay (POS)", yuvarla(kasa["POS"]))]
     for bid, ad in adlar.items():
         hesaplar.append((ad, yuvarla(bankalar.get(bid, SIFIR))))
     if bankalar.get("", SIFIR) or not adlar:

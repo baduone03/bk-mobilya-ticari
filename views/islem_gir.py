@@ -52,7 +52,7 @@ from views.ortak import (
 bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
 
-HESAP_AD = {"NAKIT": "Nakit", "BANKA": "Banka", "POS": "POS"}
+HESAP_AD = {"NAKIT": "Kasa", "BANKA": "Banka", "POS": "POS"}
 # Kredi Kartları ekranı kullanıcı isteğiyle kaldırıldı: kartla ödeme seçeneği sunulmaz
 # (kart borcu ödenecek ekran yok). Eski kart kayıtları servislerde aynen durur.
 KARTLAR: dict = {}
@@ -803,7 +803,7 @@ def stok_devir_ekrani() -> None:
 
 def kasa_devir_ekrani() -> None:
     kayit_sonucu_goster("kasa_devir")
-    st.caption("Programı kullanmaya başlamadan önce kasada (nakit) ve bankada olan "
+    st.caption("Programı kullanmaya başlamadan önce kasada ve bankada olan "
                "para. Her hesap (her banka) için bir kez girilir; gelir sayılmaz.")
     acilislar = kasa.gecerli_acilislar(R)
     v = surum("kasa_devir")

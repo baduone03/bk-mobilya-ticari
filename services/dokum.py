@@ -27,7 +27,7 @@ from services.ortak import SIFIR, IsKuraliHatasi, aktif_mi, metin, tamsayi
 from utils.para import tl, yuvarla
 from utils.tarih import bugun, gosterim, iso_zaman, tarih_coz
 
-HESAP_AD = {"NAKIT": "Nakit", "BANKA": "Banka", "POS": "POS (kart)"}
+HESAP_AD = {"NAKIT": "Kasa", "BANKA": "Banka", "POS": "POS (kart)"}
 TIP_AD = dict(schema.ISLEM_TIP_ADLARI)
 CARI_TIP_AD = {"MUSTERI": "Müşteri", "TEDARIKCI": "Tedarikçi"}
 KART_ETIKETI = "Kredi kartı"
@@ -688,7 +688,7 @@ def dokum_excel(d: Dokum) -> bytes:
     yaz(3, ["Güncel durum", d.bakiye_metni])
     yaz(4, ["Not", UYARI])
     basliklar = ["Tarih", "İşlem no", "İşlem", "Ödeme şekli", "Ürün", "Adet", "Birim fiyat",
-                 "Satır tutarı", "İndirim", "İşlem toplamı", "Nakit", "Banka", "POS",
+                 "Satır tutarı", "İndirim", "İşlem toplamı", "Kasa", "Banka", "POS",
                  "Kredi kartı",
                  "Borç", "Alacak", "Bakiye", "Durum", "Açıklama"]
     yaz(6, basliklar)

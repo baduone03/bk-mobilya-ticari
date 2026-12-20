@@ -27,8 +27,8 @@ bas = secim[0] if secim else g - timedelta(days=30)
 bit = secim[1] if len(secim) > 1 else g   # yalnızca başlangıç seçiliyken bugüne kadar
 st.caption(f"📅 {gosterim(bas)} – {gosterim(bit)}")
 bakiye = rapor.kasa_bakiyeleri(R)
-st.metric("Kasadaki nakit", tl(bakiye["NAKIT"]))
-st.caption("Kasa yalnızca nakit paradır. Banka ve QNBpay hareketleri Banka ekranındadır.")
+st.metric("Kasa bakiyesi", tl(bakiye["NAKIT"]))
+st.caption("Kasa yalnızca nakit paradır (elden alınan ve verilen para). Banka ve QNBpay hareketleri Banka ekranındadır.")
 
 # Emojisiz kısa etiketler: telefonda (390 px) tek satıra sığsın
 tab_hareket, tab_gider, tab_gunsonu, tab_aktar, tab_acilis = st.tabs(
@@ -46,7 +46,7 @@ with tab_hareket:
         m3.metric("Çıkış", tl(-d.cikis))
         m4.metric("Dönem sonu", tl(d.kapanis))
         if not d.hareketler:
-            st.info("Bu aralıkta nakit hareketi yok.")
+            st.info("Bu aralıkta kasa hareketi yok.")
         else:
             sirali = list(reversed(d.hareketler))
             satirlar = [{
@@ -61,7 +61,7 @@ with tab_hareket:
                               [h.islem_id for h in sirali])
 
 with tab_gider:
-    st.caption("Kasadan (nakit) ödenen giderler. Bankadan ödenen giderler ve QNBpay "
+    st.caption("Kasadan ödenen giderler. Bankadan ödenen giderler ve QNBpay "
                "kesintileri Banka ekranındadır; tüm giderler Raporlar'da toplanır.")
     try:
         giderler = [x for x in rapor.gider_listesi(R, bas, bit) if x.hesap == "NAKIT"]
@@ -74,7 +74,7 @@ with tab_gider:
         gosterilen = [x for x in giderler if not g_kat or x.kategori == g_kat]
         st.metric("Toplam gider", tl(sum((x.tutar for x in gosterilen), 0)))
         if not gosterilen:
-            st.info("Bu aralıkta nakit gider yok.")
+            st.info("Bu aralıkta kasadan ödenen gider yok.")
         else:
             if not g_kat and len(kategoriler) > 1:
                 kirilim: dict[str, object] = {}
@@ -93,7 +93,7 @@ with tab_gunsonu:
     gun = st.date_input("Gün", value=g, format="DD.MM.YYYY", key="gunsonu_gun")
     gd = rapor.kasa_dokumu(R, hesap="NAKIT", baslangic=gun, bitis=gun)
     st.dataframe(pd.DataFrame([{
-        "Hesap": "Nakit", "Açılış": tl(gd.devir), "Giriş": tl(gd.giris),
+        "Hesap": "Kasa", "Açılış": tl(gd.devir), "Giriş": tl(gd.giris),
         "Çıkış": tl(-gd.cikis), "Kapanış": tl(gd.kapanis)}]), hide_index=True)
     tip: dict[str, object] = {}
     for h in gd.hareketler:
@@ -103,7 +103,7 @@ with tab_gunsonu:
         st.dataframe(pd.DataFrame([{"İşlem": k, "Net": tl(v)} for k, v in sorted(tip.items())]),
                      hide_index=True)
     else:
-        st.info(f"{gosterim(gun)} günü nakit hareketi yok.")
+        st.info(f"{gosterim(gun)} günü kasa hareketi yok.")
 
 with tab_aktar:
     kayit_sonucu_goster("bankaya_aktar")
@@ -133,13 +133,13 @@ with tab_aktar:
             temizle=lambda: st.session_state.__setitem__("bankaya_aktar_no", vno + 1))
 
 with tab_acilis:
-    st.caption("Programa geçmeden önce kasada bulunan nakit. Bir kez girilir; yanlış girildiyse "
+    st.caption("Programa geçmeden önce kasada bulunan para. Bir kez girilir; yanlış girildiyse "
                "satırın kutucuğunu işaretleyip silin ve yeniden girin. Bankaların açılışı "
                "Banka > Açılış'tadır.")
     acilislar = kasa.gecerli_acilislar(R)
     a = acilislar.get("NAKIT")
     silinebilir_tablo(pd.DataFrame([{
-        "Hesap": "Nakit",
+        "Hesap": "Kasa",
         "Açılış bakiyesi": tl(a["toplam"]) if a else "—",
         "Tarih": gosterim(a["tarih"]) if a else "",
         "Kayıt": str(a["islem_id"]) if a else "",
@@ -161,5 +161,5 @@ with tab_acilis:
             lambda kimlik: kasa.acilis_bakiyesi(R, K, hesap="NAKIT", tutar=a_tutar, tarih=a_tarih,
                                                 aciklama=a_aciklama, islem_id=kimlik),
             tur="ACILIS", hazir=a_tutar > 0,
-            basari=lambda iid: f"Açılış bakiyesi kaydedildi — İşlem no: {iid} — Nakit {tl(a_tutar)}",
+            basari=lambda iid: f"Açılış bakiyesi kaydedildi — İşlem no: {iid} — Kasa {tl(a_tutar)}",
             temizle=lambda: st.session_state.__setitem__("acilis_no", ano + 1))
