@@ -226,7 +226,7 @@ def odeme_hesabi_coz(repo: Repo, deger, tutar: Decimal | None = None) -> str:
     if k is None:
         raise IsKuraliHatasi("Seçilen kredi kartı bulunamadı.")
     if not k.aktif:
-        raise IsKuraliHatasi(f"{k.ad} kartı pasif; Kredi Kartları ekranından aktifleştirin.")
+        raise IsKuraliHatasi(f"{k.ad} kartı pasif; Banka > Kartlar'dan aktifleştirin.")
     if tutar is not None and yuvarla(tutar) > k.kalan_limit:
         raise IsKuraliHatasi(
             f"{k.ad} kartının kalan limiti ({tl(max(k.kalan_limit, SIFIR))}) bu tutara "
@@ -333,10 +333,14 @@ def _kart_zorunlu(repo: Repo, kart_id) -> KartOzeti:
 
 @islem_servisi("KART_ODEME")
 def kart_borcu_ode(repo: Repo, kullanici: str, *, kart_id: str, tutar, odeme_hesabi: str,
-                   aciklama: str = "", zaman: datetime | None = None, islem_id: str) -> str:
-    """Kart borcunu Nakit/Banka/POS'tan öder: kasa − tutar, kart borcu − tutar."""
+                   aciklama: str = "", banka_id: str = "", zaman: datetime | None = None,
+                   islem_id: str) -> str:
+    """Kart borcunu Nakit/Banka/POS'tan öder: kasa − tutar, kart borcu − tutar.
+    Hesap Banka ise banka_id (banka tanımlıysa zorunlu, bkz. banka.hesap_bankasi)."""
+    from services import banka
     k = _kart_zorunlu(repo, kart_id)
     hesap = kasa_hesabi(odeme_hesabi)
+    bid = banka.hesap_bankasi(repo, hesap, banka_id)
     miktar = tutar_dogrula(tutar, "Tutar")
     tarih = iso_zaman(zaman) if zaman else iso_zaman()
     p = YazmaPaketi()
@@ -349,6 +353,7 @@ def kart_borcu_ode(repo: Repo, kullanici: str, *, kart_id: str, tutar, odeme_hes
     p.ekle(schema.KASA_HAREKETLERI, {
         "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": hesap,
         "tutar": -miktar, "islem_id": islem_id, "aciklama": f"Kart borcu ödemesi: {k.ad}",
+        **({"banka_id": bid} if bid else {}),
     })
     p.ekle(schema.KART_HAREKETLERI, {
         "hareket_id": yeni_id("kart_hareket"), "tarih": tarih, "kart_id": k.kart_id,
@@ -380,7 +385,7 @@ def kart_acilis_borcu(repo: Repo, kullanici: str, *, kart_id: str, tutar,
     if (mevcut := gecerli_acilis(repo, k.kart_id)) is not None:
         raise IsKuraliHatasi(
             f"{k.ad} kartının başlangıç borcu zaten girilmiş ({tl(mevcut['toplam'])}, "
-            f"{mevcut['islem_id']}). Değiştirmek için önce Ayarlar > İşlem iptali'nden iptal edin.")
+            f"{mevcut['islem_id']}). Değiştirmek için önce Banka > Kartlar'daki tablodan silin.")
     zaman = iso_zaman(datetime.combine(gun, time(0, 0), tzinfo=TZ))
     p = YazmaPaketi()
     p.ekle(schema.ISLEMLER, {

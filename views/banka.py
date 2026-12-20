@@ -9,7 +9,10 @@ from datetime import timedelta
 import pandas as pd
 import streamlit as st
 
+from core import schema
 from services import banka, dokum, kasa, rapor
+from services.ortak import aktif_mi
+from services import kart as kart_srv
 from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import (
@@ -54,8 +57,8 @@ def ekstre_dugmesi(idler: list[str]) -> None:
         st.caption(neden)
 
 
-tab_hareket, tab_aktar, tab_acilis, tab_bankalar = st.tabs(
-    ["Hareketler", "Kasaya aktar", "Açılış", "Bankalar"], key="banka_sekme")
+tab_hareket, tab_aktar, tab_acilis, tab_kartlar, tab_bankalar = st.tabs(
+    ["Hareketler", "Kasaya aktar", "Açılış", "Kartlar", "Bankalar"], key="banka_sekme")
 aktif_bankalar = banka.bankalar(R, pasifler=False)
 
 # ---------------------------------------------------------------------------
@@ -215,6 +218,139 @@ with tab_acilis:
             basari=lambda iid: (f"Açılış bakiyesi kaydedildi — İşlem no: {iid} — "
                                 f"{hesaplar[a_hesap]} {tl(a_tutar)}"),
             temizle=lambda: st.session_state.__setitem__("banka_acilis_no", bno + 1))
+
+# ---------------------------------------------------------------------------
+with tab_kartlar:
+    # Şirket kredi kartları: Ödeme ekranında "💳 Kredi kartı (şirket)" ile kullanılır;
+    # harcama kartın borcuna yazılır, kasadan/bankadan para çıkmaz. Borç buradan ödenir.
+    kartlar = kart_srv.kartlar(R)
+    if kartlar:
+        st.dataframe(pd.DataFrame([{
+            "Kart": k.ad, "Borç": tl(k.borc), "Limit": tl(k.limit),
+            "Kalan limit": tl(k.kalan_limit), "Durum": "Aktif" if k.aktif else "Pasif",
+        } for k in kartlar]), hide_index=True, width="stretch")
+        st.caption("Kartla yapılan ödemeler İşlem Gir > Ödeme > 💳 Kredi kartı (şirket) ile "
+                   "girilir; tutar kartın borcuna yazılır, kasadan/bankadan para çıkmaz. "
+                   "Kart ekstresini ödeyince aşağıdan \"Kart borcu öde\" ile girin.")
+    else:
+        st.info("Henüz kart eklenmedi. Şirket kredi kartlarını buradan ekleyin; tedarikçiye "
+                "kartla yaptığınız ödemeler İşlem Gir > Ödeme'de seçilir.")
+    kmap = {k.kart_id: k for k in kartlar}
+    aktif_kartlar = {k.kart_id: k for k in kartlar if k.aktif}
+
+    if aktif_kartlar:
+        with st.expander("💸 Kart borcu öde"):
+            kayit_sonucu_goster("kart_ode")
+            kno = st.session_state.get("kart_ode_no", 0)
+            o_kart = st.segmented_control(
+                "Hangi kart? *", list(aktif_kartlar), format_func=lambda i: aktif_kartlar[i].ad,
+                default=next(iter(aktif_kartlar)) if len(aktif_kartlar) == 1 else None,
+                key=f"kart_ode_kart_{kno}")
+            if o_kart in aktif_kartlar:
+                st.caption(f"💳 {aktif_kartlar[o_kart].ad} borcu: {tl(aktif_kartlar[o_kart].borc)}")
+            # Nereden: Kasa ya da bir banka (banka yoksa tek "Banka")
+            kaynak_ad = {"NAKIT": "Kasa", **({f"BANKA:{b.banka_id}": b.ad for b in aktif_bankalar}
+                                             if aktif_bankalar else {"BANKA": "Banka"})}
+            o_kaynak = st.segmented_control("Nereden ödendi? *", list(kaynak_ad),
+                                            format_func=kaynak_ad.get, key=f"kart_ode_kaynak_{kno}")
+            oh, _, ob = (o_kaynak or "").partition(":")
+            o_tutar = tutar_girisi("Tutar *", key=f"kart_ode_tutar_{kno}",
+                                   deger=max(aktif_kartlar[o_kart].borc, 0)
+                                   if o_kart in aktif_kartlar else 0)
+            o_aciklama = st.text_input("Açıklama", key=f"kart_ode_aciklama_{kno}")
+            if o_kaynak and o_tutar > 0 and (u := kasa.bakiye_uyarisi(R, oh, o_tutar, ob)):
+                st.warning(u)
+            kayit_dugmesi(
+                "kart_ode", "Kart borcunu öde",
+                lambda kimlik: kart_srv.kart_borcu_ode(R, K, kart_id=o_kart, tutar=o_tutar,
+                                                       odeme_hesabi=oh, banka_id=ob,
+                                                       aciklama=o_aciklama, islem_id=kimlik),
+                tur="KART_ODEME",
+                hazir=o_tutar > 0 and o_kart in aktif_kartlar and bool(o_kaynak),
+                basari=lambda iid: (f"Kart borcu ödendi — İşlem no: {iid} — "
+                                    f"{aktif_kartlar[o_kart].ad} {tl(o_tutar)} "
+                                    f"({kaynak_ad.get(o_kaynak, '')})"),
+                temizle=lambda: st.session_state.__setitem__("kart_ode_no", kno + 1))
+
+    if kartlar:
+        with st.expander("📜 Kart hareketleri"):
+            h_kart = st.selectbox("Kart", list(kmap), format_func=lambda i: kmap[i].ad,
+                                  key="kart_hareket_sec")
+            _, kh = kart_srv.hareketler(R, h_kart)
+            iptal_edilen = {str(i["islem_id"]) for i in R.read(schema.ISLEMLER)
+                            if aktif_mi(i["iptal"])}
+            kh = [h for h in kh if h.islem_id not in iptal_edilen]
+            if not kh:
+                st.info("Bu kartta hareket yok.")
+            else:
+                kh = list(reversed(kh))
+                silinebilir_tablo(pd.DataFrame([{
+                    "Tarih": gosterim(h.tarih), "İşlem": h.tur, "Kime": h.kime,
+                    "Açıklama": h.aciklama,
+                    "Harcama": tl(h.tutar) if h.tutar > 0 else "",
+                    "Ödeme": tl(-h.tutar) if h.tutar < 0 else "",
+                } for h in kh]), "kart_hareket", [h.islem_id for h in kh])
+
+        with st.expander("🧾 Başlangıç borcu"):
+            st.caption("Programa geçmeden önceki kart borcu. Kart başına bir kez girilir; "
+                       "kasaya dokunmaz. Yanlışsa Kart hareketleri tablosundan silin.")
+            kayit_sonucu_goster("kart_acilis")
+            girilmemis_k = {i: k for i, k in aktif_kartlar.items()
+                            if kart_srv.gecerli_acilis(R, i) is None}
+            if not girilmemis_k:
+                st.info("Tüm kartların başlangıç borcu girilmiş.")
+            else:
+                ano = st.session_state.get("kart_acilis_no", 0)
+                a_kart = st.selectbox("Kart *", list(girilmemis_k),
+                                      format_func=lambda i: girilmemis_k[i].ad,
+                                      key=f"kart_acilis_kart_{ano}")
+                a_tutar = tutar_girisi("Kart borcu *", key=f"kart_acilis_tutar_{ano}")
+                a_tarih = st.date_input("Tarih *", value=g, max_value=g, format="DD.MM.YYYY",
+                                        key=f"kart_acilis_tarih_{ano}")
+                kayit_dugmesi(
+                    "kart_acilis", "Başlangıç borcunu kaydet",
+                    lambda kimlik: kart_srv.kart_acilis_borcu(R, K, kart_id=a_kart,
+                                                              tutar=a_tutar, tarih=a_tarih,
+                                                              islem_id=kimlik),
+                    tur="ACILIS", hazir=a_tutar > 0,
+                    basari=lambda iid: (f"Başlangıç borcu kaydedildi — İşlem no: {iid} — "
+                                        f"{girilmemis_k[a_kart].ad} {tl(a_tutar)}"),
+                    temizle=lambda: st.session_state.__setitem__("kart_acilis_no", ano + 1))
+
+    with st.expander("➕ Kart ekle", expanded=not kartlar):
+        eno = st.session_state.get("kart_ekle_no", 0)
+        k_ad = st.text_input("Kart adı *", placeholder="ör. Qnb ticari, Yapı kredi World",
+                             max_chars=40, key=f"kart_ekle_ad_{eno}")
+        k_limit = tutar_girisi("Limit *", key=f"kart_ekle_limit_{eno}")
+        st.caption("Kart numarası, son kullanma tarihi veya CVV YAZMAYIN; ad yeterli.")
+        if st.button("Kartı ekle", type="primary", width="stretch", key="kart_ekle_dugme",
+                     disabled=not k_ad.strip() or k_limit <= 0):
+            def _ekle():
+                kid = kart_srv.kart_ekle(R, K, ad=k_ad, limit=k_limit)
+                st.session_state["kart_ekle_no"] = eno + 1   # kutular boşalsın
+                return kid
+            kaydet("kart_ekle", _ekle, basari=f"Kart eklendi: {k_ad.strip()}",
+                   imza=k_ad.strip().casefold())
+
+    if kartlar:
+        with st.expander("✏️ Kartı düzenle"):
+            d_id = st.selectbox("Kart", list(kmap),
+                                format_func=lambda i: kmap[i].ad
+                                + ("" if kmap[i].aktif else " (pasif)"),
+                                key="kart_duzenle_sec")
+            dk = kmap[d_id]
+            d_ad = st.text_input("Kart adı *", value=dk.ad, max_chars=40, key=f"kart_d_ad_{d_id}")
+            d_limit = tutar_girisi("Limit *", key=f"kart_d_limit_{d_id}", deger=dk.limit)
+            d_aktif = st.toggle("Aktif (Ödeme ekranında görünür)", value=dk.aktif,
+                                key=f"kart_d_aktif_{d_id}")
+            if st.button("Kaydet", type="primary", width="stretch", key="kart_d_kaydet"):
+                kaydet("kart_guncelle",
+                       lambda: kart_srv.kart_guncelle(R, K, d_id, ad=d_ad, limit=d_limit,
+                                                      kesim_gunu=dk.kesim_gunu,
+                                                      son_odeme_gunu=dk.son_odeme_gunu,
+                                                      aktif=d_aktif),
+                       basari="Kart güncellendi.")
+            st.caption("Kart silinmez; kullanmadığınız kartı pasifleştirin.")
 
 # ---------------------------------------------------------------------------
 with tab_bankalar:

@@ -442,7 +442,7 @@ def test_menu_kart_ve_siparis_yok_banka_var(at):
     from utils.para import tl
     banka = next(m for m in at.metric if m.label == "Banka bakiyesi").value
     assert banka == tl(kasa_bakiye(R).get("BANKA", 0))
-    assert [t.label for t in at.tabs] == ["Hareketler", "Kasaya aktar", "Açılış", "Bankalar"]
+    assert [t.label for t in at.tabs] == ["Hareketler", "Kasaya aktar", "Açılış", "Kartlar", "Bankalar"]
     assert any(set(d.value.columns) >= {"Tarih", "Giriş", "Çıkış", "Bakiye"} for d in at.dataframe)
     with pytest.raises(Exception):
         at.switch_page("views/kartlar.py").run()
@@ -770,3 +770,42 @@ def test_banka_eski_qnbpay_suzgeci(at):
     assert next(m for m in at.metric if m.label == "QNBpay (eski) bakiyesi").value == tl(pos)
     tablo = [d.value for d in at.dataframe if "Saat" in d.value.columns][0]
     assert len(tablo) > 0
+
+
+def test_odemede_sirket_kredi_karti(at):
+    """Banka > Kartlar'da kart eklenir; Ödeme'de "💳 Kredi kartı (şirket)" ile ödenir
+    (kasa/banka değişmez, kart borcu artar); kart borcu bankadan ödenir."""
+    R = at.session_state["repo"]
+    from services import banka
+    from services import kart as kart_srv
+    from tests.yardimci import kasa as kasa_bakiye
+    z = banka.banka_ekle(R, "test@example.com", ad="Qnb")
+    at.switch_page("views/banka.py").run()
+    _hatasiz(at)
+    assert "Kartlar" in [t.label for t in at.tabs]
+    at.text_input(key="kart_ekle_ad_0").input("Qnb ticari").run()
+    at.text_input(key="kart_ekle_limit_0").input("50000").run()
+    _dugme(at, "Kartı ekle").click().run()
+    _hatasiz(at)
+    kk = kart_srv.kartlar(R)[0].kart_id
+    t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
+    tb, nakit = cari.bakiye(R, t), kasa_bakiye(R)
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("📤 Ödeme").run()
+    at.selectbox(key="odm_tedarikci_0").set_value(t).run()
+    at.text_input(key=f"odm_tutar_{t}_0").input("1200").run()
+    r = at.radio(key="odm_hesap_0")
+    assert r.options[-1] == "💳 Kredi kartı (şirket)"
+    r.set_value("__KART__").run()
+    _hatasiz(at)
+    assert at.segmented_control(key="odm_hesap_0_kart").value == kk   # tek kart: seçili
+    _dugme(at, "Ödemeyi kaydet").click().run()
+    _hatasiz(at)
+    assert cari.bakiye(R, t) == tb + 1200
+    assert kasa_bakiye(R) == nakit
+    assert kart_srv.kart(R, kk).borc == Decimal("1200.00")
+    # Kart borcu bankadan ödenir
+    kart_srv.kart_borcu_ode(R, "test@example.com", kart_id=kk, tutar=1200,
+                            odeme_hesabi="BANKA", banka_id=z)
+    assert kart_srv.kart(R, kk).borc == 0
+    assert banka.banka_bakiyeleri(R)[z] == Decimal("-1200.00")

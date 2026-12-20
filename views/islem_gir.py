@@ -53,9 +53,11 @@ bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
 
 HESAP_AD = {"NAKIT": "Kasa", "BANKA": "Banka", "POS": "POS"}
-# Kredi Kartları ekranı kullanıcı isteğiyle kaldırıldı: kartla ödeme seçeneği sunulmaz
-# (kart borcu ödenecek ekran yok). Eski kart kayıtları servislerde aynen durur.
-KARTLAR: dict = {}
+# Şirket kredi kartları Banka > Kartlar'da tanımlanır; yalnızca Ödeme ekranında
+# "💳 Kredi kartı (şirket)" seçeneğiyle kullanılır (kullanıcı isteği).
+KARTLAR = {k.kart_id: k for k in kart_srv.kartlar(R, yalniz_aktif=True)}
+KART = "__KART__"   # radyo seçeneği; kayıtta seçilen kartın kimliği yazılır
+KART_AD = "💳 Kredi kartı (şirket)"
 CIKIS_AD = {**HESAP_AD, **{kid: k.etiket for kid, k in KARTLAR.items()}}
 AYAR = ayarlar.oku(R)
 EKSI_STOK_IZNI = AYAR.eksi_stok_izni
@@ -167,15 +169,16 @@ def banka_degeri(key: str, hesap: str) -> str:
 
 def cikis_hesabi_sec(etiket: str, key: str, tutar, *, aktarim_key: str | None = None,
                      haric: str | None = None,
-                     pos: bool = False) -> tuple[str, bool, str | None]:
+                     pos: bool = False, kart: bool = False) -> tuple[str, bool, str | None]:
     """Nakit/Banka/POS, kredi kartı veya "Cariye aktar" seçimi.
 
     (hesap, kayda engel var mı, karşı cari) döner. Engel: kart limiti aşıldı ya da
     cariye aktarımda cari seçilmedi."""
-    secenek = {**{h: ad for h, ad in CIKIS_AD.items() if pos or h != "POS"},
-               **({AKTAR: AKTAR_AD} if aktarim_key else {})}
+    secenek = {**{h: ad for h, ad in HESAP_AD.items() if pos or h != "POS"},
+               **({AKTAR: AKTAR_AD} if aktarim_key else {}),
+               **({KART: KART_AD} if kart else {})}
     yardim = []
-    if KARTLAR:
+    if kart:
         yardim.append("Kredi kartı: para kasadan çıkmaz; tutar kartın borcuna yazılır.")
     if aktarim_key:
         yardim.append("Cariye aktar: ödemeyi başka bir cari bizim yerimize yaptı; kasadan para "
@@ -187,8 +190,18 @@ def cikis_hesabi_sec(etiket: str, key: str, tutar, *, aktarim_key: str | None = 
         return hesap, not karsi, karsi
     if hesap == "BANKA":
         return hesap, banka_sec(f"{key}_banka", tutar=tutar, cikis=True) is None, None
-    if hesap not in KARTLAR:
+    if hesap != KART:
         return hesap, False, None
+    if not KARTLAR:
+        st.warning("Henüz kart yok: önce Banka > Kartlar'dan şirket kartını ekleyin.")
+        return hesap, True, None
+    kid = st.segmented_control(
+        "Hangi kart? *", list(KARTLAR), format_func=lambda i: KARTLAR[i].ad, key=f"{key}_kart",
+        default=next(iter(KARTLAR)) if len(KARTLAR) == 1 else None)
+    if kid not in KARTLAR:
+        st.warning("Hangi kartla ödendiğini seçin.")
+        return hesap, True, None
+    hesap = kid
     k = KARTLAR[hesap]
     tutar = tutar or Decimal(0)
     st.caption(f"💳 **{k.ad}** · Limit {tl(k.limit)} · Borç {tl(k.borc)} · "
@@ -694,7 +707,8 @@ def odeme_ekrani() -> None:
            None if borc >= 0 else f"Tedarikçi bize borçlu: {tl(-borc)}")
     o_tutar = tutar_girisi("Tutar *", key=f"odm_tutar_{ocid}_{v}", deger=max(borc, 0))
     o_hesap, asim_o, karsi_o = cikis_hesabi_sec("Ödeme hesabı *", f"odm_hesap_{v}", o_tutar,
-                                                aktarim_key=f"odm_aktar_{ocid}_{v}", haric=ocid)
+                                                aktarim_key=f"odm_aktar_{ocid}_{v}", haric=ocid,
+                                                kart=True)
     if o_hesap == AKTAR:
         st.caption("Not: Bu aktarımı Tahsilat ekranından (müşterinin parası → bu tedarikçi) "
                    "zaten girdiyseniz burada tekrar girmeyin.")
