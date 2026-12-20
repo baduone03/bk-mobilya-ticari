@@ -227,21 +227,19 @@ def odeme_hesabi_coz(repo: Repo, deger, tutar: Decimal | None = None) -> str:
         raise IsKuraliHatasi("Seçilen kredi kartı bulunamadı.")
     if not k.aktif:
         raise IsKuraliHatasi(f"{k.ad} kartı pasif; Banka > Kartlar'dan aktifleştirin.")
-    if tutar is not None and yuvarla(tutar) > k.kalan_limit:
-        raise IsKuraliHatasi(
-            f"{k.ad} kartının kalan limiti ({tl(max(k.kalan_limit, SIFIR))}) bu tutara "
-            f"({tl(tutar)}) yetmiyor. Başka hesap seçin veya kart limitini güncelleyin.")
+    # Limit aşımı kaydı ENGELLEMEZ (kullanıcı isteği): kalan limit eksiye düşebilir;
+    # ekranda yalnızca uyarı gösterilir (limit_uyarisi).
     return kid
 
 
 def limit_uyarisi(repo: Repo, kart_id: str, tutar) -> str | None:
-    """Ekranda gösterilecek limit bilgisi/uyarısı (kayıt engeli servis tarafında)."""
+    """Ekranda gösterilecek limit uyarısı (kaydı engellemez)."""
     k = kart(repo, kart_id)
     if k is None:
         return None
     if yuvarla(tutar) > k.kalan_limit:
-        return (f"{k.ad}: kalan limit {tl(max(k.kalan_limit, SIFIR))}, bu tutar limiti aşıyor; "
-                "kayıt yapılamaz.")
+        return (f"{k.ad}: kalan limit {tl(max(k.kalan_limit, SIFIR))}, bu tutar limiti aşıyor. "
+                "Kayıt yapılır; kalan limit eksi görünür.")
     return None
 
 

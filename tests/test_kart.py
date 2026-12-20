@@ -86,15 +86,13 @@ def test_kartla_pesin_alis_ve_limit(repo, kk):
     alis.alis(repo, K, cari_id=t, satirlar=[{"varyant_id": a, "adet": 2, "birim_fiyat": 1000}],
               pesin=True, odeme_hesabi=kk)
     assert _kart(repo, kk).borc == D(2000) and kasa(repo) == {}
-    with pytest.raises(IsKuraliHatasi, match="kalan limiti"):
-        alis.alis(repo, K, cari_id=t, satirlar=[{"varyant_id": a, "adet": 49, "birim_fiyat": 1000}],
-                  pesin=True, odeme_hesabi=kk)
-    assert _kart(repo, kk).borc == D(2000)
+    # limit aşımı engellemez: kalan limit eksiye düşer
+    alis.alis(repo, K, cari_id=t, satirlar=[{"varyant_id": a, "adet": 49, "birim_fiyat": 1000}],
+              pesin=True, odeme_hesabi=kk)
+    assert _kart(repo, kk).borc == D(51000) and _kart(repo, kk).kalan_limit == D(-1000)
 
 
 def test_limit_asimi_ve_pasif_kart_engellenir(repo, kk):
-    with pytest.raises(IsKuraliHatasi, match="kalan limiti"):
-        gider.gider(repo, K, kategori="Kira", tutar=50000.01, odeme_hesabi=kk)
     gider.gider(repo, K, kategori="Kira", tutar=50000, odeme_hesabi=kk)  # tam limit olur
     assert _kart(repo, kk).kalan_limit == 0
     assert kart.limit_uyarisi(repo, kk, 1)
