@@ -84,10 +84,32 @@ with tab_gider:
                                            sorted(kirilim.items(), key=lambda a: -a[1])]),
                              hide_index=True)
             st.caption("☑️ Yanlış girdiğiniz satırın başındaki kutucuğu işaretleyin; tablonun altında ne yapılacağını seçeceğiniz kutu açılır.")
-            silinebilir_tablo(pd.DataFrame([{
+            gmap = {x.islem_id: x for x in gosterilen}
+
+            def gider_ekstre_dugmesi(idler: list[str]) -> None:
+                """Seçilen giderlerin fişini tablonun altında açar/kapatır (PDF yok)."""
+                acik = st.session_state.get("kasa_gider_fis") == idler
+                if st.button("📄 Ekstreyi kapat" if acik else "📄 Ekstre", key="kasa_gider_ekstre",
+                             width="stretch", disabled=not idler):
+                    st.session_state["kasa_gider_fis"] = None if acik else list(idler)
+                    st.rerun()
+
+            secili = silinebilir_tablo(pd.DataFrame([{
                 "Tarih": gosterim(x.tarih), "Kategori": x.kategori, "Tutar": tl(x.tutar),
-                "Açıklama": x.aciklama, "İşlem no": x.islem_id,
-            } for x in gosterilen]), "kasa_gider", [x.islem_id for x in gosterilen])
+            } for x in gosterilen]), "kasa_gider", [x.islem_id for x in gosterilen],
+                ek=gider_ekstre_dugmesi)
+            secili_idler = [gosterilen[n].islem_id for n in secili if n < len(gosterilen)]
+            if secili_idler and st.session_state.get("kasa_gider_fis") == secili_idler:
+                for iid in secili_idler:
+                    x = gmap[iid]
+                    with st.container(border=True, key=f"gider_fis_{iid}"):
+                        st.markdown("#### 🧾 Gider fişi")
+                        st.markdown(f":gray[Tarih:] **{gosterim(x.tarih)}** {x.tarih[11:16]}  \n"
+                                    f":gray[Kategori:] **{x.kategori}**  \n"
+                                    f":gray[Nereden ödendi:] **{x.nasil}**  \n"
+                                    f":gray[Tutar:] **{tl(x.tutar)}**")
+                        if x.aciklama:
+                            st.caption(f"Açıklama: {x.aciklama}")
 
 with tab_gunsonu:
     gun = st.date_input("Gün", value=g, format="DD.MM.YYYY", key="gunsonu_gun")

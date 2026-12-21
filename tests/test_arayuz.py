@@ -295,7 +295,7 @@ def test_tahsilat_pos_komisyonu(at):
     assert [t.label for t in at.tabs] == ["Hareketler", "Giderler", "Gün sonu", "Bankaya aktar",
                                           "Açılış"]
     tablolar = [d.value for d in at.dataframe if "Kategori" in d.value.columns
-                and "İşlem no" in d.value.columns]
+                and "Tutar" in d.value.columns]
     assert not tablolar or "POS komisyonu" not in set(tablolar[0]["Kategori"])
     # Tarih aralığı yalnızca başlıktaki takvimde; ayrı Başlangıç/Bitiş kutusu yok
     assert [d.label for d in at.date_input if d.label in ("Başlangıç", "Bitiş")] == []
@@ -700,7 +700,8 @@ def test_kasa_yalnizca_nakit(at):
     assert "Hesap" not in hareket.columns
     assert not any("Kira" in str(a) for a in hareket["Açıklama"])
     gider_t = [d.value for d in at.dataframe if "Kategori" in d.value.columns
-               and "İşlem no" in d.value.columns][0]
+               and "Tutar" in d.value.columns][0]
+    assert list(gider_t.columns) == ["Tarih", "Kategori", "Tutar"]
     assert "Elektrik" in set(gider_t["Kategori"]) and "Kira" not in set(gider_t["Kategori"])
 
 
@@ -909,3 +910,25 @@ def test_fatura_iade_dugmeleri_ve_kayit(at):
     assert R.read(schema.ISLEMLER)[-1]["tip"] == "ALIS_IADE"
     assert stok.stok_adedi(R, v.varyant_id) == stok0
     assert cari.bakiye(R, t) == onceki_t + v.alis_fiyat
+
+
+def test_kasa_giderler_ekstre_dugmesi_gider_fisini_acar(at):
+    """Kasa > Giderler: satır seçilince işlem kutusunda 📄 Ekstre; basınca gider fişi açılır."""
+    R = at.session_state["repo"]
+    from services import gider as gider_srv
+    iid = gider_srv.gider(R, "test@example.com", kategori="Kira", tutar=10,
+                          odeme_hesabi="NAKIT", aciklama="Aralık kirası")
+    at.switch_page("views/kasa.py").run()
+    _hatasiz(at)
+    gider_t = [d for d in at.dataframe if "Kategori" in d.value.columns
+               and "Tutar" in d.value.columns][0]
+    sira = list(gider_t.value["Kategori"]).index("Kira")
+    at.session_state[gider_t.key] = {"selection": {"rows": [sira], "columns": []}}
+    at.run()
+    _hatasiz(at)
+    _dugme(at, "📄 Ekstre").click().run()
+    _hatasiz(at)
+    metin = " ".join(x.value for x in at.markdown)
+    assert "Gider fişi" in metin and "Kira" in metin and "10,00" in metin
+    assert any("Aralık kirası" in c.value for c in at.caption)
+    assert not any("WhatsApp" in b.label for b in at.button)   # PDF/WhatsApp yok
