@@ -87,3 +87,32 @@ def test_ekstre_pdf_profesyonel_basliklar(repo):
         assert v in metin, v
     for yok in ("Aldığımız para", "Nasıl", "Para aldık"):
         assert yok not in metin, yok
+
+
+def test_fis_pdf_bakiye_etiketleri_ve_ekler():
+    from decimal import Decimal
+
+    from services.fis_pdf import _ayrilma, _bakiye_etiketi, _buyuk
+
+    assert _ayrilma("Satış") == "Satıştan" and _ayrilma("Alış") == "Alıştan"
+    assert _ayrilma("Tahsilat") == "Tahsilattan" and _ayrilma("Ödeme") == "Ödemeden"
+    assert _buyuk("Satış fişi") == "SATIŞ FİŞİ"
+    assert _bakiye_etiketi(Decimal("37500"), True) == ("borcu", "37.500,00 ₺")
+    assert _bakiye_etiketi(Decimal("-200"), True)[0] == "alacağı"
+    assert _bakiye_etiketi(Decimal("-200"), False) == ("borcumuz", "200,00 ₺")
+    assert _bakiye_etiketi(Decimal("50"), False)[0] == "alacağımız"
+
+
+def test_fis_pdf_onceki_ve_sonraki_borc(repo):
+    """Fişte o işlemden önceki ve sonraki borç yazar; sonraki işlemler fişi değiştirmez."""
+    _, a, _ = katalog(repo, stoklar=(5, 5))
+    m = musteri(repo, ad="Deneme")
+    from services import devir, tahsilat
+
+    devir.devir(repo, K, cari_id=m, tutar=1000, bize_borclu=True)   # bugünün 00:00'ı
+    iid = satis.acik_hesap_satis(repo, K, cari_id=m, vade=bugun() + timedelta(days=30),
+                                 satirlar=[{"varyant_id": a, "adet": 1, "birim_fiyat": 500}])
+    tahsilat.tahsilat(repo, K, cari_id=m, tutar=300, odeme_hesabi="NAKIT")
+    d, i = dokum.islem_ozeti(repo, m, iid)
+    assert i.bakiye == 1500 and i.bakiye - (i.borc - i.alacak) == 1000
+    assert fis_pdf(d, i).startswith(b"%PDF")
