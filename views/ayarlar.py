@@ -168,28 +168,27 @@ with tab_log:
         st.info("Henüz kayıt yok.")
     else:
         bas, bit = takvim("log", gun=7, tum_gecmis=True)
+        islem_map = {str(i["islem_id"]): i for i in R.read(schema.ISLEMLER)}
+        # Silinen (iptal edilen) işlemler geçmişte gösterilmez: hem işlemin kendi satırı hem
+        # onu silen IPTAL satırı gizlenir (kullanıcı isteği). Log kaydı tabloda durur.
+        iptal_edilen = {iid for iid, i in islem_map.items() if aktif_mi(i["iptal"])}
         sonuc = [k for k in kayitlar
-                 if bas is None or bas <= tarih_coz(k["zaman"]) <= bit]
-        st.caption(f"{len(sonuc)} kayıt (en yeni üstte)")
+                 if str(k["kayit_id"]) not in iptal_edilen
+                 and (bas is None or bas <= tarih_coz(k["zaman"]) <= bit)]
+        st.caption(f"{len(sonuc)} kayıt (en yeni üstte) · silinen işlemler gösterilmez")
         # Satır bir işleme (satış, tahsilat, gider…) aitse kutucukla silinebilir: silme = iptal +
         # ters kayıt; stok, kasa, banka, cari ve taksit etkileri birlikte geri alınır.
-        islem_map = {str(i["islem_id"]): i for i in R.read(schema.ISLEMLER)}
         gosterilen = sonuc[:1000]
-
-        def _durum(k):
-            i = islem_map.get(str(k["kayit_id"]))
-            if i is None:
-                return ""
-            return "❌ İptal edildi" if aktif_mi(i["iptal"]) else "Geçerli"
 
         st.caption("☑️ İşlem satırının başındaki kutucuğu işaretleyin; tablonun altında açılan "
                    "kutudan 🗑 Sil ile işlemi silebilirsiniz (stok, kasa, cari ve taksit etkileri "
-                   "geri alınır). Ayar/ürün/cari kayıtlarında silinecek işlem yoktur.")
+                   "geri alınır, satır listeden kalkar). Ayar/ürün/cari kayıtlarında silinecek "
+                   "işlem yoktur.")
         silinebilir_tablo(pd.DataFrame([{
             "Zaman": f"{gosterim(k['zaman'])} {str(k['zaman'])[11:16]}", "Eylem": k["eylem"],
-            "Detay": k["detay"], "Durum": _durum(k), "Kullanıcı": k["kullanici"],
-            "Kayıt": k["kayit_id"],
-        } for k in gosterilen]), "log_tablo",
+            "Detay": k["detay"], "Kullanıcı": k["kullanici"], "Kayıt": k["kayit_id"],
+        } for k in gosterilen], columns=["Zaman", "Eylem", "Detay", "Kullanıcı", "Kayıt"]),
+            "log_tablo",
             [str(k["kayit_id"]) if str(k["kayit_id"]) in islem_map else "" for k in gosterilen])
         if len(sonuc) > 1000:
             st.caption("İlk 1000 kayıt gösteriliyor; aralığı daraltın.")

@@ -516,19 +516,21 @@ def test_stok_ve_banka_devri(at):
     assert any("zaten girilmiş" in m.value for m in at.info)
 
 
-def test_islem_gecmisi_tablosu_secilebilir_ve_durum_gosterir(at):
+def test_islem_gecmisi_silinen_islemleri_gizler(at):
     R = at.session_state["repo"]
     gid = gider.gider(R, "test", kategori="Kira", tutar=10, odeme_hesabi="NAKIT")
     iptal.iptal_et(R, "test", gid, "")
     at.switch_page("views/ayarlar.py").run()
     _hatasiz(at)
     tablo = at.dataframe[-1].value
-    assert list(tablo.columns) == ["Zaman", "Eylem", "Detay", "Durum", "Kullanıcı", "Kayıt"]
+    assert list(tablo.columns) == ["Zaman", "Eylem", "Detay", "Kullanıcı", "Kayıt"]
     # tarih yalnızca 📅 düğmesiyle; Eylem / Ara / Kullanıcı filtreleri yok
     assert not [d for d in at.date_input if d.key in ("log_bas", "log_bit")]
     assert "log_eylem" not in [x.key for x in at.selectbox]
     assert "log_kul" not in [x.key for x in at.multiselect]
-    assert set(tablo.loc[tablo["Kayıt"] == gid, "Durum"]) == {"❌ İptal edildi"}
+    # Silinen giderin GIDER ve IPTAL satırları gizli; log kaydı tabloda durur
+    assert gid not in set(tablo["Kayıt"])
+    assert [k["eylem"] for k in R.read(schema.LOG) if k["kayit_id"] == gid] == ["GIDER", "IPTAL"]
 
 
 def test_ekstre_ve_fiste_pdf_whatsapp_gonderme(at):
