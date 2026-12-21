@@ -1,7 +1,7 @@
 """Sade fişin PDF hâli (WhatsApp'tan paylaşmak için).
 
-Fiş kuralları `dokum.fis_html` ile aynıdır: yalnızca ne alındı/satıldı, ne zaman ve
-bedeli; işlem no, taksit, vade, bakiye ve iletişim bilgisi YAZILMAZ. Türkçe harfler için
+Fiş: ne alındı/satıldı, ne zaman, bedeli ve (kullanıcı isteğiyle) işlemden önceki/sonraki
+cari bakiye; işlem no, taksit, vade ve iletişim bilgisi YAZILMAZ. Türkçe harfler için
 DejaVu yazı tipi `assets/fonts/` altından gömülür. Streamlit'ten bağımsızdır.
 """
 from __future__ import annotations
@@ -39,29 +39,62 @@ def _yeni_pdf(boyut: tuple[float, float]):
     return pdf
 
 
+def _buyuk(metin: str) -> str:
+    """Türkçe büyük harf (i → İ, ı → I)."""
+    return metin.replace("i", "İ").replace("ı", "I").upper()
+
+
+def _ayrilma(kelime: str) -> str:
+    """Ayrılma eki: Satış → Satıştan, Tahsilat → Tahsilattan, Ödeme → Ödemeden."""
+    son_unlu = next((h for h in reversed(kelime.lower()) if h in "aeıioöuü"), "a")
+    unlu = "a" if son_unlu in "aıou" else "e"
+    sert = kelime[-1].lower() in "fstkçşhp"
+    return f"{kelime}{'t' if sert else 'd'}{unlu}n"
+
+
+def _bakiye_etiketi(bakiye, musteri: bool) -> tuple[str, str]:
+    """Bakiyeyi günlük dille: müşteride borcu/alacağı, tedarikçide borcumuz/alacağımız."""
+    if musteri:
+        return ("alacağı", tl(-bakiye)) if bakiye < 0 else ("borcu", tl(bakiye))
+    return ("alacağımız", tl(bakiye)) if bakiye > 0 else ("borcumuz", tl(-bakiye))
+
+
 def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = "BK Mobilya") -> bytes:
-    """A5 boyutunda sade fiş PDF'i döner."""
+    """A5 fiş PDF'i: başlık (firma / fiş türü), cari ve tarih, kahve başlıklı ürün tablosu,
+    toplam ve "Önceki borcu → Bu satış → Satıştan sonra borcu" hesap durumu kutusu.
+    İşlem no, taksit, vade ve iletişim bilgisi YAZILMAZ."""
+    from fpdf.fonts import FontFace
+
     pdf = _yeni_pdf((148, 210))  # A5
     pdf.set_title(f"{fis_basligi(i)} - {d.cari_ad}")
     pdf.set_creator(firma)
     pdf.add_page()
     genislik = pdf.w - pdf.l_margin - pdf.r_margin
+    musteri = d.cari_tip != "TEDARIKCI"
 
-    # Başlık: firma + fiş türü solda, cari + tarih sağda
-    y0 = pdf.get_y()
-    pdf.set_font("DejaVu", "B", 15)
-    pdf.cell(genislik / 2, 7, firma)
-    pdf.set_font("DejaVu", "B", 10)
-    pdf.cell(genislik / 2, 7, d.cari_ad, align="R", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font("DejaVu", "", 9)
-    pdf.set_text_color(90, 90, 90)
-    pdf.cell(genislik / 2, 5, fis_basligi(i))
-    pdf.cell(genislik / 2, 5, f"Tarih: {gosterim(i.tarih)}", align="R",
+    # Başlık: solda firma, sağda kahve renkte fiş türü, altında kalın çizgi
+    pdf.set_font("DejaVu", "B", 16)
+    pdf.cell(genislik / 2, 8, firma)
+    pdf.set_font("DejaVu", "B", 11)
+    pdf.set_text_color(*_VURGU)
+    pdf.cell(genislik / 2, 8, _buyuk(fis_basligi(i)), align="R",
              new_x="LMARGIN", new_y="NEXT")
+    pdf.set_draw_color(*_VURGU)
+    pdf.set_line_width(0.6)
+    pdf.line(pdf.l_margin, pdf.get_y() + 1, pdf.l_margin + genislik, pdf.get_y() + 1)
+    pdf.ln(4)
+
+    # Cari ve tarih
+    pdf.set_text_color(110, 110, 110)
+    pdf.set_font("DejaVu", "", 7.5)
+    pdf.cell(genislik / 2, 4, "Müşteri" if musteri else "Tedarikçi")
+    pdf.cell(genislik / 2, 4, "Tarih", align="R", new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(0, 0, 0)
-    pdf.set_draw_color(200, 200, 200)
-    pdf.line(pdf.l_margin, pdf.get_y() + 2, pdf.w - pdf.r_margin, pdf.get_y() + 2)
-    pdf.set_y(max(pdf.get_y() + 5, y0 + 17))
+    pdf.set_font("DejaVu", "B", 11)
+    pdf.cell(genislik * 0.65, 6, d.cari_ad)
+    pdf.set_font("DejaVu", "", 10)
+    pdf.cell(genislik * 0.35, 6, gosterim(i.tarih), align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
 
     if i.iptal:
         pdf.set_font("DejaVu", "B", 10)
@@ -70,13 +103,18 @@ def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = "BK Mobilya") -> bytes:
         pdf.set_text_color(0, 0, 0)
 
     if i.urunler:
-        with pdf.table(col_widths=(46, 12, 25, 25), text_align=("LEFT", "RIGHT", "RIGHT", "RIGHT"),
-                       line_height=6, borders_layout="HORIZONTAL_LINES",
+        pdf.set_font("DejaVu", "", 8.5)
+        pdf.set_draw_color(215, 205, 192)
+        pdf.set_line_width(0.2)
+        baslik_stili = FontFace(emphasis="BOLD", color=_VURGU, fill_color=_VURGU_ACIK)
+        with pdf.table(col_widths=(52, 12, 24, 24),
+                       text_align=("LEFT", "RIGHT", "RIGHT", "RIGHT"), line_height=5.4,
+                       borders_layout="HORIZONTAL_LINES", headings_style=baslik_stili,
+                       cell_fill_color=_ZEBRA, cell_fill_mode="ROWS", padding=1.5,
                        first_row_as_headings=True) as tablo:
-            pdf.set_font("DejaVu", "", 9)
-            baslik = tablo.row()
+            r = tablo.row()
             for b in ("Ürün", "Adet", "Birim fiyat", "Tutar"):
-                baslik.cell(b)
+                r.cell(b)
             for u in i.urunler:
                 r = tablo.row()
                 r.cell(u.urun)
@@ -85,17 +123,49 @@ def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = "BK Mobilya") -> bytes:
                 r.cell(tl(u.tutar))
         pdf.ln(2)
         if i.indirim:
-            pdf.set_font("DejaVu", "", 10)
+            pdf.set_font("DejaVu", "", 9.5)
+            pdf.cell(genislik * 0.6, 6, "Ara toplam")
+            pdf.cell(genislik * 0.4, 6, tl(i.ara_toplam), align="R", new_x="LMARGIN", new_y="NEXT")
             pdf.cell(genislik * 0.6, 6, "İndirim")
             pdf.cell(genislik * 0.4, 6, f"−{tl(i.indirim)}", align="R",
                      new_x="LMARGIN", new_y="NEXT")
+    # Toplam: kahve zeminli şerit
+    pdf.set_fill_color(*_VURGU_ACIK)
     pdf.set_font("DejaVu", "B", 12)
-    pdf.cell(genislik * 0.6, 8, "Toplam" if i.urunler else i.tip_ad)
-    pdf.cell(genislik * 0.4, 8, tl(i.toplam), align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(*_VURGU)
+    pdf.cell(genislik * 0.6, 9, "  Toplam" if i.urunler else f"  {i.tip_ad}", fill=True)
+    pdf.cell(genislik * 0.4, 9, f"{tl(i.toplam)}  ", align="R", fill=True,
+             new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(0, 0, 0)
 
-    pdf.ln(6)
-    pdf.set_font("DejaVu", "", 8)
-    pdf.set_text_color(110, 110, 110)
+    # Hesap durumu: bu işlemden önce → bu işlem → sonra (iptal edilmişse yazılmaz)
+    if not i.iptal and (i.borc or i.alacak):
+        sonra = i.bakiye
+        once = sonra - (i.borc - i.alacak)
+        ne1, t1 = _bakiye_etiketi(once, musteri)
+        ne2, t2 = _bakiye_etiketi(sonra, musteri)
+        islem_ad = i.tip_ad.lower()
+        pdf.ln(4)
+        pdf.set_font("DejaVu", "", 10)
+        pdf.set_draw_color(215, 205, 192)
+        pdf.set_line_width(0.2)
+        for etiket, deger in ((f"Bu {islem_ad}", tl(i.toplam)), (f"Önceki {ne1}", t1)):
+            pdf.cell(genislik * 0.6, 7, f"  {etiket}", border="B")
+            pdf.cell(genislik * 0.4, 7, f"{deger}  ", align="R", border="B",
+                     new_x="LMARGIN", new_y="NEXT")
+        # İşlemden sonraki bakiye: Toplam gibi belirgin, koyu zemin üzerinde beyaz yazı
+        pdf.ln(2)
+        pdf.set_fill_color(*_KOYU)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("DejaVu", "B", 12)
+        pdf.cell(genislik * 0.6, 9, f"  {_ayrilma(i.tip_ad)} sonra {ne2}", fill=True)
+        pdf.cell(genislik * 0.4, 9, f"{t2}  ", align="R", fill=True,
+                 new_x="LMARGIN", new_y="NEXT")
+        pdf.set_text_color(0, 0, 0)
+
+    pdf.ln(10)
+    pdf.set_font("DejaVu", "", 7.5)
+    pdf.set_text_color(120, 120, 120)
     pdf.multi_cell(0, 4, FIS_NOTU, align="C")
     return bytes(pdf.output())
 
@@ -108,6 +178,7 @@ def fis_pdf_adi(d: Dokum, i: DokumIslemi) -> str:
 _VURGU = (139, 90, 43)       # uygulama temasıyla aynı kahve
 _VURGU_ACIK = (244, 236, 226)
 _ZEBRA = (250, 247, 243)
+_KOYU = (92, 58, 28)          # koyu kahve: işlemden sonraki bakiye şeridi
 
 
 def ekstre_pdf(e: HesapHareketleri, baslangic: date | None = None, bitis: date | None = None,
