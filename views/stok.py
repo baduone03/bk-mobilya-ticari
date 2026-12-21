@@ -21,7 +21,6 @@ st.title("📦 Stok")
 kalemler = [v for v in stok.varyant_listesi(R) if not v.silindi]
 kalem = {v.varyant_id: v for v in kalemler}
 urun_kayitlari = {str(u["urun_id"]): u for u in stok.urunler(R)}
-kategoriler = sorted({v.kategori.strip() for v in kalemler if v.kategori.strip()})
 
 SEKMELER = ["Liste", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre"]
 
@@ -69,15 +68,12 @@ tab_liste, tab_yeni, tab_duzenle, tab_hareket, tab_ekstre = st.tabs(
 # Liste
 # ---------------------------------------------------------------------------
 with tab_liste:
-    c1, c2 = st.columns([3, 2])
-    arama = c1.text_input("Ara", placeholder="Ürün, renk, ebat…", key="stok_ara")
-    kategori = c2.selectbox("Kategori", ["Tümü"] + kategoriler, key="stok_kat")
+    arama = st.text_input("Ara", placeholder="Ürün, renk, ebat…", key="stok_ara")
 
     a = arama.strip().casefold()
     gosterilen = [
         v for v in kalemler
-        if (kategori == "Tümü" or v.kategori == kategori)
-        and (not a or a in f"{v.urun_ad} {v.renk} {v.ebat} {v.kategori}".casefold())
+        if not a or a in f"{v.urun_ad} {v.renk} {v.ebat} {v.kategori}".casefold()
     ]
     # aktifler önce, pasifler en altta (gri)
     gosterilen.sort(key=lambda v: not v.aktif)
