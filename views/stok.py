@@ -83,10 +83,12 @@ with tab_liste:
     gosterilen.sort(key=lambda v: not v.aktif)
 
     aktifler = [v for v in kalemler if v.aktif]
-    m1, m2, m3 = st.columns(3)
+    m1, m2, m3, m4 = st.columns(4)
     m1.metric("Aktif ürün", len(aktifler))
     m2.metric("Kritik seviyede", sum(v.kritik for v in aktifler))
     m3.metric("Stok değeri (alış)", tl(sum((v.alis_fiyat * max(v.stok, 0) for v in aktifler), 0)))
+    m4.metric("Stok değeri (satış)",
+              tl(sum((v.satis_fiyat * max(v.stok, 0) for v in aktifler), 0)))
 
     if not gosterilen:
         st.info("Gösterilecek ürün yok. Eklemek için 'Yeni ürün' sekmesini kullanın.")

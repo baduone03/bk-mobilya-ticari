@@ -338,6 +338,12 @@ def test_stok_sekmeleri_ve_hareketler(at):
     assert not at.checkbox
     liste = next(d.value for d in at.dataframe if "Kritik seviye" in getattr(d.value, "columns", []))
     assert list(liste.columns) == ["Ürün", "Stok", "Alış", "Satış fiyatı", "Kritik seviye", "Durum"]
+    from utils.para import tl
+    aktif = [x for x in stok.varyant_listesi(R) if x.aktif]
+    etiketler = [m.label for m in at.metric]
+    i = etiketler.index("Stok değeri (alış)")
+    assert etiketler[i + 1] == "Stok değeri (satış)"
+    assert at.metric[i + 1].value == tl(sum((x.satis_fiyat * max(x.stok, 0) for x in aktif), 0))
     # Düzenle: ürün (renk/ebat) seçilir; fiyat ve renk aynı formda
     at.selectbox(key="urun_duzenle_sec").set_value(v.varyant_id).run()
     _hatasiz(at)
