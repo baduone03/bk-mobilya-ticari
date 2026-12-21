@@ -334,8 +334,9 @@ def test_stok_sekmeleri_ve_hareketler(at):
     at.switch_page("views/stok.py").run()
     _hatasiz(at)
     assert [t.label for t in at.tabs] == ["Liste", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre"]
-    # Liste: "Sadece kritik" / "Pasifleri göster" kutucukları yok
+    # Liste: "Sadece kritik" / "Pasifleri göster" kutucukları ve Kategori filtresi yok
     assert not at.checkbox
+    assert "stok_kat" not in [x.key for x in at.selectbox]
     liste = next(d.value for d in at.dataframe if "Kritik seviye" in getattr(d.value, "columns", []))
     assert list(liste.columns) == ["Ürün", "Stok", "Alış", "Satış fiyatı", "Kritik seviye", "Durum"]
     from utils.para import tl
