@@ -97,7 +97,7 @@ def metrik(kap, etiket: str, deger, alt: str | None = None) -> None:
 
 
 def tutar_girisi(etiket: str, *, key: str, deger=0, yardim: str | None = None,
-                 kalici: bool = False) -> Decimal:
+                 kalici: bool = False, gizli_etiket: bool = False) -> Decimal:
     """TL tutarı girişi; Decimal olarak 2 haneye yuvarlanmış döner.
 
     Metin kutusudur: "10000" yazılıp kutudan çıkılınca "10.000,00" olarak gösterilir
@@ -121,7 +121,8 @@ def tutar_girisi(etiket: str, *, key: str, deger=0, yardim: str | None = None,
             bicimli = tl_metin(d) if d else ""
             if bicimli != mevcut:
                 st.session_state[key] = bicimli
-    yazi = st.text_input(f"{etiket} (₺)", key=key, help=yardim, placeholder="0,00")
+    yazi = st.text_input(f"{etiket} (₺)", key=key, help=yardim, placeholder="0,00",
+                         label_visibility="collapsed" if gizli_etiket else "visible")
     try:
         return tutar_coz(yazi)
     except ValueError as e:
@@ -184,11 +185,25 @@ _STIL = """
   [data-testid="stMetricValue"] { font-size: 1.35rem !important; }
 }
 /* Toplam + Kaydet çubuğu ekranın altına yapışır */
-[class*="st-key-alt_cubuk"] {
+/* (Streamlit 1.5x+ kabı stLayoutWrapper içine sarar: yapışma sarmalayıcıda olmalı) */
+[class*="st-key-alt_cubuk"]:not([data-testid="stLayoutWrapper"] > *),
+[data-testid="stLayoutWrapper"]:has(> [class*="st-key-alt_cubuk"]) {
   position: sticky; bottom: 0; z-index: 50;
   background: var(--background-color, #ffffff);
   border-top: 1px solid #e6dccf; padding: .5rem 0 .6rem 0;
 }
+/* Fatura sepet kartları ve alt çubuk: telefonda sütunlar alt alta düşmesin */
+[class*="st-key-skart_"] [data-testid="stHorizontalBlock"],
+[class*="st-key-alt_cubuk"] [data-testid="stHorizontalBlock"] {
+  flex-wrap: nowrap !important; gap: .5rem !important;
+}
+[class*="st-key-skart_"] [data-testid="stColumn"],
+[class*="st-key-alt_cubuk"] [data-testid="stColumn"] { min-width: 0 !important; }
+[class*="st-key-skart_"] button[kind="secondary"] { color: #c0392b; }
+/* Satış/alış özet kutusu */
+[class*="st-key-ozet_"] { background: #faf6f0; }
+.oz-s { display: flex; justify-content: space-between; padding: .1rem 0; }
+.oz-son { border-top: 1px dashed #d9cbb7; margin-top: .3rem; padding: .4rem 0 .3rem 0; font-weight: 700; }
 /* Ana sayfa hızlı düğmeleri: büyük dokunma alanı */
 [class*="st-key-hizli"] button { min-height: 3.1rem; font-size: 1.05rem; }
 </style>
