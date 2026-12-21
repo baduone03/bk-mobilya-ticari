@@ -100,7 +100,7 @@ SAYISAL_KOLONLAR: set[str] = {
 CARI_TIPLERI = ("MUSTERI", "TEDARIKCI")
 ISLEM_TIPLERI = ("SATIS", "ALIS", "TAHSILAT", "ODEME", "GIDER", "STOK_DUZELTME",
                  "ACILIS", "VIRMAN", "IADE", "DEVIR", "KART_ODEME",
-                 "DEPO_CIKIS", "DEPO_GIRIS", "CARI_VIRMAN")
+                 "DEPO_CIKIS", "DEPO_GIRIS", "CARI_VIRMAN", "SATIS_IADE", "ALIS_IADE")
 # Ekranda gösterilen işlem tipi adları (tek kaynak)
 ISLEM_TIP_ADLARI = {
     "SATIS": "Satış", "ALIS": "Alış", "TAHSILAT": "Tahsilat", "ODEME": "Ödeme",
@@ -109,6 +109,7 @@ ISLEM_TIP_ADLARI = {
     "DEVIR": "Devir bakiyesi", "KART_ODEME": "Kart borcu ödemesi",
     "DEPO_CIKIS": "Depodan çıkış", "DEPO_GIRIS": "Depoya giriş",
     "CARI_VIRMAN": "Cari virman",
+    "SATIS_IADE": "Satış iadesi", "ALIS_IADE": "Alış iadesi",
 }
 KASA_HESAPLARI = ("NAKIT", "BANKA", "POS")
 # CARI: tahsilat parası kasaya girmeden başka bir cariye aktarıldı (ör. müşterinin

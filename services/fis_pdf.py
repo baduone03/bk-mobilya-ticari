@@ -18,6 +18,7 @@ from services.dokum import (
     HesapHareketleri,
     guncel_bakiye_metni,
     durum_metni,
+    IADE_TIPLERI,
     fis_basligi,
     fis_dosya_adi,
     satir_aciklamasi,
@@ -158,7 +159,7 @@ def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = "BK Mobilya") -> bytes:
         pdf.set_fill_color(*_KOYU)
         pdf.set_text_color(255, 255, 255)
         pdf.set_font("DejaVu", "B", 12)
-        pdf.cell(genislik * 0.6, 9, f"  {_ayrilma(i.tip_ad)} sonra {ne2}", fill=True)
+        pdf.cell(genislik * 0.6, 9, f"  {'İadeden' if i.tip in IADE_TIPLERI else _ayrilma(i.tip_ad)} sonra {ne2}", fill=True)
         pdf.cell(genislik * 0.4, 9, f"{t2}  ", align="R", fill=True,
                  new_x="LMARGIN", new_y="NEXT")
         pdf.set_text_color(0, 0, 0)

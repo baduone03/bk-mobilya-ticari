@@ -867,3 +867,44 @@ def test_stok_ekstre_sekmesi(at):
     assert any(f"Güncel stok: {v.stok} adet" in m.value for m in at.markdown)
     tablo = [d.value for d in at.dataframe if "Giren" in d.value.columns][0]
     assert tablo.iloc[0]["Kalan"] == v.stok
+
+
+def test_fatura_iade_dugmeleri_ve_kayit(at):
+    """Fatura seçicisinde 2×2: Satış / Alış, altında Satış iade / Alış iade."""
+    R = at.session_state["repo"]
+    at.switch_page("views/islem_gir.py").run()
+    sc = at.segmented_control(key="fatura_tur")
+    assert [o.split(" ", 1)[1] for o in sc.options] == \
+        ["Satış", "Alış", "Satış iade", "Alış iade"]
+    # Satış iadesi: müşteri → ürün kartı → kaydet; stok +, borç −
+    sc.set_value("Satış iade").run()
+    _hatasiz(at)
+    m = _musteri(R)
+    key = next(x.key for x in at.selectbox if x.key.startswith("siade_cari_"))
+    at.selectbox(key=key).set_value(m).run()
+    v = stok.varyant_listesi(R, sadece_aktif=True)[0]
+    at.selectbox(key="siade_k_urun_sec").set_value(v.varyant_id).run()
+    _hatasiz(at)
+    metin = " ".join(x.value for x in at.markdown)
+    assert "Şu anki borcu" in metin and "İadeden sonra borcu" in metin
+    onceki, stok0 = cari.bakiye(R, m), stok.stok_adedi(R, v.varyant_id)
+    _dugme(at, "İadeyi kaydet").click().run()
+    _hatasiz(at)
+    i = R.read(schema.ISLEMLER)[-1]
+    assert i["tip"] == "SATIS_IADE" and Decimal(str(i["toplam"])) == v.satis_fiyat
+    assert stok.stok_adedi(R, v.varyant_id) == stok0 + 1
+    assert cari.bakiye(R, m) == onceki - v.satis_fiyat
+    assert at.session_state["sepet_siade"] == []
+    # Alış iadesi: tedarikçi → ürün (alış fiyatıyla) → kaydet; stok −
+    at.segmented_control(key="fatura_tur").set_value("Alış iade").run()
+    t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
+    key = next(x.key for x in at.selectbox if x.key.startswith("aiade_cari_"))
+    at.selectbox(key=key).set_value(t).run()
+    at.selectbox(key="aiade_k_urun_sec").set_value(v.varyant_id).run()
+    _hatasiz(at)
+    onceki_t = cari.bakiye(R, t)
+    _dugme(at, "İadeyi kaydet").click().run()
+    _hatasiz(at)
+    assert R.read(schema.ISLEMLER)[-1]["tip"] == "ALIS_IADE"
+    assert stok.stok_adedi(R, v.varyant_id) == stok0
+    assert cari.bakiye(R, t) == onceki_t + v.alis_fiyat

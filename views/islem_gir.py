@@ -18,6 +18,7 @@ from services import (
     cari,
     devir,
     dokum,
+    fatura_iade,
     fis_pdf,
     gider,
     kasa,
@@ -63,7 +64,9 @@ AYAR = ayarlar.oku(R)
 EKSI_STOK_IZNI = AYAR.eksi_stok_izni
 
 ISLEMLER = ["📄 Fatura", "💵 Tahsilat", "🧾 Gider", "📤 Ödeme", "📒 Devir"]
-FATURA_TURLERI = ["Satış", "Alış"]
+# 2×2 düğme: üst satır Satış / Alış, altında Satış iade / Alış iade (kullanıcı isteği)
+FATURA_TURLERI = ["Satış", "Alış", "Satış iade", "Alış iade"]
+FATURA_SIMGE = {"Satış": "🛒", "Alış": "📥", "Satış iade": "↩️", "Alış iade": "↪️"}
 
 st.title("➕ İşlem Gir")
 if st.session_state.get("islem_secim") not in (*ISLEMLER, None):
@@ -724,6 +727,82 @@ def alis_ekrani() -> None:
 
 
 # ---------------------------------------------------------------------------
+# FATURA İADE: satış iade (müşteri malı geri getirdi) / alış iade (tedarikçiye geri)
+# ---------------------------------------------------------------------------
+def iade_ekrani(satis_iadesi: bool) -> None:
+    ad = "siade" if satis_iadesi else "aiade"
+    onek, skey = f"{ad}_k_", f"sepet_{ad}"
+    kayit_sonucu_goster(ad)
+    liste = musteriler if satis_iadesi else tedarikciler
+    kim = "müşteri" if satis_iadesi else "tedarikçi"
+    if not liste:
+        st.info(f"İade için önce Cariler ekranından bir {kim} ekleyin.")
+        return
+    cmap = {c.cari_id: c for c in liste}
+    v = surum(ad)
+    cari_id = st.selectbox(f"{kim.capitalize()} *", list(cmap), index=None,
+                           placeholder=f"{kim.capitalize()} seçin…", key=f"{ad}_cari_{v}",
+                           format_func=lambda i: cmap[i].etiket)
+    if not cari_id:
+        st.caption(f"İade için önce {kim}yi seçin; ardından geri "
+                   + ("gelen" if satis_iadesi else "gönderilen") + " ürünleri ekleyin.")
+        return
+    borc_metni = musteri_borc_metni if satis_iadesi else tedarikci_borc_metni
+    onceki = cari.bakiye(R, cari_id)
+    ne, tutar = borc_metni(onceki)
+    st.markdown(f":gray[{'Şu anki' if satis_iadesi else 'Tedarikçiye'} {ne}:] "
+                f"**:orange[{tutar}]**")
+
+    satirlar = kart_sepeti(skey, onek, "satis_fiyat" if satis_iadesi else "alis_fiyat",
+                           stok_uyarisi=not satis_iadesi)
+    if not satirlar:
+        return
+    toplam = ara_toplam(satirlar)
+    if toplam is not None:
+        adet = sum(int(s["adet"]) for s in satirlar)
+        # Satış iadesi müşterinin borcunu, alış iadesi tedarikçiye borcumuzu azaltır
+        sonra = onceki - toplam if satis_iadesi else onceki + toplam
+        ne2, tutar2 = borc_metni(sonra)
+        ozet_kutusu([(f"Bu iade ({adet} adet)", tl(toplam)), (f"Önceki {ne}", tutar)],
+                    (f"İadeden sonra {ne2}", tutar2), f"ozet_{ad}")
+    with st.expander("📝 Not ekle (isteğe bağlı)",
+                     expanded=bool(st.session_state.get(f"{ad}_aciklama_{v}"))):
+        aciklama = st.text_input("Not", placeholder="ör. hasarlı geldi",
+                                 key=f"{ad}_aciklama_{v}")
+    st.caption("Ürünler stoğa geri girer, tutar müşterinin borcundan düşer."
+               if satis_iadesi else
+               "Ürünler stoktan düşer, tutar tedarikçiye borcumuzdan düşer.")
+    stok_asimi = not satis_iadesi and not EKSI_STOK_IZNI and any(
+        int(s["adet"]) > next((x.stok for x in aktif_varyantlar
+                               if x.varyant_id == s["varyant_id"]), 0) for s in satirlar)
+
+    def temizle():
+        for s in st.session_state.get(skey, []):
+            _sepetten_cikar(skey, onek, s["varyant_id"])
+        st.session_state[skey] = []
+        surum_artir(ad)
+
+    def kaydet(kimlik):
+        fn = fatura_iade.satis_iade if satis_iadesi else fatura_iade.alis_iade
+        kw = {} if satis_iadesi else {"eksi_stok_izni": EKSI_STOK_IZNI}
+        return fn(R, K, cari_id=cari_id, satirlar=list(satirlar), aciklama=aciklama,
+                  islem_id=kimlik, **kw)
+
+    tip_ad = "Satış iadesi" if satis_iadesi else "Alış iadesi"
+    with alt_cubuk(ad):
+        c1, c2 = st.columns([1, 1], vertical_alignment="center")
+        c1.markdown(f":gray[{sayim_metni(satirlar)}]  \n"
+                    f"**{tl(toplam) if toplam is not None else '—'}**")
+        with c2:
+            kayit_dugmesi(
+                ad, "✔ İadeyi kaydet", kaydet,
+                tur="SATIS_IADE" if satis_iadesi else "ALIS_IADE",
+                hazir=toplam is not None and not stok_asimi,
+                basari=lambda iid: f"{tip_ad} kaydedildi — İşlem no: {iid} — {tl(toplam)}",
+                temizle=temizle)
+
+
+# ---------------------------------------------------------------------------
 # ÖDEME
 # ---------------------------------------------------------------------------
 def odeme_ekrani() -> None:
@@ -950,15 +1029,18 @@ def cari_devir_ekrani() -> None:
 
 
 def fatura_ekrani() -> None:
-    """Satış ve alış tek 'Fatura' başlığında: önce tür seçilir (yasal fatura kesilmez)."""
+    """Satış, alış ve iadeleri tek 'Fatura' başlığında: önce tür seçilir (yasal fatura
+    kesilmez). Düğmeler 2×2: Satış / Alış, altında Satış iade / Alış iade."""
     st.session_state.setdefault("fatura_tur", FATURA_TURLERI[0])
     tur = st.segmented_control("Fatura türü", FATURA_TURLERI, key="fatura_tur",
-                               format_func=lambda t: f"🛒 {t}" if t == "Satış" else f"📥 {t}",
+                               format_func=lambda t: f"{FATURA_SIMGE.get(t, '')} {t}",
                                label_visibility="collapsed", width="stretch")
     if tur is None:  # seçili olana tekrar basınca boşalmasın
         tur = st.session_state.get("_son_fatura_tur", FATURA_TURLERI[0])
     st.session_state["_son_fatura_tur"] = tur
-    (satis_ekrani if tur == "Satış" else alis_ekrani)()
+    {"Satış": satis_ekrani, "Alış": alis_ekrani,
+     "Satış iade": lambda: iade_ekrani(True),
+     "Alış iade": lambda: iade_ekrani(False)}.get(tur, satis_ekrani)()
 
 
 {

@@ -506,6 +506,7 @@ _FIIL = {
     "SATIS": "Satış", "ALIS": "Alış", "TAHSILAT": "Tahsilat", "ODEME": "Ödeme",
     "IADE": "İade", "DEVIR": "Devir",
     "CARI_VIRMAN": "Cari virman",
+    "SATIS_IADE": "Satış iadesi", "ALIS_IADE": "Alış iadesi",
 }
 
 
@@ -558,7 +559,7 @@ def hesap_hareketleri(repo: Repo, cari_id: str, baslangic: date | None = None,
             continue
         # Cari hareketinin yönü: müşteride borç = sattık, tedarikçide alacak = aldık
         sol, sag = (i.borc, i.alacak) if musteri else (i.alacak, i.borc)
-        if i.tip in ALISVERIS_TIPLERI and i.urunler and not i.borc and not i.alacak:
+        if i.tip in ("SATIS", "ALIS") and i.urunler and not i.borc and not i.alacak:
             sol = sag = i.toplam            # peşin: mal ve para aynı anda
         fiil = _FIIL.get(i.tip, i.tip_ad)
         if i.tip_ad in ("Cariden aktarım", "Cariye aktarım"):
@@ -585,7 +586,8 @@ def hesap_hareketleri(repo: Repo, cari_id: str, baslangic: date | None = None,
 # ---------------------------------------------------------------------------
 # Alışveriş geçmişi ve sade fiş (ne, ne zaman, ne kadar)
 # ---------------------------------------------------------------------------
-ALISVERIS_TIPLERI = ("SATIS", "ALIS")
+ALISVERIS_TIPLERI = ("SATIS", "ALIS", "SATIS_IADE", "ALIS_IADE")
+IADE_TIPLERI = ("SATIS_IADE", "ALIS_IADE")
 FIS_NOTU = "Bilgi amaçlıdır; fatura yerine geçmez."
 
 
@@ -610,7 +612,8 @@ def urun_ozeti(i: DokumIslemi) -> str:
 
 
 def fis_basligi(i: DokumIslemi) -> str:
-    return {"SATIS": "Satış fişi", "ALIS": "Alış fişi"}.get(i.tip, i.tip_ad)
+    return {"SATIS": "Satış fişi", "ALIS": "Alış fişi", "SATIS_IADE": "Satış iade fişi",
+            "ALIS_IADE": "Alış iade fişi"}.get(i.tip, i.tip_ad)
 
 
 def fis_html(d: Dokum, i: DokumIslemi, *, firma: str = "BK Mobilya") -> str:
