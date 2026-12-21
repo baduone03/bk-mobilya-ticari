@@ -572,6 +572,7 @@ def toplu_sayim(repo: Repo, kullanici: str, *, sayimlar: dict, aciklama: str,
 HAREKET_AD = {
     "ALIS": "Alış (girdi)", "SATIS": "Satış (çıktı)", "STOK_DUZELTME": "Sayım düzeltme",
     "IPTAL": "İptal (geri alındı)", "DEPO_CIKIS": "Depodan çıkış", "DEPO_GIRIS": "Depoya giriş",
+    "SATIS_IADE": "Satış iadesi (girdi)", "ALIS_IADE": "Alış iadesi (çıktı)",
 }
 
 
@@ -711,7 +712,7 @@ def urun_ekstresi(repo: Repo, varyant_id: str, baslangic=None, bitis=None) -> Ur
         i = islemler.get(iid, {})
         tip, acik = metin(i.get("tip")), metin(i.get("aciklama"))
         cid = metin(i.get("cari_id"))
-        if tip in ("SATIS", "ALIS"):
+        if tip in ("SATIS", "ALIS", "SATIS_IADE", "ALIS_IADE"):
             parca = [cari_ad.get(cid, "")]
             if iid in birim:
                 parca.append(f"{abs(miktar)} × {tl(birim[iid])}")

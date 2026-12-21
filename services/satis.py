@@ -51,7 +51,8 @@ def ozet_hesapla(satirlar: list[SatirGirdisi], indirim) -> SatisOzeti:
 
 
 def stok_kontrolu(repo: Repo, satirlar: list[SatirGirdisi], *,
-                  eksi_stok_izni: bool | None = None) -> dict[str, stok.VaryantSatiri]:
+                  eksi_stok_izni: bool | None = None,
+                  pasif_serbest: bool = False) -> dict[str, stok.VaryantSatiri]:
     """Varyantların varlığını/aktifliğini ve yeterli stoğu kontrol eder.
 
     eksi_stok_izni None ise Ayarlar'daki değer kullanılır (varsayılan kapalı).
@@ -64,7 +65,7 @@ def stok_kontrolu(repo: Repo, satirlar: list[SatirGirdisi], *,
         v = varyantlar.get(s.varyant_id)
         if v is None:
             raise IsKuraliHatasi("Seçilen ürün bulunamadı.")
-        if not v.aktif:
+        if not v.aktif and not pasif_serbest:
             raise IsKuraliHatasi(f"{v.etiket} pasif; satışı yapılamaz.")
         istenen[s.varyant_id] += s.adet
     if eksi_stok_izni is None:

@@ -202,6 +202,13 @@ _STIL = """
 [class*="st-key-skart_"] button[kind="secondary"] { color: #c0392b; }
 /* Satış/alış özet kutusu */
 [class*="st-key-ozet_"] { background: #faf6f0; }
+/* Fatura türü 2×2: Satış / Alış, altında Satış iade / Alış iade */
+.st-key-fatura_tur [role="radiogroup"] { display: grid !important;
+  grid-template-columns: 1fr 1fr; gap: .35rem; }
+.st-key-fatura_tur [role="radiogroup"] > button { width: 100%; margin: 0 !important;
+  border-radius: .5rem !important; border-width: 1px !important; }
+.st-key-fatura_tur [role="radiogroup"] > button:not([aria-checked="true"]) {
+  border: 1px solid rgba(49, 51, 63, .2) !important; }
 .oz-s { display: flex; justify-content: space-between; padding: .1rem 0; }
 .oz-son { border-top: 1px dashed #d9cbb7; margin-top: .3rem; padding: .4rem 0 .3rem 0; font-weight: 700; }
 /* Ana sayfa hızlı düğmeleri: büyük dokunma alanı */

@@ -233,16 +233,22 @@ class DonemOzeti:
 
 
 def donem_ozeti(repo: Repo, baslangic: date, bitis: date) -> DonemOzeti:
-    """Brüt kâr = satış (indirim sonrası) − Σ birim_maliyet × adet; net = brüt − gider."""
+    """Brüt kâr = satış (indirim sonrası) − Σ birim_maliyet × adet; net = brüt − gider.
+
+    Satış iadeleri satıştan ve maliyetten düşülür."""
     satislar = _gecerli_islemler(repo, "SATIS", baslangic, bitis)
-    idler = {str(i["islem_id"]) for i in satislar}
-    maliyet = sum((yuvarla(s["birim_maliyet"]) * int(float(s["adet"] or 0))
-                   for s in repo.read(schema.ISLEM_SATIRLARI) if str(s["islem_id"]) in idler),
+    iadeler = _gecerli_islemler(repo, "SATIS_IADE", baslangic, bitis)
+    isaret = {str(i["islem_id"]): 1 for i in satislar}
+    isaret.update({str(i["islem_id"]): -1 for i in iadeler})
+    maliyet = sum((isaret[str(s["islem_id"])] * yuvarla(s["birim_maliyet"])
+                   * int(float(s["adet"] or 0))
+                   for s in repo.read(schema.ISLEM_SATIRLARI) if str(s["islem_id"]) in isaret),
                   SIFIR)
     giderler = _gecerli_islemler(repo, "GIDER", baslangic, bitis)
     return DonemOzeti(
         baslangic=baslangic, bitis=bitis, satis_sayisi=len(satislar),
-        satis=yuvarla(sum((yuvarla(i["toplam"]) for i in satislar), SIFIR)),
+        satis=yuvarla(sum((yuvarla(i["toplam"]) for i in satislar), SIFIR)
+                      - sum((yuvarla(i["toplam"]) for i in iadeler), SIFIR)),
         maliyet=yuvarla(maliyet),
         gider=yuvarla(sum((yuvarla(i["toplam"]) for i in giderler), SIFIR)),
     )
@@ -279,20 +285,24 @@ class CokSatan:
 def en_cok_satanlar(repo: Repo, baslangic: date | None = None, bitis: date | None = None,
                     limit: int = 10) -> list[CokSatan]:
     """Adede göre (eşitlikte ciroya göre) en çok satan varyantlar."""
-    idler = {str(i["islem_id"]) for i in _gecerli_islemler(repo, "SATIS", baslangic, bitis)}
+    isaret = {str(i["islem_id"]): 1 for i in _gecerli_islemler(repo, "SATIS", baslangic, bitis)}
+    isaret.update({str(i["islem_id"]): -1
+                   for i in _gecerli_islemler(repo, "SATIS_IADE", baslangic, bitis)})
     varyantlar = {str(v["varyant_id"]): v for v in repo.read(schema.VARYANTLAR)}
     urunler = {str(u["urun_id"]): metin(u["ad"]) for u in repo.read(schema.URUNLER)}
     toplam: dict[str, list] = defaultdict(lambda: [0, SIFIR, SIFIR])
     for s in repo.read(schema.ISLEM_SATIRLARI):
-        if str(s["islem_id"]) not in idler:
+        if str(s["islem_id"]) not in isaret:
             continue
-        adet = int(float(s["adet"] or 0))
+        adet = isaret[str(s["islem_id"])] * int(float(s["adet"] or 0))
         t = toplam[str(s["varyant_id"])]
         t[0] += adet
         t[1] += yuvarla(s["birim_fiyat"]) * adet
         t[2] += yuvarla(s["birim_maliyet"]) * adet
     sonuc = []
     for vid, (adet, ciro, maliyet) in toplam.items():
+        if adet <= 0:
+            continue   # yalnızca iadesi olan / tamamı iade edilen ürün
         v = varyantlar.get(vid, {})
         etiket = " – ".join(p for p in (urunler.get(str(v.get("urun_id")), "(silinmiş)"),
                                          metin(v.get("renk")), metin(v.get("ebat"))) if p)
