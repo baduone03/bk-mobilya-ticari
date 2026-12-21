@@ -92,8 +92,8 @@ with tab_liste:
         st.info("Gösterilecek ürün yok. Eklemek için 'Yeni ürün' sekmesini kullanın.")
     else:
         df = pd.DataFrame([{
-            "Ürün": v.urun_ad, "Stok": v.stok, "Kritik sv.": v.kritik_seviye,
-            "Alış": tl(v.alis_fiyat), "Satış": tl(v.satis_fiyat),
+            "Ürün": v.urun_ad, "Stok": v.stok, "Alış": tl(v.alis_fiyat),
+            "Satış fiyatı": tl(v.satis_fiyat), "Kritik seviye": v.kritik_seviye,
             "Durum": ("Pasif" if not v.aktif else "⚠️ Kritik" if v.kritik else "Normal"),
         } for v in gosterilen])
 
