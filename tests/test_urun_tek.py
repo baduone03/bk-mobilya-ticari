@@ -75,3 +75,41 @@ def test_eski_kayitta_kardes_renk_kalirsa_urun_kaydi_durur(repo):
     assert uid in {str(u["urun_id"]) for u in stok.urunler(repo)}
     stok.kalem_sil(repo, K, b)
     assert uid not in {str(u["urun_id"]) for u in stok.urunler(repo)}
+
+
+def test_renkli_urun_tek_kayit_altinda_renkler(repo):
+    from services import stok
+    from core import schema
+    from services.ortak import IsKuraliHatasi
+    import pytest
+    vid = stok.urun_ekle_tam(repo, K, ad="MDF Masa", alis_fiyat=2000, satis_fiyat=3500,
+                             kritik_seviye=2, renkler=[("Mavi", 10), ("Yeşil", 0), ("", 0)])
+    vs = [v for v in stok.varyant_listesi(repo) if v.urun_ad == "MDF Masa"]
+    assert len(repo.read(schema.URUNLER)) == 1 and len(vs) == 2       # boş satır atlandı
+    assert {(v.renk, v.stok, v.kritik_seviye) for v in vs} == {("Mavi", 10, 2), ("Yeşil", 0, 2)}
+    assert vid == next(v.varyant_id for v in vs if v.renk == "Mavi")
+    with pytest.raises(IsKuraliHatasi, match="iki kez"):
+        stok.urun_ekle_tam(repo, K, ad="Masa B", renkler=[("Mavi", 1), ("mavi", 2)])
+    with pytest.raises(IsKuraliHatasi, match="ad yazın"):
+        stok.urun_ekle_tam(repo, K, ad="Masa C", renkler=[("", 3)])
+    with pytest.raises(IsKuraliHatasi, match="En az bir"):
+        stok.urun_ekle_tam(repo, K, ad="Masa D", renkler=[])
+    with pytest.raises(IsKuraliHatasi, match="zaten kayıtlı"):
+        stok.urun_ekle_tam(repo, K, ad="MDF Masa", renkler=[("Mavi", 1)])
+
+
+def test_renkli_urun_satisi_fise_renk_adiyla_gecer(repo):
+    from datetime import date
+    from services import cari, dokum, fis_pdf, satis
+    stok.urun_ekle_tam(repo, K, ad="MDF Masa", alis_fiyat=2000, satis_fiyat=3500,
+                       renkler=[("Mavi", 10), ("Yeşil", 10)])
+    mavi = next(v for v in stok.varyant_listesi(repo) if v.renk == "Mavi")
+    m = cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ali")
+    satis.acik_hesap_satis(repo, K, cari_id=m, vade=date.today(),
+                           satirlar=[{"varyant_id": mavi.varyant_id, "adet": 2,
+                                      "birim_fiyat": 3500}])
+    stoklar = {v.renk: v.stok for v in stok.varyant_listesi(repo) if v.urun_ad == "MDF Masa"}
+    assert stoklar == {"Mavi": 8, "Yeşil": 10}       # yalnızca seçilen renk düştü
+    d, i = dokum.son_alisveris(repo, m)
+    assert "MDF Masa – Mavi" in dokum.fis_html(d, i)
+    assert fis_pdf.fis_pdf(d, i)[:4] == b"%PDF"

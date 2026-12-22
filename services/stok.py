@@ -221,38 +221,62 @@ def _urun_etiketi(ad: str, renk: str, ebat: str) -> str:
 @kilitli
 def urun_ekle_tam(repo: Repo, kullanici: str, *, ad: str, kategori: str = "",
                   aciklama: str = "", renk: str = "", ebat: str = "", alis_fiyat=0,
-                  satis_fiyat=0, kritik_seviye=0, acilis_stogu=0) -> str:
+                  satis_fiyat=0, kritik_seviye=0, acilis_stogu=0,
+                  renkler=None) -> str:
     """Ürünü renk, ebat, fiyatlar ve açılış stoğuyla TEK atomik yazımda açar; satışa hazırdır.
 
     Aynı adla farklı renk/ebatta ürün açılabilir; ad + renk + ebat üçü aynıysa engellenir.
-    Dönüş: satış/alışta kullanılan kimlik (varyant_id)."""
+    `renkler` = [(renk/döşeme, adet), …] verilirse tek ürün kaydının altında her renk ayrı
+    kalem (varyant) olarak açılır: fiyatlar ve kritik seviye ortaktır, her rengin kendi
+    açılış stoğu vardır (`renk` ve `acilis_stogu` kullanılmaz).
+    Dönüş: satış/alışta kullanılan kimlik (varyant_id; renkli üründe ilk rengin)."""
     ad = zorunlu(ad, "Ürün adı")
-    renk, ebat = metin(renk), metin(ebat)
+    ebat = metin(ebat)
     alis = _fiyat(alis_fiyat, "Alış fiyatı")
     satis = _fiyat(satis_fiyat, "Satış fiyatı")
     kritik = tamsayi(kritik_seviye, "Kritik seviye", en_az=0)
-    acilis = tamsayi(acilis_stogu, "Açılış stoğu", en_az=0)
-    if _ayni_urun_var_mi(repo, ad, renk, ebat):
-        raise IsKuraliHatasi(f"'{_urun_etiketi(ad, renk, ebat)}' zaten kayıtlı. "
-                             "Farklı renk veya ebat yazın ya da mevcut ürünü düzenleyin.")
+    if renkler is None:
+        kalemler = [(metin(renk), tamsayi(acilis_stogu, "Açılış stoğu", en_az=0))]
+    else:
+        kalemler, gorulen = [], set()
+        for r, adet in renkler:
+            r = metin(r)
+            if not r and not tamsayi(adet or 0, "Adet", en_az=0):
+                continue                      # tamamen boş satır atlanır
+            if not r:
+                raise IsKuraliHatasi("Her renk/döşeme satırına bir ad yazın.")
+            if r.casefold() in gorulen:
+                raise IsKuraliHatasi(f"'{r}' rengi iki kez yazılmış.")
+            gorulen.add(r.casefold())
+            kalemler.append((r, tamsayi(adet or 0, f"{r} adedi", en_az=0)))
+        if not kalemler:
+            raise IsKuraliHatasi("En az bir renk/döşeme yazın.")
+    for renk_, _ in kalemler:
+        if _ayni_urun_var_mi(repo, ad, renk_, ebat):
+            raise IsKuraliHatasi(f"'{_urun_etiketi(ad, renk_, ebat)}' zaten kayıtlı. "
+                                 "Farklı renk veya ebat yazın ya da mevcut ürünü düzenleyin.")
     zaman = iso_zaman()
-    urun_id, varyant_id = yeni_id("urun"), yeni_id("varyant")
+    urun_id = yeni_id("urun")
     p = YazmaPaketi()
     p.ekle(schema.URUNLER, {
         "urun_id": urun_id, "ad": ad, "kategori": metin(kategori),
         "aciklama": metin(aciklama), "aktif": 1, "olusturma": zaman,
     })
-    p.ekle(schema.VARYANTLAR, {
-        "varyant_id": varyant_id, "urun_id": urun_id, "renk": renk, "ebat": ebat,
-        "alis_fiyat": alis, "satis_fiyat": satis, "kritik_seviye": kritik, "aktif": 1,
-    })
-    p.ekle(schema.LOG, log_satiri(kullanici, "URUN_EKLE", varyant_id,
-                                  _urun_etiketi(ad, renk, ebat)))
-    if acilis:  # açılış stoğu aynı atomik yazımda sayım kaydıyla girilir
-        _sayim_kayitlari(p, kullanici, varyant_id=varyant_id, mevcut=0, sayilan=acilis,
-                         aciklama="Açılış stoğu", islem_id=yeni_id("STOK_DUZELTME"))
+    ilk = ""
+    for renk_, acilis in kalemler:
+        varyant_id = yeni_id("varyant")
+        ilk = ilk or varyant_id
+        p.ekle(schema.VARYANTLAR, {
+            "varyant_id": varyant_id, "urun_id": urun_id, "renk": renk_, "ebat": ebat,
+            "alis_fiyat": alis, "satis_fiyat": satis, "kritik_seviye": kritik, "aktif": 1,
+        })
+        p.ekle(schema.LOG, log_satiri(kullanici, "URUN_EKLE", varyant_id,
+                                      _urun_etiketi(ad, renk_, ebat)))
+        if acilis:  # açılış stoğu aynı atomik yazımda sayım kaydıyla girilir
+            _sayim_kayitlari(p, kullanici, varyant_id=varyant_id, mevcut=0, sayilan=acilis,
+                             aciklama="Açılış stoğu", islem_id=yeni_id("STOK_DUZELTME"))
     p.yaz(repo)
-    return varyant_id
+    return ilk
 
 
 @kilitli

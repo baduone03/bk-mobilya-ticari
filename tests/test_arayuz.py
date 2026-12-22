@@ -338,7 +338,9 @@ def test_stok_sekmeleri_ve_hareketler(at):
     assert not at.checkbox
     assert "stok_kat" not in [x.key for x in at.selectbox]
     liste = next(d.value for d in at.dataframe if "Kritik seviye" in getattr(d.value, "columns", []))
-    assert list(liste.columns) == ["Ürün", "Stok", "Alış", "Satış fiyatı", "Kritik seviye", "Durum"]
+    # Demo verisinde renkli ürün var: Renkler sütunu Stok'tan sonra gelir
+    assert list(liste.columns) == ["Ürün", "Stok", "Renkler", "Alış", "Satış fiyatı",
+                                   "Kritik seviye", "Durum"]
     from utils.para import tl
     aktif = [x for x in stok.varyant_listesi(R) if x.aktif]
     etiketler = [m.label for m in at.metric]
@@ -932,3 +934,45 @@ def test_kasa_giderler_ekstre_dugmesi_gider_fisini_acar(at):
     assert "Gider fişi" in metin and "Kira" in metin and "10,00" in metin
     assert any("Aralık kirası" in c.value for c in at.caption)
     assert not any("WhatsApp" in b.label for b in at.button)   # PDF/WhatsApp yok
+
+
+def test_stok_renkli_urun_ekle_listede_tek_satir_ve_renk_ekle(at):
+    """Yeni ürün: renk/döşemeler ayrı adetlerle; listede tek satır; Düzenle'den renk eklenir."""
+    R = at.session_state["repo"]
+    at.switch_page("views/stok.py").run()
+    yv = at.session_state["yu_surum"]
+    at.text_input(key=f"yu_ad_{yv}").input("MDF Masa")
+    at.text_input(key=f"yu_alis_{yv}").input("2000")
+    at.text_input(key=f"yu_satis_{yv}").input("3500")
+    at.toggle(key=f"yu_renkli_{yv}").set_value(True).run()
+    _hatasiz(at)
+    assert f"yu_acilis_{yv}" not in [x.key for x in at.number_input]   # tek açılış kutusu yok
+    at.text_input(key=f"yu_renk_{yv}_0").input("Mavi")
+    at.number_input(key=f"yu_renk_adet_{yv}_0").set_value(10)
+    at.text_input(key=f"yu_renk_{yv}_1").input("Yeşil")
+    at.number_input(key=f"yu_renk_adet_{yv}_1").set_value(7).run()
+    _dugme(at, "Renk ekle").click().run()
+    at.text_input(key=f"yu_renk_{yv}_2").input("Kırmızı")
+    at.number_input(key=f"yu_renk_adet_{yv}_2").set_value(3).run()
+    assert any("17" not in m.value and "20 adet" in m.value for m in at.markdown)
+    _dugme(at, "Ürünü kaydet").click().run()
+    _hatasiz(at)
+    mdf = [v for v in stok.varyant_listesi(R) if v.urun_ad == "MDF Masa"]
+    assert sorted((v.renk, v.stok) for v in mdf) == [("Kırmızı", 3), ("Mavi", 10), ("Yeşil", 7)]
+    assert len({v.urun_id for v in mdf}) == 1
+    assert {v.satis_fiyat for v in mdf} == {Decimal("3500")}
+    # Liste: tek satır, Stok = toplam, Renkler sütununda dağılım
+    at.text_input(key="stok_ara").input("MDF").run()
+    liste = next(d.value for d in at.dataframe if "Renkler" in getattr(d.value, "columns", []))
+    assert list(liste["Ürün"]) == ["MDF Masa"] and list(liste["Stok"]) == [20]
+    assert liste.iloc[0]["Renkler"] == "Kırmızı 3 · Mavi 10 · Yeşil 7"
+    # Düzenle: bu ürüne yeni renk
+    at.selectbox(key="urun_duzenle_sec").set_value(mdf[0].varyant_id).run()
+    rv = at.session_state["yr_surum"]
+    at.text_input(key=f"yr_ad_{mdf[0].varyant_id}_{rv}").input("Beyaz")
+    at.number_input(key=f"yr_adet_{mdf[0].varyant_id}_{rv}").set_value(5).run()
+    at.button(key=f"yr_ekle_{mdf[0].varyant_id}_{rv}").click().run()
+    _hatasiz(at)
+    mdf = [v for v in stok.varyant_listesi(R) if v.urun_ad == "MDF Masa"]
+    assert ("Beyaz", 5) in [(v.renk, v.stok) for v in mdf]
+    assert len({v.urun_id for v in mdf}) == 1
