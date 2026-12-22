@@ -96,3 +96,20 @@ def test_renkli_urun_tek_kayit_altinda_renkler(repo):
         stok.urun_ekle_tam(repo, K, ad="Masa D", renkler=[])
     with pytest.raises(IsKuraliHatasi, match="zaten kayıtlı"):
         stok.urun_ekle_tam(repo, K, ad="MDF Masa", renkler=[("Mavi", 1)])
+
+
+def test_renkli_urun_satisi_fise_renk_adiyla_gecer(repo):
+    from datetime import date
+    from services import cari, dokum, fis_pdf, satis
+    stok.urun_ekle_tam(repo, K, ad="MDF Masa", alis_fiyat=2000, satis_fiyat=3500,
+                       renkler=[("Mavi", 10), ("Yeşil", 10)])
+    mavi = next(v for v in stok.varyant_listesi(repo) if v.renk == "Mavi")
+    m = cari.cari_ekle(repo, K, tip="MUSTERI", ad="Ali")
+    satis.acik_hesap_satis(repo, K, cari_id=m, vade=date.today(),
+                           satirlar=[{"varyant_id": mavi.varyant_id, "adet": 2,
+                                      "birim_fiyat": 3500}])
+    stoklar = {v.renk: v.stok for v in stok.varyant_listesi(repo) if v.urun_ad == "MDF Masa"}
+    assert stoklar == {"Mavi": 8, "Yeşil": 10}       # yalnızca seçilen renk düştü
+    d, i = dokum.son_alisveris(repo, m)
+    assert "MDF Masa – Mavi" in dokum.fis_html(d, i)
+    assert fis_pdf.fis_pdf(d, i)[:4] == b"%PDF"
