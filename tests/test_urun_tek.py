@@ -75,3 +75,24 @@ def test_eski_kayitta_kardes_renk_kalirsa_urun_kaydi_durur(repo):
     assert uid in {str(u["urun_id"]) for u in stok.urunler(repo)}
     stok.kalem_sil(repo, K, b)
     assert uid not in {str(u["urun_id"]) for u in stok.urunler(repo)}
+
+
+def test_renkli_urun_tek_kayit_altinda_renkler(repo):
+    from services import stok
+    from core import schema
+    from services.ortak import IsKuraliHatasi
+    import pytest
+    vid = stok.urun_ekle_tam(repo, K, ad="MDF Masa", alis_fiyat=2000, satis_fiyat=3500,
+                             kritik_seviye=2, renkler=[("Mavi", 10), ("Yeşil", 0), ("", 0)])
+    vs = [v for v in stok.varyant_listesi(repo) if v.urun_ad == "MDF Masa"]
+    assert len(repo.read(schema.URUNLER)) == 1 and len(vs) == 2       # boş satır atlandı
+    assert {(v.renk, v.stok, v.kritik_seviye) for v in vs} == {("Mavi", 10, 2), ("Yeşil", 0, 2)}
+    assert vid == next(v.varyant_id for v in vs if v.renk == "Mavi")
+    with pytest.raises(IsKuraliHatasi, match="iki kez"):
+        stok.urun_ekle_tam(repo, K, ad="Masa B", renkler=[("Mavi", 1), ("mavi", 2)])
+    with pytest.raises(IsKuraliHatasi, match="ad yazın"):
+        stok.urun_ekle_tam(repo, K, ad="Masa C", renkler=[("", 3)])
+    with pytest.raises(IsKuraliHatasi, match="En az bir"):
+        stok.urun_ekle_tam(repo, K, ad="Masa D", renkler=[])
+    with pytest.raises(IsKuraliHatasi, match="zaten kayıtlı"):
+        stok.urun_ekle_tam(repo, K, ad="MDF Masa", renkler=[("Mavi", 1)])

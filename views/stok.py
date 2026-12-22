@@ -75,12 +75,22 @@ with tab_liste:
         v for v in kalemler
         if not a or a in f"{v.urun_ad} {v.renk} {v.ebat} {v.kategori}".casefold()
     ]
+    # Aynı ürün kaydının renkleri/döşemeleri tek satırda toplanır (Stok = renklerin toplamı)
+    gruplar: dict[str, list] = {}
+    for v in gosterilen:
+        gruplar.setdefault(v.urun_id, []).append(v)
+    satir_gruplari = list(gruplar.values())
     # aktifler önce, pasifler en altta (gri)
-    gosterilen.sort(key=lambda v: not v.aktif)
+    satir_gruplari.sort(key=lambda g: not any(v.aktif for v in g))
+
+    def renk_ozeti(g) -> str:
+        if len(g) == 1 and not g[0].renk:
+            return ""
+        return " · ".join(f"{v.renk or '—'} {v.stok}" for v in g)
 
     aktifler = [v for v in kalemler if v.aktif]
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Aktif ürün", len(aktifler))
+    m1.metric("Aktif ürün", len({v.urun_id for v in aktifler}))
     m2.metric("Kritik seviyede", sum(v.kritik for v in aktifler))
     m3.metric("Stok değeri (alış)", tl(sum((v.alis_fiyat * max(v.stok, 0) for v in aktifler), 0)))
     m4.metric("Stok değeri (satış)",
@@ -90,10 +100,15 @@ with tab_liste:
         st.info("Gösterilecek ürün yok. Eklemek için 'Yeni ürün' sekmesini kullanın.")
     else:
         df = pd.DataFrame([{
-            "Ürün": v.urun_ad, "Stok": v.stok, "Alış": tl(v.alis_fiyat),
-            "Satış fiyatı": tl(v.satis_fiyat), "Kritik seviye": v.kritik_seviye,
-            "Durum": ("Pasif" if not v.aktif else "⚠️ Kritik" if v.kritik else "Normal"),
-        } for v in gosterilen])
+            "Ürün": g[0].urun_ad + (f" – {g[0].ebat}" if g[0].ebat else ""),
+            "Stok": sum(v.stok for v in g), "Renkler": renk_ozeti(g),
+            "Alış": tl(g[0].alis_fiyat), "Satış fiyatı": tl(g[0].satis_fiyat),
+            "Kritik seviye": g[0].kritik_seviye,
+            "Durum": ("Pasif" if not any(v.aktif for v in g)
+                      else "⚠️ Kritik" if any(v.kritik for v in g if v.aktif) else "Normal"),
+        } for g in satir_gruplari])
+        if not df["Renkler"].any():
+            df = df.drop(columns=["Renkler"])
 
         def _renk(satir):
             if satir["Durum"] == "Pasif":
@@ -110,11 +125,19 @@ with tab_liste:
                    "kutu açılır.")
         ssec = secimli_tablo(df.style.apply(_renk, axis=1), "stok_liste")
         if ssec:
-            secilen = [gosterilen[n] for n in ssec]
+            secilen = [v for n in ssec for v in satir_gruplari[n]]
             v0 = secilen[0]
-            with islem_kutusu("stok_liste", f"**{len(secilen)} ürün seçildi**" if len(secilen) > 1
-                              else f"**{ad_yaz(v0)}** seçildi"):
-                if len(secilen) == 1:
+            with islem_kutusu("stok_liste", f"**{len(ssec)} ürün seçildi**" if len(ssec) > 1
+                              else f"**{v0.urun_ad}** seçildi"):
+                if len(ssec) == 1 and len(secilen) > 1:
+                    # Renkli ürün: düzenle/hareketler için renk seçilir
+                    rmap = {v.varyant_id: v for v in secilen}
+                    st.markdown("🎨 " + " · ".join(f"{v.renk or '—'}: **{v.stok}**"
+                                                  for v in secilen))
+                    v0 = rmap[st.selectbox("Renk / döşeme", list(rmap), key="stok_kutu_renk",
+                                           format_func=lambda i: f"{rmap[i].renk or '—'} "
+                                                                 f"(Stok: {rmap[i].stok})")]
+                if len(ssec) == 1:
                     d1, d2 = st.columns(2)
                     d1.button("✏️ Düzenle", key="stok_kutu_duzenle", width="stretch",
                               help="Ad, renk, ebat, fiyat, kritik seviye",
@@ -151,24 +174,60 @@ with tab_liste:
 # ---------------------------------------------------------------------------
 with tab_yeni:
     yv = st.session_state.setdefault("yu_surum", 0)
-    st.caption("Renk veya ebat farklıysa ürün adına yazın (ör. Gardırop 3 Kapılı Ceviz).")
-    ad = st.text_input("Ürün adı *", placeholder="ör. Gardırop 3 Kapılı", key=f"yu_ad_{yv}")
+    ad = st.text_input("Ürün adı *", placeholder="ör. MDF Masa", key=f"yu_ad_{yv}")
     c3, c4 = st.columns(2)
     with c3:
         alis = tutar_girisi("Alış fiyatı", key=f"yu_alis_{yv}")
     with c4:
         satis = tutar_girisi("Satış fiyatı", key=f"yu_satis_{yv}")
-    c5, c6 = st.columns(2)
-    with c5:
-        acilis = adet_girisi("Açılış stoğu", key=f"yu_acilis_{yv}",
-                             yardim="Elde mevcut adet. Sayım kaydı olarak girilir.")
-    with c6:
-        kritik = adet_girisi("Kritik seviye", key=f"yu_kritik_{yv}",
-                             yardim="Stok bu sayıya veya altına düşünce uyarı verilir. 0 = uyarı yok.")
+    renkli = st.toggle("🎨 Renk / döşemeleri ayrı ayrı gir", key=f"yu_renkli_{yv}",
+                       help="Aynı ürünün renkleri tek ürün altında, her biri kendi adediyle "
+                            "tutulur (ör. MDF Masa: Mavi 10, Yeşil 10).")
+    renkler = None
+    if renkli:
+        satirlar_key = f"yu_renk_sira_{yv}"
+        sira = st.session_state.setdefault(satirlar_key, [0, 1])
+        st.caption("Renk / döşeme ve adedi")
+        renkler = []
+        for rid in list(sira):
+            with st.container(key=f"yurenk_{yv}_{rid}"):
+                r1, r2, r3 = st.columns([5, 3, 1], vertical_alignment="center")
+                renk_ad = r1.text_input("Renk / döşeme", key=f"yu_renk_{yv}_{rid}",
+                                        placeholder="ör. Mavi döşeme",
+                                        label_visibility="collapsed")
+                with r2:
+                    renk_adet = int(st.number_input("Adet", min_value=0, step=1, format="%d",
+                                                    key=f"yu_renk_adet_{yv}_{rid}",
+                                                    label_visibility="collapsed"))
+                if r3.button("✕", key=f"yu_renk_sil_{yv}_{rid}", help="Satırı çıkar",
+                             disabled=len(sira) == 1):
+                    sira.remove(rid)
+                    st.rerun()
+                renkler.append((renk_ad, renk_adet))
+        if st.button("➕ Renk ekle", key=f"yu_renk_ekle_{yv}"):
+            sira.append(max(sira) + 1)
+            st.rerun()
+        dolu = [r for r in renkler if r[0].strip()]
+        st.markdown(f":gray[Toplam:] **{sum(a for _, a in dolu)} adet** "
+                    f":gray[({len(dolu)} renk)]")
+        acilis = 0
+        kritik = adet_girisi("Kritik seviye (her renk için)", key=f"yu_kritik_{yv}",
+                             yardim="Bir rengin stoğu bu sayıya veya altına düşünce uyarı verilir. "
+                                    "0 = uyarı yok.")
+    else:
+        c5, c6 = st.columns(2)
+        with c5:
+            acilis = adet_girisi("Açılış stoğu", key=f"yu_acilis_{yv}",
+                                 yardim="Elde mevcut adet. Sayım kaydı olarak girilir.")
+        with c6:
+            kritik = adet_girisi("Kritik seviye", key=f"yu_kritik_{yv}",
+                                 yardim="Stok bu sayıya veya altına düşünce uyarı verilir. "
+                                        "0 = uyarı yok.")
     if st.button("Ürünü kaydet", type="primary", key=f"yu_kaydet_{yv}"):
         def _ekle():
             vid = stok.urun_ekle_tam(R, K, ad=ad, alis_fiyat=alis, satis_fiyat=satis,
-                                     kritik_seviye=kritik, acilis_stogu=acilis)
+                                     kritik_seviye=kritik, acilis_stogu=acilis,
+                                     renkler=renkler)
             st.session_state["yu_surum"] = yv + 1   # başarıda kutular boşalır
             return vid
         kaydet("urun_ekle", _ekle, basari=f"Ürün eklendi: {ad.strip()}",
@@ -223,6 +282,31 @@ with tab_duzenle:
                 st.caption(f"Stoktaki {v.stok} adet de listeden kalkar. " + SIL_NOTU)
                 if st.button("Evet, sil", type="primary", key=f"urun_sil_{vid}"):
                     kaydet("urun_sil", lambda: _sil([vid]), basari=f"Ürün silindi: {ad_yaz(v)}")
+
+        # Aynı ürüne yeni renk/döşeme: fiyatlar ve kritik seviye bu kalemden alınır
+        kardes = [x for x in kalemler if x.urun_id == v.urun_id]
+        with st.expander("🎨 Bu ürüne renk / döşeme ekle"):
+            st.caption("Mevcut renkler: " + (" · ".join(f"{x.renk or '(renksiz)'} {x.stok}"
+                                                       for x in kardes)))
+            rv = st.session_state.setdefault("yr_surum", 0)
+            r1, r2 = st.columns([3, 2])
+            yr_ad = r1.text_input("Renk / döşeme *", key=f"yr_ad_{vid}_{rv}",
+                                  placeholder="ör. Kırmızı döşeme")
+            with r2:
+                yr_adet = adet_girisi("Adet", key=f"yr_adet_{vid}_{rv}")
+            st.caption(f"Fiyatlar {ad_yaz(v)} ile aynı olur: alış {tl(v.alis_fiyat)}, "
+                       f"satış {tl(v.satis_fiyat)}.")
+            if st.button("➕ Renk ekle", key=f"yr_ekle_{vid}_{rv}", disabled=not v.aktif):
+                def _renk_ekle():
+                    if not yr_ad.strip():
+                        raise IsKuraliHatasi("Renk / döşeme adını yazın.")
+                    yeni = stok.varyant_ekle(R, K, urun_id=v.urun_id, renk=yr_ad, ebat=v.ebat,
+                                             alis_fiyat=v.alis_fiyat, satis_fiyat=v.satis_fiyat,
+                                             kritik_seviye=v.kritik_seviye, acilis_stogu=yr_adet)
+                    st.session_state["yr_surum"] = rv + 1
+                    return yeni
+                kaydet("renk_ekle", _renk_ekle,
+                       basari=f"{v.urun_ad}: {yr_ad.strip()} eklendi ({yr_adet} adet).")
 
 # ---------------------------------------------------------------------------
 # Hareketler: bir ürünün giriş/çıkış geçmişi
