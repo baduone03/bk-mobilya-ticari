@@ -7,6 +7,8 @@ DejaVu yazı tipi `assets/fonts/` altından gömülür. Streamlit'ten bağımsı
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
+from html import escape
 from pathlib import Path
 
 from services.dokum import (
@@ -19,6 +21,7 @@ from services.dokum import (
     guncel_bakiye_metni,
     durum_metni,
     IADE_TIPLERI,
+    UrunSatiri,
     fis_basligi,
     fis_dosya_adi,
     satir_aciklamasi,
@@ -169,6 +172,58 @@ def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = "BK Mobilya") -> bytes:
     pdf.set_text_color(120, 120, 120)
     pdf.multi_cell(0, 4, FIS_NOTU, align="C")
     return bytes(pdf.output())
+
+
+def satis_onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih,
+                        *, firma: str = "BK Mobilya") -> str:
+    """Kaydedilmemiş satışın fiş önizlemesi: PDF fişiyle aynı düzen ve aynı bilgiler.
+    Hiçbir kayıt yazmaz; `onceki` müşterinin şu anki bakiyesidir."""
+    toplam = sum((u.tutar for u in urunler), Decimal(0))
+    ne1, t1 = _bakiye_etiketi(onceki, True)
+    ne2, t2 = _bakiye_etiketi(onceki + toplam, True)
+    vurgu, acik, zebra, koyu = ("rgb(%d,%d,%d)" % r
+                                for r in (_VURGU, _VURGU_ACIK, _ZEBRA, _KOYU))
+    sag = "text-align:right;white-space:nowrap;"
+    hucre = "padding:.45rem .3rem;border:0;border-bottom:1px solid #d7cdc0;"
+
+    def serit(etiket: str, deger: str, stil: str) -> str:
+        return (f"<div style='display:flex;justify-content:space-between;gap:.5rem;"
+                f"padding:.5rem .6rem;{stil}'><span>{escape(etiket)}</span>"
+                f"<span style='white-space:nowrap'>{deger}</span></div>")
+
+    satirlar = "".join(
+        f"<tr style='background:{zebra if n % 2 else '#fff'}'>"
+        f"<td style='{hucre}overflow-wrap:anywhere'>{escape(u.urun)}</td>"
+        f"<td style='{hucre}{sag}'>{u.adet}</td>"
+        f"<td style='{hucre}{sag}'>{tl(u.birim_fiyat)}</td>"
+        f"<td style='{hucre}{sag}'>{tl(u.tutar)}</td></tr>" for n, u in enumerate(urunler))
+    basliklar = "".join(
+        f"<th style='{hucre}color:{vurgu};{'text-align:left' if n == 0 else sag}'>{b}</th>"
+        for n, b in enumerate(("Ürün", "Adet", "Birim fiyat", "Tutar")))
+    alt = "border-bottom:1px solid #d7cdc0;"
+    return (
+        "<div style='background:#fff;color:#000;font-size:.85rem;line-height:1.35;"
+        "max-width:560px;margin:0 auto'>"
+        f"<div style='display:flex;justify-content:space-between;align-items:center;"
+        f"border-bottom:2px solid {vurgu};padding-bottom:.4rem'>"
+        f"<b style='font-size:1.2rem'>{escape(firma)}</b>"
+        f"<b style='color:{vurgu}'>SATIŞ FİŞİ</b></div>"
+        "<div style='display:flex;justify-content:space-between;gap:.5rem;margin:.6rem 0'>"
+        f"<div><div style='color:#6e6e6e;font-size:.75rem'>Müşteri</div>"
+        f"<b style='overflow-wrap:anywhere'>{escape(cari_ad)}</b></div>"
+        f"<div style='text-align:right'><div style='color:#6e6e6e;font-size:.75rem'>Tarih</div>"
+        f"{gosterim(tarih)}</div></div>"
+        "<table style='width:100%;border-collapse:collapse;font-size:.8rem;margin:0 0 .5rem 0'>"
+        f"<tr style='background:{acik}'>{basliklar}</tr>{satirlar}</table>"
+        + serit("Toplam", tl(toplam),
+                f"background:{acik};color:{vurgu};font-weight:700;font-size:1rem;"
+                "margin-bottom:.5rem;")
+        + serit("Bu satış", tl(toplam), alt)
+        + serit(f"Önceki {ne1}", t1, alt)
+        + serit(f"Satıştan sonra {ne2}", t2,
+                f"background:{koyu};color:#fff;font-weight:700;font-size:1rem;margin-top:.5rem;")
+        + f"<div style='text-align:center;color:#787878;font-size:.72rem;margin-top:.7rem'>"
+          f"{escape(FIS_NOTU)}</div></div>")
 
 
 def fis_pdf_adi(d: Dokum, i: DokumIslemi) -> str:

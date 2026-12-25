@@ -481,6 +481,15 @@ def satis_ekrani() -> None:
         with st.expander("📝 Not ekle (isteğe bağlı)",
                          expanded=bool(st.session_state.get("sat_aciklama"))):
             st.text_input("Not", key="sat_aciklama", placeholder="ör. teslim cumartesi")
+        if toplam is not None:
+            # Kaydetmeden önce müşteriye gidecek fişin görünümü (kayıt yazmaz)
+            adlar = {v.varyant_id: _kisa_ad(v) for v in aktif_varyantlar}
+            with st.expander("🧾 Fatura önizlemesi"):
+                st.html(fis_pdf.satis_onizleme_html(
+                    mmap[musteri].ad,
+                    [dokum.UrunSatiri(adlar.get(s["varyant_id"], "Ürün"), int(s["adet"]),
+                                      Decimal(s["birim_fiyat"])) for s in satirlar],
+                    onceki, bugun()))
 
     g = st.session_state
 
