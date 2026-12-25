@@ -531,7 +531,8 @@ def satis_ozeti_sayfasi(cari_id: str, islem_id: str) -> None:
         return
     st.success(f"Satış kaydedildi — İşlem no: {islem_id}", icon="✅")
     st.subheader("🧾 Satış özeti")
-    st.markdown(f"**{d.cari_ad}** · {gosterim(i.tarih)} · Açık hesap (veresiye)")
+    st.markdown(f"**{d.cari_ad}** · {gosterim(i.tarih)} · Fiş No: **{i.fis_no}** · "
+                "Açık hesap (veresiye)")
     st.dataframe(pd.DataFrame([{
         "Ürün": u.urun, "Adet": u.adet, "Birim": tl(u.birim_fiyat), "Tutar": tl(u.tutar),
     } for u in i.urunler]), hide_index=True)

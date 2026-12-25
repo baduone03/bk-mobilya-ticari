@@ -98,6 +98,11 @@ def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = "BK Mobilya") -> bytes:
     pdf.cell(genislik * 0.65, 6, d.cari_ad)
     pdf.set_font("DejaVu", "", 10)
     pdf.cell(genislik * 0.35, 6, gosterim(i.tarih), align="R", new_x="LMARGIN", new_y="NEXT")
+    if i.fis_no:
+        pdf.set_font("DejaVu", "B", 9)
+        pdf.set_text_color(*_VURGU)
+        pdf.cell(genislik, 5, f"Fiş No: {i.fis_no}", align="R", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_text_color(0, 0, 0)
     pdf.ln(4)
 
     if i.iptal:
