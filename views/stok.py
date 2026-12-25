@@ -84,9 +84,14 @@ with tab_liste:
     satir_gruplari.sort(key=lambda g: not any(v.aktif for v in g))
 
     def renk_ozeti(g) -> str:
+        """Yalnızca stokta olan renkler; stoksuzlar sayıyla özetlenir."""
         if len(g) == 1 and not g[0].renk:
             return ""
-        return " · ".join(f"{v.renk or '—'} {v.stok}" for v in g)
+        var = [f"{v.renk or '—'} {v.stok}" for v in g if v.stok]
+        yok = len(g) - len(var)
+        if yok:
+            var.append(f"{len(g)} renk, stok yok" if not var else f"+{yok} renk stok yok")
+        return " · ".join(var)
 
     aktifler = [v for v in kalemler if v.aktif]
     m1, m2, m3, m4 = st.columns(4)
