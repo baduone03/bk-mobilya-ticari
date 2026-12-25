@@ -237,3 +237,28 @@ def test_hesap_hareketleri_musteri(repo, cem):
     assert h.kalan == cari.bakiye(repo, cem["m"])
     assert any(s.islem == "Tahsilat" for s in h.satirlar)
     assert all(s.islem != "Satış" or s.icerik for s in h.satirlar)
+
+
+def test_fis_numaralari_sirali_iptalde_degismez_ve_ekstrede_yazar(repo):
+    from datetime import date, datetime
+
+    from services import cari, dokum, iptal, satis, stok, tahsilat
+    vid = stok.urun_ekle_tam(repo, "t", ad="Masa", alis_fiyat=50, satis_fiyat=100, acilis_stogu=9)
+    a = cari.cari_ekle(repo, "t", tip="MUSTERI", ad="A")
+    b = cari.cari_ekle(repo, "t", tip="MUSTERI", ad="B")
+
+    def sat(c, saat):
+        return satis.acik_hesap_satis(
+            repo, "t", cari_id=c, vade=date(2026, 12, 30), zaman=datetime(2026, 12, 1, saat),
+            satirlar=[{"varyant_id": vid, "adet": 1, "birim_fiyat": 100}])
+    s1, s2, s3 = sat(a, 9), sat(b, 10), sat(a, 11)
+    tahsilat.tahsilat(repo, "t", cari_id=a, tutar=10, odeme_hesabi="NAKIT")
+    e = dokum.hesap_hareketleri(repo, a)
+    assert [dokum.satir_aciklamasi(x) for x in e.satirlar] == [
+        "0001 nolu satış", "0003 nolu satış", "Kasa"]
+    iptal.iptal_et(repo, "t", s2, "")
+    s4 = sat(b, 12)
+    nolar = dokum.fis_numaralari(repo)
+    assert [nolar[x] for x in (s1, s2, s3, s4)] == ["0001", "0002", "0003", "0004"]
+    d, i = dokum.son_alisveris(repo, b)
+    assert "Fiş no: 0004" in dokum.fis_html(d, i)

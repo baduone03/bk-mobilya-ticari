@@ -79,6 +79,7 @@ class DokumIslemi:
     bakiye: Decimal = SIFIR     # bu işlemden sonraki cari bakiye
     iptal: bool = False
     iptal_ref: str = ""
+    fis_no: str = ""            # satış/alış/iade fişinin sıra numarası ("0012")
 
 
 @dataclass
@@ -128,6 +129,20 @@ def _odeme_sekli(tip: str, taksit_sayisi: int, odemeler: dict[str, Decimal]) -> 
     if odemeler:
         return hesaplar
     return "—"
+
+
+def fis_numaralari(repo: Repo) -> dict[str, str]:
+    """İşlem kimliği → fiş numarası ("0001"…). Satış, alış ve iadeler ayrı ayrı, kayıt
+    sırasıyla numaralanır. Saklanmaz: kayıtlar silinmediği ve hep sona eklendiği için
+    numara değişmez; iptal edilen fişin numarası başkasına verilmez."""
+    sira: dict[str, int] = defaultdict(int)
+    nolar: dict[str, str] = {}
+    for i in repo.read(schema.ISLEMLER):
+        tip = metin(i["tip"])
+        if tip in ALISVERIS_TIPLERI:
+            sira[tip] += 1
+            nolar[str(i["islem_id"])] = f"{sira[tip]:04d}"
+    return nolar
 
 
 def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
@@ -189,6 +204,7 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
             vade=tarih_coz(t["vade"]), tutar=yuvarla(t["tutar"]), odenen=yuvarla(t["odenen"]),
             durum=metin(t["durum"]))
 
+    fis_nolari = fis_numaralari(repo)
     devir = SIFIR
     bakiye = SIFIR
     sonuc: list[DokumIslemi] = []
@@ -285,6 +301,7 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
             borc=yuvarla(sum((yuvarla(h["borc"]) for h in asil_cari), SIFIR)),
             alacak=yuvarla(sum((yuvarla(h["alacak"]) for h in asil_cari), SIFIR)),
             bakiye=yuvarla(bakiye), iptal=iptal, iptal_ref=metin(i.get("iptal_ref")),
+            fis_no=fis_nolari.get(iid, "") if urunler_g else "",
         ))
     son = bakiye if not ilk else devir
     acik = sorted((taksit_durumu(t) for t in taksit_bilgi.values()
@@ -486,6 +503,7 @@ class HesapSatiri:
     sag: Decimal        # müşteride: aldığımız para · tedarikçide: ödediğimiz para
     kalan: Decimal      # işlemden sonraki bakiye (borç − alacak)
     iptal: bool = False
+    fis_no: str = ""
 
 
 @dataclass
@@ -537,8 +555,10 @@ _PARA_ISLEMLERI = ("Tahsilat", "Ödeme", "İade")
 
 
 def satir_aciklamasi(s: "HesapSatiri") -> str:
-    """Ekstre "Açıklama" sütunu: ürünler ya da açıklama; para hareketinde nereden/nereye
-    (Nakit, Banka (Ad), QNBpay…) önde."""
+    """Ekstre "Açıklama" sütunu: satış/alış/iadede fiş numarası ("0012 nolu satış"; ürünler
+    fişte yazar), diğerlerinde açıklama; para hareketinde nereden/nereye önde."""
+    if s.fis_no:
+        return f"{s.fis_no} nolu {s.islem.split(' · ')[-1].lower()}"
     icerik = s.icerik
     if s.nasil and s.islem.split(" · ")[-1] in _PARA_ISLEMLERI and s.nasil not in icerik:
         return f"{s.nasil} — {icerik}" if icerik else s.nasil
@@ -574,7 +594,8 @@ def hesap_hareketleri(repo: Repo, cari_id: str, baslangic: date | None = None,
             t_sag += sag
         satirlar.append(HesapSatiri(
             islem_id=i.islem_id, tarih=i.tarih, islem=fiil, icerik=icerik, nasil=i.odeme_sekli,
-            sol=yuvarla(sol), sag=yuvarla(sag), kalan=i.bakiye, iptal=i.iptal))
+            sol=yuvarla(sol), sag=yuvarla(sag), kalan=i.bakiye, iptal=i.iptal,
+            fis_no=i.fis_no))
     return HesapHareketleri(
         cari_ad=d.cari_ad, cari_tip=d.cari_tip,
         sol_baslik="Satış / borç" if musteri else "Alış / borç",
@@ -627,7 +648,9 @@ def fis_html(d: Dokum, i: DokumIslemi, *, firma: str = "BK Mobilya") -> str:
         f"<title>{_e(baslik)} — {_e(d.cari_ad)}</title><style>{_CSS}</style></head><body>",
         f"<div class='ust'><div><h1>{_e(firma)}</h1><div class='kucuk'>{_e(baslik)}</div></div>",
         f"<div style='text-align:right'><div><b>{_e(d.cari_ad)}</b></div>",
-        f"<div class='kucuk'>Tarih: {_e(gosterim(i.tarih))}</div></div></div>",
+        f"<div class='kucuk'>Tarih: {_e(gosterim(i.tarih))}</div>",
+        f"<div class='kucuk'>Fiş no: {_e(i.fis_no)}</div>" if i.fis_no else "",
+        "</div></div>",
         "<button class='yazdir' onclick='window.print()'>🖨 Yazdır / PDF kaydet</button>",
         f"<div class='kutu{' iptal' if i.iptal else ''}'>",
     ]

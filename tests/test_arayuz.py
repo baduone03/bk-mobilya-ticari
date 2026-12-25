@@ -1015,3 +1015,30 @@ def test_satista_renkli_urun_tek_satir_renk_dugmeyle_secilir(at):
     at.text_input(key="stok_ara").input("70x110").run()
     liste = next(d.value for d in at.dataframe if "Renkler" in getattr(d.value, "columns", []))
     assert liste.iloc[0]["Renkler"] == "Hazar 3 · İrony 5 · +1 renk stok yok"
+
+
+def test_satista_fatura_onizlemesi_kaydetmeden_gorunur(at):
+    from utils.para import tl
+    R = at.session_state["repo"]
+    at.switch_page("views/islem_gir.py").run()
+    _satis_musterisi_sec(at, R)
+    assert not any("Fatura önizlemesi" in e.label for e in at.expander)   # sepet boş
+    vid = _sepete_ekle(at, R)
+    v = next(x for x in stok.varyant_listesi(R) if x.varyant_id == vid)
+    once = len(R.read("islemler"))
+    at.number_input(key=f"sat_adet_{vid}").set_value(2).run()
+    _hatasiz(at)
+    onizleme = next(e for e in at.expander if "Fatura önizlemesi" in e.label)
+    html = onizleme.get("html")[0].proto.body
+    borc = cari.bakiye(R, _musteri(R))
+    assert v.urun_ad in html and tl(v.satis_fiyat * 2) in html
+    assert tl(borc + v.satis_fiyat * 2) in html
+    assert len(R.read("islemler")) == once                                 # kayıt yazılmadı
+
+
+def test_onizleme_kullanici_metnini_kacisler():
+    from datetime import date
+    from services import dokum, fis_pdf
+    html = fis_pdf.satis_onizleme_html("<b>Ali</b>", [dokum.UrunSatiri("<img src=x>", 1, Decimal(5))],
+                                       Decimal(0), date(2026, 12, 25))
+    assert "<img" not in html and "&lt;b&gt;Ali" in html
