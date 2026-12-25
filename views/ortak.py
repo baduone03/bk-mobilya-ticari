@@ -195,11 +195,13 @@ _STIL = """
 /* Fatura sepet kartları ve alt çubuk: telefonda sütunlar alt alta düşmesin */
 [class*="st-key-skart_"] [data-testid="stHorizontalBlock"],
 [class*="st-key-yurenk_"] [data-testid="stHorizontalBlock"],
+[class*="st-key-renksec_"] [data-testid="stHorizontalBlock"],
 [class*="st-key-alt_cubuk"] [data-testid="stHorizontalBlock"] {
   flex-wrap: nowrap !important; gap: .5rem !important;
 }
 [class*="st-key-skart_"] [data-testid="stColumn"],
 [class*="st-key-yurenk_"] [data-testid="stColumn"],
+[class*="st-key-renksec_"] [data-testid="stColumn"],
 [class*="st-key-alt_cubuk"] [data-testid="stColumn"] { min-width: 0 !important; }
 [class*="st-key-skart_"] button[kind="secondary"] { color: #c0392b; }
 /* Satış/alış özet kutusu */

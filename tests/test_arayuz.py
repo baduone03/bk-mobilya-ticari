@@ -46,11 +46,23 @@ def _satis_musterisi_sec(a, R):
         a.selectbox(key="sat_musteri").set_value(_musteri(R)).run()
 
 
+def _urun_sec(a, onek, vid):
+    """Ürün kutusundan seçer; renkli ürün tek satırdır, renk ayrıca düğmeyle seçilir."""
+    R = a.session_state["repo"]
+    aktif = stok.varyant_listesi(R, sadece_aktif=True)
+    uid = next(v.urun_id for v in aktif if v.varyant_id == vid)
+    if sum(v.urun_id == uid for v in aktif) > 1:
+        a.selectbox(key=f"{onek}urun_sec").set_value("URUN:" + uid).run()
+        a.button_group(key=f"{onek}renk_sec").set_value(vid).run()
+    else:
+        a.selectbox(key=f"{onek}urun_sec").set_value(vid).run()
+
+
 def _sepete_ekle(a, R, sira=0):
     """Satışta ürün seçmek yeter: "Sepete ekle" düğmesi yok, kart olarak eklenir."""
     _satis_musterisi_sec(a, R)
     vid = stok.varyant_listesi(R, sadece_aktif=True)[sira].varyant_id
-    a.selectbox(key="sat_urun_sec").set_value(vid).run()
+    _urun_sec(a, "sat_", vid)
     _hatasiz(a)
     return vid
 
@@ -203,7 +215,7 @@ def test_form_icinde_hatali_tutar_kaydi_engeller(at):
     t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
     at.selectbox(key="alis_tedarikci_0").set_value(t).run()
     vid = stok.varyant_listesi(R, sadece_aktif=True)[0].varyant_id
-    at.selectbox(key="alis_k_urun_sec").set_value(vid).run()
+    _urun_sec(at, "alis_k_", vid)
     kutu = f"alis_k_fiyat_{vid}"
     assert "," in at.text_input(key=kutu).value              # varsayılan alış fiyatı biçimli
     at.text_input(key=kutu).input("1.5000").run()
@@ -484,7 +496,7 @@ def test_fatura_satis_ve_alis_ayrimi(at):
     v = stok.varyant_listesi(R, sadece_aktif=True)[0]
     at.selectbox(key="alis_tedarikci_0").set_value(t).run()
     assert any("Tedarikçiye borcumuz" in x.value for x in at.markdown)
-    at.selectbox(key="alis_k_urun_sec").set_value(v.varyant_id).run()
+    _urun_sec(at, "alis_k_", v.varyant_id)
     assert not [b for b in at.button if "Sepete ekle" in b.label]
     assert any("Alıştan sonra" in x.value for x in at.markdown)
     _dugme(at, "Alışı kaydet").click().run()
@@ -887,7 +899,7 @@ def test_fatura_iade_dugmeleri_ve_kayit(at):
     key = next(x.key for x in at.selectbox if x.key.startswith("siade_cari_"))
     at.selectbox(key=key).set_value(m).run()
     v = stok.varyant_listesi(R, sadece_aktif=True)[0]
-    at.selectbox(key="siade_k_urun_sec").set_value(v.varyant_id).run()
+    _urun_sec(at, "siade_k_", v.varyant_id)
     _hatasiz(at)
     metin = " ".join(x.value for x in at.markdown)
     assert "Şu anki borcu" in metin and "İadeden sonra borcu" in metin
@@ -904,7 +916,7 @@ def test_fatura_iade_dugmeleri_ve_kayit(at):
     t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
     key = next(x.key for x in at.selectbox if x.key.startswith("aiade_cari_"))
     at.selectbox(key=key).set_value(t).run()
-    at.selectbox(key="aiade_k_urun_sec").set_value(v.varyant_id).run()
+    _urun_sec(at, "aiade_k_", v.varyant_id)
     _hatasiz(at)
     onceki_t = cari.bakiye(R, t)
     _dugme(at, "İadeyi kaydet").click().run()
@@ -976,3 +988,30 @@ def test_stok_renkli_urun_ekle_listede_tek_satir_ve_renk_ekle(at):
     mdf = [v for v in stok.varyant_listesi(R) if v.urun_ad == "MDF Masa"]
     assert ("Beyaz", 5) in [(v.renk, v.stok) for v in mdf]
     assert len({v.urun_id for v in mdf}) == 1
+
+
+def test_satista_renkli_urun_tek_satir_renk_dugmeyle_secilir(at):
+    R = at.session_state["repo"]
+    stok.urun_ekle_tam(R, "test", ad="70x110 klb masa", alis_fiyat=4000, satis_fiyat=6500,
+                       renkler=[("Beyaz", 0), ("Hazar", 3), ("İrony", 5)])
+    g = [v for v in stok.varyant_listesi(R) if v.urun_ad == "70x110 klb masa"]
+    irony = next(v for v in g if v.renk == "İrony")
+    at.switch_page("views/islem_gir.py").run()
+    _satis_musterisi_sec(at, R)
+    kutu = at.selectbox(key="sat_urun_sec")
+    assert "URUN:" + irony.urun_id in kutu.options or any(
+        "70x110 klb masa (3 renk · Stok: 8)" == o for o in kutu.options)
+    assert not any(o.startswith("70x110 klb masa – ") for o in kutu.options)
+    kutu.set_value("URUN:" + irony.urun_id).run()
+    _hatasiz(at)
+    renk = at.button_group(key="sat_renk_sec")
+    assert renk.options == ["Beyaz (0)", "Hazar (3)", "İrony (5)"]
+    renk.set_value(irony.varyant_id).run()
+    _hatasiz(at)
+    assert [s["varyant_id"] for s in at.session_state["sepet_satis"]] == [irony.varyant_id]
+    assert "sat_renk_sec" not in [b.key for b in at.button_group]   # renk kutusu kapandı
+    # Stok listesi: yalnızca stokta olan renkler
+    at.switch_page("views/stok.py").run()
+    at.text_input(key="stok_ara").input("70x110").run()
+    liste = next(d.value for d in at.dataframe if "Renkler" in getattr(d.value, "columns", []))
+    assert liste.iloc[0]["Renkler"] == "Hazar 3 · İrony 5 · +1 renk stok yok"

@@ -309,12 +309,20 @@ def _kisa_ad(v) -> str:
     return " – ".join(p for p in (v.urun_ad, v.renk, v.ebat) if p)
 
 
-def _sepete_ekle(skey: str, onek: str, fiyat_alani: str) -> None:
+URUN_ONEK = "URUN:"   # seçim kutusunda renkli ürünün tek satırı (renk ayrıca seçilir)
+
+
+def _sepete_ekle(skey: str, onek: str, fiyat_alani: str, secim_key: str | None = None) -> None:
     """Ürün seçilince 1 adet, varsayılan fiyatla sepete eklenir; aynı ürün yeniden
-    seçilirse adedi artar. Seçim kutusu boşalır."""
-    secim_key = f"{onek}urun_sec"
+    seçilirse adedi artar. Seçim kutusu boşalır. Renkli ürün seçilirse önce renk sorulur."""
+    secim_key = secim_key or f"{onek}urun_sec"
     vid = st.session_state.get(secim_key)
     st.session_state[secim_key] = None
+    if isinstance(vid, str) and vid.startswith(URUN_ONEK):
+        st.session_state[f"{onek}renk_urun"] = vid[len(URUN_ONEK):]
+        return
+    if secim_key.endswith("renk_sec"):
+        st.session_state.pop(f"{onek}renk_urun", None)
     v = next((x for x in aktif_varyantlar if x.varyant_id == vid), None)
     if v is None:
         return
@@ -345,12 +353,41 @@ def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool) -
     if not vmap:
         st.info("Aktif ürün yok. Önce Stok ekranından ürün ekleyin.")
         return []
+    # Aynı ürünün birden çok rengi varsa seçim kutusunda ürün TEK satırdır
+    gruplar: dict[str, list] = {}
+    for v in aktif_varyantlar:
+        gruplar.setdefault(v.urun_id, []).append(v)
+    secenekler, etiketler = [], {}
+    for uid, g in gruplar.items():
+        if len(g) > 1:
+            k = URUN_ONEK + uid
+            ebat = f" – {g[0].ebat}" if g[0].ebat and len({x.ebat for x in g}) == 1 else ""
+            etiketler[k] = (f"{g[0].urun_ad}{ebat} ({len(g)} renk · "
+                            f"Stok: {sum(x.stok for x in g)})")
+            secenekler.append(k)
+        else:
+            etiketler[g[0].varyant_id] = g[0].etiket
+            secenekler.append(g[0].varyant_id)
     secim_key = f"{onek}urun_sec"
     st.session_state.setdefault(secim_key, None)
-    st.selectbox("Ürün ekle", list(vmap), index=None, key=secim_key,
+    st.selectbox("Ürün ekle", secenekler, index=None, key=secim_key,
                  placeholder="🔍 Ürün ara ve dokun…",
-                 format_func=lambda i: vmap[i].etiket,
+                 format_func=lambda i: etiketler.get(i, i),
                  on_change=_sepete_ekle, args=(skey, onek, fiyat_alani))
+    renk_urun = st.session_state.get(f"{onek}renk_urun")
+    if renk_urun in gruplar:
+        g = gruplar[renk_urun]
+        with st.container(border=True, key=f"renksec_{onek}"):
+            r1, r2 = st.columns([6, 1], vertical_alignment="center")
+            r1.markdown(f"**{g[0].urun_ad}** · :gray[renk seçin]")
+            r2.button("✕", key=f"renk_kapat_{onek}", help="Vazgeç",
+                      on_click=lambda: st.session_state.pop(f"{onek}renk_urun", None))
+            rkey = f"{onek}renk_sec"
+            st.session_state.setdefault(rkey, None)
+            gm = {x.varyant_id: x for x in g}
+            st.pills("Renk", list(gm), key=rkey, label_visibility="collapsed",
+                     format_func=lambda i: f"{gm[i].renk or '—'} ({gm[i].stok})",
+                     on_change=_sepete_ekle, args=(skey, onek, fiyat_alani, rkey))
     if not satirlar:
         st.caption("Sepet boş. Ürün seçtikçe burada kart olarak eklenir.")
         return []
