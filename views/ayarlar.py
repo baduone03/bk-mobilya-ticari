@@ -55,17 +55,21 @@ with tab_genel:
             kaydet("ayar_pos", lambda: ayarlar.pos_oranlari_ayarla(R, K, yeni_oranlar),
                    basari="POS komisyon oranları kaydedildi.")
 
-    st.subheader("Satış fişi numarası")
-    siradaki = dokum.siradaki_satis_no(R)
-    st.markdown(f"Sıradaki satış fişi: **{siradaki}**")
-    if siradaki != "0001":
-        st.caption("Sıfırlarsanız sıradaki satışın fişi 0001 olur. Eski satışlar silinmez; "
-                   f"numaraları karışmasın diye \"Eski-{int(siradaki) - 1:04d}\" gibi görünür. "
-                   "Alış ve iade fişlerinin numarası değişmez.")
-        onay = st.checkbox("Satış fişi numarasını sıfırlamak istiyorum", key="fis_no_onay")
-        if st.button("🔄 0001'den başlat", key="fis_no_sifirla", disabled=not onay):
-            kaydet("fis_no_sifirla", lambda: ayarlar.fis_no_sifirla(R, K),
-                   basari="Sıradaki satış fişi 0001 olacak.")
+    st.subheader("Fiş numaraları")
+    st.caption("Sıfırlanınca sıradaki fiş 0001 olur. Eski işlemler silinmez; numaraları "
+               "karışmasın diye \"Eski-0012\" gibi görünür. Satış ve alış ayrı sıfırlanır.")
+    for tip, ad in (("SATIS", "Satış"), ("ALIS", "Alış")):
+        with st.container(border=True):
+            siradaki = dokum.siradaki_fis_no(R, tip)
+            st.markdown(f"Sıradaki {ad.lower()} fişi: **{siradaki}**")
+            if siradaki == "0001":
+                continue
+            onay = st.checkbox(f"{ad} fişi numarasını sıfırlamak istiyorum",
+                               key=f"fis_no_onay_{tip}")
+            if st.button("🔄 0001'den başlat", key=f"fis_no_sifirla_{tip}", disabled=not onay):
+                kaydet(f"fis_no_sifirla_{tip}",
+                       lambda tip=tip: ayarlar.fis_no_sifirla(R, K, tip),
+                       basari=f"Sıradaki {ad.lower()} fişi 0001 olacak.")
 
     st.subheader("WhatsApp hatırlatma mesajı")
     st.caption("Kullanılabilecek alanlar: `{ad}` `{sira}` `{taksit_sayisi}` `{vade}` `{kalan}`. "

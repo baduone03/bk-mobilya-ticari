@@ -122,9 +122,9 @@ def test_belgelerde_isletme_adi_ve_basliksiz_cari_tarih(repo):
     from datetime import date
 
     from services.dokum import FIRMA, UrunSatiri
-    from services.fis_pdf import satis_onizleme_html
+    from services.fis_pdf import onizleme_html
 
     assert FIRMA == "B&K Mobilya"
-    html = satis_onizleme_html("Ali", [UrunSatiri("Masa", 1, 5)], 0, date(2026, 12, 27))
+    html = onizleme_html("Ali", [UrunSatiri("Masa", 1, 5)], 0, date(2026, 12, 27))
     assert "B&amp;K Mobilya" in html and "27.12.2026" in html
     assert "Müşteri" not in html and "Tarih" not in html

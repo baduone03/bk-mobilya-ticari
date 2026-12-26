@@ -278,7 +278,7 @@ def test_satis_fis_no_sifirlama_eskileri_ayirir_kayit_degistirmez(repo):
     satir = [{"varyant_id": vid, "adet": 1, "birim_fiyat": 100}]
 
     def sat():
-        beklenen = dokum.siradaki_satis_no(repo)
+        beklenen = dokum.siradaki_fis_no(repo)
         s = satis.acik_hesap_satis(repo, "t", cari_id=a, vade=date(2027, 1, 30), satirlar=satir)
         assert dokum.fis_numaralari(repo)[s] == beklenen     # önizlemedeki numara = kayıttaki
         return s
@@ -288,7 +288,7 @@ def test_satis_fis_no_sifirlama_eskileri_ayirir_kayit_degistirmez(repo):
     al = alis.alis(repo, "t", cari_id=t, satirlar=satir, pesin=False)
     once = repo.read(schema.ISLEMLER)
     ayarlar.fis_no_sifirla(repo, "t")
-    assert repo.read(schema.ISLEMLER) == once and dokum.siradaki_satis_no(repo) == "0001"
+    assert repo.read(schema.ISLEMLER) == once and dokum.siradaki_fis_no(repo) == "0001"
     with pytest.raises(IsKuraliHatasi, match="zaten"):
         ayarlar.fis_no_sifirla(repo, "t")
     s3 = sat()
@@ -301,3 +301,8 @@ def test_satis_fis_no_sifirlama_eskileri_ayirir_kayit_degistirmez(repo):
     assert [n[x] for x in (s1, s3)] == ["Eski-0001", "Eski2-0001"]
     s5 = sat()
     assert dokum.fis_numaralari(repo)[s5] == "0001"
+    # Alış dizisi ayrı sıfırlanır; satış numaralarına dokunmaz
+    assert dokum.siradaki_fis_no(repo, "ALIS") == "0002"
+    ayarlar.fis_no_sifirla(repo, "t", "ALIS")
+    n = dokum.fis_numaralari(repo)
+    assert (n[al], n[s5], dokum.siradaki_fis_no(repo, "ALIS")) == ("Eski-0001", "0001", "0001")
