@@ -469,6 +469,8 @@ GIRIS_SEBEPLERI = ("Montajdan çıktı (hazır ürün)", "Diğer")
 
 
 STOK_DEVRI_SEBEBI = "Devir (programdan önceki stok)"
+ACIK_GIRIS = "Açıktan giriş"   # Stok > Açıktan: faturasız giriş/çıkış (ör. iade ürün)
+ACIK_CIKIS = "Açıktan çıkış"
 
 
 def _depo_hareketi(repo: Repo, kullanici: str, *, tip: str, sebep: str, satirlar,
@@ -495,7 +497,7 @@ def _depo_hareketi(repo: Repo, kullanici: str, *, tip: str, sebep: str, satirlar
                         if a > vmap[v].stok]
             if yetmeyen:
                 raise IsKuraliHatasi("Stok yetmiyor — " + "; ".join(yetmeyen)
-                                     + ". Sayım yanlışsa önce Sayım sekmesinden düzeltin.")
+                                     + ". Adetleri kontrol edin.")
     zaman = iso_zaman()
     deger = yuvarla(sum((fiyatlar.get(v, vmap[v].alis_fiyat) * a for v, a in toplu.items()),
                         Decimal(0)))
@@ -548,6 +550,35 @@ def stok_devri(repo: Repo, kullanici: str, *, satirlar, aciklama: str = "",
     return _depo_hareketi(repo, kullanici, tip="DEPO_GIRIS", sebep=STOK_DEVRI_SEBEBI,
                           satirlar=satirlar, aciklama=aciklama, islem_id=islem_id,
                           fiyat_guncelle=True)
+
+
+@dataclass
+class AcikHareket:
+    islem_id: str
+    tarih: str
+    giris: bool
+    urunler: str      # "2 × Sandalye – Bej, 1 × Masa"
+    aciklama: str
+
+
+def acik_hareketler(repo: Repo) -> list[AcikHareket]:
+    """Açıktan giriş/çıkış kayıtları, en yeni önce (iptal edilenler hariç)."""
+    ad = {v.varyant_id: " – ".join(p for p in (v.urun_ad, v.renk, v.ebat) if p)
+          for v in varyant_listesi(repo)}
+    kalem: dict[str, list[str]] = {}
+    for h in repo.read(schema.STOK_HAREKETLERI):
+        kalem.setdefault(str(h["islem_id"]), []).append(
+            f"{abs(tamsayi(h['miktar'], 'miktar'))} × {ad.get(str(h['varyant_id']), '?')}")
+    sonuc = []
+    for i in reversed(repo.read(schema.ISLEMLER)):
+        acik, iid = metin(i["aciklama"]), str(i["islem_id"])
+        sebep = next((x for x in (ACIK_GIRIS, ACIK_CIKIS) if acik.startswith(x)), None)
+        if (sebep is None or metin(i["tip"]) not in ("DEPO_GIRIS", "DEPO_CIKIS")
+                or aktif_mi(i["iptal"])):
+            continue
+        sonuc.append(AcikHareket(iid, str(i["tarih"]), sebep == ACIK_GIRIS,
+                                 ", ".join(kalem.get(iid, [])), acik[len(sebep):].lstrip(": ")))
+    return sonuc
 
 
 # ---------------------------------------------------------------------------
@@ -692,6 +723,10 @@ def _ekstre_islem_adi(tip: str, aciklama: str) -> str:
         return "Alış"
     if tip == "STOK_DUZELTME":
         return "Açılış stoğu" if aciklama.startswith("Açılış stoğu") else "Sayım"
+    if tip in ("DEPO_GIRIS", "DEPO_CIKIS"):
+        for sebep in (ACIK_GIRIS, ACIK_CIKIS):
+            if aciklama.startswith(sebep):
+                return sebep
     if tip == "DEPO_GIRIS":
         return "Stok devri" if aciklama.startswith(STOK_DEVRI_SEBEBI) else "Depoya giriş"
     if tip == "DEPO_CIKIS":
@@ -749,7 +784,7 @@ def urun_ekstresi(repo: Repo, varyant_id: str, baslangic=None, bitis=None) -> Ur
         else:
             # "Açılış stoğu" / "Devir (programdan önceki stok): not" → yalnızca not kalır
             aciklama = acik
-            for onek in ("Açılış stoğu", STOK_DEVRI_SEBEBI):
+            for onek in ("Açılış stoğu", STOK_DEVRI_SEBEBI, ACIK_GIRIS, ACIK_CIKIS):
                 if aciklama.startswith(onek):
                     aciklama = aciklama[len(onek):].lstrip(" :·-")
         islem_adi = _ekstre_islem_adi(tip, acik)

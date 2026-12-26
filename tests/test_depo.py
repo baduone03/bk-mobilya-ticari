@@ -4,7 +4,7 @@ import pytest
 from core import schema
 from services import ayarlar, iptal, stok
 from services.ortak import IsKuraliHatasi
-from tests.yardimci import K
+from tests.yardimci import K, katalog
 
 
 def adet(repo, vid):
@@ -96,3 +96,21 @@ def test_hareket_gecmisi_iptalleri_gizler(repo, depo):
     gizli = stok.hareket_gecmisi(repo, depo["lila"], iptaller=False)
     assert [(h.miktar, h.kalan) for h in gizli] == [(-2, 38), (40, 40)]
     assert gizli[0].kalan == adet(repo, depo["lila"])
+
+
+def test_acik_giris_cikis_listelenir_ekstrede_adi_yazar(repo):
+    _, a, _ = katalog(repo)
+    onceki = stok.stok_adedi(repo, a)
+    g = stok.depoya_giris(repo, K, sebep=stok.ACIK_GIRIS, aciklama="Ayşe iade",
+                          satirlar=[{"varyant_id": a, "adet": 2}])
+    stok.depodan_cikis(repo, K, sebep=stok.ACIK_CIKIS, satirlar=[{"varyant_id": a, "adet": 1}])
+    assert stok.stok_adedi(repo, a) == onceki + 1
+    assert [(x.giris, x.aciklama) for x in stok.acik_hareketler(repo)] == [
+        (False, ""), (True, "Ayşe iade")]
+    son = stok.urun_ekstresi(repo, a).satirlar[-2:]
+    assert [(s.islem, s.aciklama) for s in son] == [
+        ("Açıktan giriş", "Ayşe iade"), ("Açıktan çıkış", "")]
+    assert repo.read(schema.CARI_HAREKETLERI) == [] and repo.read(schema.KASA_HAREKETLERI) == []
+    iptal.iptal_et(repo, K, g, "")
+    assert stok.stok_adedi(repo, a) == onceki - 1
+    assert len(stok.acik_hareketler(repo)) == 1
