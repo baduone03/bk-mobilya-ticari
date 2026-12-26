@@ -654,9 +654,12 @@ def urun_ozeti(i: DokumIslemi) -> str:
     return "; ".join(f"{u.urun} ({u.adet} adet)" for u in i.urunler)
 
 
+FIS_BASLIKLARI = {"SATIS": "Satış fişi", "ALIS": "Alış fişi", "SATIS_IADE": "Satış iade fişi",
+                  "ALIS_IADE": "Alış iade fişi"}
+
+
 def fis_basligi(i: DokumIslemi) -> str:
-    return {"SATIS": "Satış fişi", "ALIS": "Alış fişi", "SATIS_IADE": "Satış iade fişi",
-            "ALIS_IADE": "Alış iade fişi"}.get(i.tip, i.tip_ad)
+    return FIS_BASLIKLARI.get(i.tip, i.tip_ad)
 
 
 def fis_html(d: Dokum, i: DokumIslemi) -> str:

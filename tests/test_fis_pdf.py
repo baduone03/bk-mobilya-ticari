@@ -129,3 +129,26 @@ def test_belgelerde_isletme_adi_ve_basliksiz_cari_tarih(repo):
     html = onizleme_html("Ali", [UrunSatiri("Masa", 1, 5)], 0, date(2026, 12, 27))
     assert "B&amp;K</span>" in html and " Home</span>" in html and "Mobilya" not in html and "27.12.2026" in html
     assert "Müşteri" not in html and "Tarih" not in html
+
+
+def test_iade_onizlemesi_kaydedilen_fisle_ayni(repo):
+    """Önizlemedeki numara ve iadeden sonraki bakiye, kayıttan sonra fişte yazanla aynıdır."""
+    from datetime import date, datetime
+
+    from services import cari, dokum, fatura_iade, stok
+    from services.fis_pdf import _bakiye_etiketi, onizleme_html
+
+    vid = stok.urun_ekle_tam(repo, "t", ad="Masa", alis_fiyat=60, satis_fiyat=100, acilis_stogu=9)
+    satir = [{"varyant_id": vid, "adet": 2, "birim_fiyat": 100}]
+    for tip, cari_tip, fn in (("SATIS_IADE", "MUSTERI", fatura_iade.satis_iade),
+                              ("ALIS_IADE", "TEDARIKCI", fatura_iade.alis_iade)):
+        c = cari.cari_ekle(repo, "t", tip=cari_tip, ad=cari_tip)
+        for saat in (10, 11):   # ikincide önceki bakiye de var
+            html = onizleme_html(cari_tip, [dokum.UrunSatiri("Masa", 2, 100)],
+                                 cari.bakiye(repo, c), date(2026, 12, 27), tip=tip,
+                                 fis_no=dokum.siradaki_fis_no(repo, tip))
+            _, i = dokum.islem_ozeti(repo, c, fn(repo, "t", cari_id=c, satirlar=satir,
+                                                   zaman=datetime(2026, 12, 27, saat)))
+            ne, tutar = _bakiye_etiketi(i.bakiye, cari_tip == "MUSTERI")
+            assert f"Fiş No: {i.fis_no}" in html and f"Bu {i.tip_ad.lower()}" in html
+            assert f"İadeden sonra {ne}</span><span style='white-space:nowrap'>{tutar}" in html
