@@ -1123,6 +1123,17 @@ def test_raporlar_favoriler_sekmesi(at):
     assert [t.label for t in at.tabs] == ["Özet", "Favoriler"]
     govde = "".join(h.proto.body for h in at.tabs[1].get("html"))
     assert "Ayın favori ürünü" in govde and "Ayın müşterisi" in govde
+    # Satışsız ayda da tüm başlıklar durur, karşılığında "Veri yok" yazar
+    yil = at.selectbox(key="rapor_yil")
+    yil.set_value(int(yil.options[-1])).run()
+    _hatasiz(at)
+    govde = "".join(h.proto.body for h in at.tabs[1].get("html"))
+    for baslik in ("Ayın favori ürünü", "En çok kazandıran", "Favori renk", "Ayın müşterisi",
+                   "En iyi gün"):
+        assert baslik in govde
+    assert govde.count("Veri yok") == 10   # favori ürün + 4 kart + 5 ürün satırı
+    assert at.tabs[1].dataframe[0].value["Müşteri"].tolist() == ["Veri yok"]
+    assert not at.tabs[1].info
 
 
 def test_ayarlardan_satis_fis_no_sifirlama(at):

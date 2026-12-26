@@ -103,52 +103,65 @@ min-width:0;overflow-wrap:anywhere}
 .fv-s .al{font-size:13px;color:#7a6a58}
 .fv-c{background:#f0e8dd;border-radius:6px;height:8px;margin:5px 0 3px}
 .fv-c div{background:#8b5a2b;border-radius:6px;height:8px}
+.fv-k.yok .ad,.fv-s.yok b{color:#a89a88;font-weight:500}
 </style>"""
 GUNLER = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
 
 
-def _kart(etiket: str, ad: str, alt: str) -> str:
-    return (f"<div class='fv-k'><div class='et'>{etiket}</div><div class='ad'>{escape(ad)}</div>"
-            f"<div class='al'>{escape(alt)}</div></div>")
+VERI_YOK = "Veri yok"
+
+
+def _kart(etiket: str, bilgi: tuple[str, str] | None, aciklama: str) -> str:
+    """Favori kartı; bilgi yoksa kart yine görünür: "Veri yok" + kartın ne gösterdiği."""
+    ad, alt = bilgi or (VERI_YOK, aciklama)
+    return (f"<div class='fv-k{'' if bilgi else ' yok'}'><div class='et'>{etiket}</div>"
+            f"<div class='ad'>{escape(ad)}</div><div class='al'>{escape(alt)}</div></div>")
+
+
+def _urun_satiri(sira: int, x: rapor.FavoriUrun | None, en_cok: int) -> str:
+    if x is None:
+        return (f"<div class='fv-s yok'><div class='us'><b>{sira}. {VERI_YOK}</b><b>—</b></div>"
+                "<div class='fv-c'></div></div>")
+    renkler = " · " + escape(", ".join(f"{r} {n}" for r, n in x.renkler[:4])) if x.renkler else ""
+    return (f"<div class='fv-s'><div class='us'><b>{sira}. {escape(x.ad)}</b>"
+            f"<b>{x.adet} adet</b></div><div class='fv-c'>"
+            f"<div style='width:{max(4, round(100 * x.adet / en_cok))}%'></div></div>"
+            f"<div class='al'>{tl(x.ciro)}{renkler}</div></div>")
 
 
 with tab_favori:
     f = rapor.favoriler(R, bas, bit)
     st.subheader(f"{AYLAR[ay - 1]} {yil} favorileri")
-    if not f.urunler:
-        st.info("Bu ay satış yok.")
+    u = f.urunler[0] if f.urunler else None
+    if u:
+        ad, alt = u.ad, f"{u.adet} adet satıldı · {tl(u.ciro)}"
     else:
-        u = f.urunler[0]
-        html = (f"<div class='fv-b'><div class='et'>🏆 Ayın favori ürünü</div>"
-                f"<div class='ad'>{escape(u.ad)}</div><div>{u.adet} adet satıldı · {tl(u.ciro)}</div>"
-                + (f"<div class='et'>En çok {escape(u.renkler[0][0])} ({u.renkler[0][1]} adet)</div>"
-                   if u.renkler else "") + "</div>")
-        kartlar = []
-        if f.en_karli:
-            kartlar.append(_kart("💰 En çok kazandıran", f.en_karli.ad,
-                                 f"{tl(f.en_karli.brut_kar)} brüt kâr"))
-        if f.renkler:
-            kartlar.append(_kart("🎨 Favori renk", f.renkler[0][0], f"{f.renkler[0][1]} adet"))
-        if f.musteriler:
-            ad, tutar, n = f.musteriler[0]
-            kartlar.append(_kart("👤 Ayın müşterisi", ad, f"{tl(tutar)} · {n} satış"))
-        if f.gun:
-            gun, tutar, n = f.gun
-            kartlar.append(_kart("📅 En iyi gün", f"{gun.day} {AYLAR[gun.month - 1]} "
-                                 f"{GUNLER[gun.weekday()]}", f"{tl(tutar)} · {n} satış"))
-        st.html(_FAVORI_STIL + html + f"<div class='fv-g'>{''.join(kartlar)}</div>")
+        ad, alt = VERI_YOK, "Bu ay satış yapılınca en çok satan ürün burada görünür"
+    html = (f"<div class='fv-b'><div class='et'>🏆 Ayın favori ürünü</div>"
+            f"<div class='ad'>{escape(ad)}</div><div>{alt}</div>"
+            + (f"<div class='et'>En çok {escape(u.renkler[0][0])} ({u.renkler[0][1]} adet)</div>"
+               if u and u.renkler else "") + "</div>")
+    k, renk = f.en_karli, f.renkler[0] if f.renkler else None
+    m, gun = f.musteriler[0] if f.musteriler else None, f.gun
+    kartlar = (
+        _kart("💰 En çok kazandıran", k and (k.ad, f"{tl(k.brut_kar)} brüt kâr"),
+              "En çok kâr bırakan ürün")
+        + _kart("🎨 Favori renk", renk and (renk[0], f"{renk[1]} adet"), "En çok satılan renk")
+        + _kart("👤 Ayın müşterisi", m and (m[0], f"{tl(m[1])} · {m[2]} satış"),
+                "En çok alışveriş yapan müşteri")
+        + _kart("📅 En iyi gün", gun and (f"{gun[0].day} {AYLAR[gun[0].month - 1]} "
+                                          f"{GUNLER[gun[0].weekday()]}",
+                                          f"{tl(gun[1])} · {gun[2]} satış"),
+                "En çok satış yapılan gün"))
+    st.html(_FAVORI_STIL + html + f"<div class='fv-g'>{kartlar}</div>")
 
-        st.markdown("**En çok satan 5 ürün**")
-        st.html("".join(
-            f"<div class='fv-s'><div class='us'><b>{sira}. {escape(x.ad)}</b>"
-            f"<b>{x.adet} adet</b></div>"
-            f"<div class='fv-c'><div style='width:{max(4, round(100 * x.adet / u.adet))}%'></div></div>"
-            f"<div class='al'>{tl(x.ciro)}"
-            + (" · " + escape(", ".join(f"{r} {n}" for r, n in x.renkler[:4])) if x.renkler else "")
-            + "</div></div>" for sira, x in enumerate(f.urunler[:5], start=1)))
-        if len(f.musteriler) > 1:
-            st.markdown("**En çok alışveriş yapan müşteriler**")
-            st.dataframe(pd.DataFrame([{"Müşteri": ad, "Tutar": tl(t), "Satış": n}
-                                       for ad, t, n in f.musteriler[:5]]), hide_index=True)
-        st.caption("Ürünün renkleri birlikte sayılır, satış iadeleri düşülür. Silinen "
-                   "satışlar dahil değildir. Başka bir ay için yukarıdan ayı değiştirin.")
+    st.markdown("**En çok satan 5 ürün**")
+    st.html("".join(_urun_satiri(n, x, u.adet if u else 1)
+                    for n, x in enumerate(f.urunler[:5] or [None] * 5, start=1)))
+    st.markdown("**En çok alışveriş yapan müşteriler**")
+    st.dataframe(pd.DataFrame([{"Müşteri": ad, "Tutar": tl(t), "Satış": str(n)}
+                               for ad, t, n in f.musteriler[:5]]
+                              or [{"Müşteri": VERI_YOK, "Tutar": "—", "Satış": "—"}]),
+                 hide_index=True)
+    st.caption("Ürünün renkleri birlikte sayılır, satış iadeleri düşülür. Silinen "
+               "satışlar dahil değildir. Başka bir ay için yukarıdan ayı değiştirin.")
