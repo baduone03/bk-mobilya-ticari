@@ -515,10 +515,12 @@ def test_stok_ve_banka_devri(at):
     at.segmented_control(key="islem_secim").set_value("📒 Devir").run()
     at.segmented_control(key="devir_tur").set_value("Stok").run()
     _hatasiz(at)
-    at.selectbox(key="sepet_stok_devir_varyant").set_value(v.varyant_id).run()
-    at.number_input(key=f"sepet_stok_devir_adet_{v.varyant_id}").set_value(5)
-    at.text_input(key=f"sepet_stok_devir_fiyat_{v.varyant_id}").input("1234")
-    _dugme(at, "Sepete ekle").click().run()
+    _urun_sec(at, "sdv_k_", v.varyant_id)
+    # Adet ve fiyat kartta sonradan değiştirilir; silip yeniden eklemek gerekmez
+    at.number_input(key=f"sdv_k_adet_{v.varyant_id}").set_value(3).run()
+    at.number_input(key=f"sdv_k_adet_{v.varyant_id}").set_value(5).run()
+    at.text_input(key=f"sdv_k_fiyat_{v.varyant_id}").input("1234").run()
+    assert "5 adet" in _dugme(at, "Stok devrini kaydet").label
     _dugme(at, "Stok devrini kaydet").click().run()
     _hatasiz(at)
     i = R.read(schema.ISLEMLER)[-1]

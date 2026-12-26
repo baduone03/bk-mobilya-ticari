@@ -35,7 +35,6 @@ from services.ortak import IsKuraliHatasi, islem_durumu, satirlari_coz
 from utils.para import tl, tl_metin
 from utils.tarih import bugun, gosterim
 from views.ortak import (
-    adet_girisi,
     bekleyen_bildirimi_goster,
     genis_dugme,
     kalici_temizle,
@@ -47,7 +46,6 @@ from views.ortak import (
     repo,
     silinebilir_tablo,
     tutar_girisi,
-    tutar_hatasi_var,
 )
 
 bekleyen_bildirimi_goster()
@@ -214,62 +212,6 @@ def cikis_hesabi_sec(etiket: str, key: str, tutar, *, aktarim_key: str | None = 
     if uyari:
         st.warning(uyari)   # engellemez: kalan limit eksiye düşebilir
     return hesap, False, None
-
-
-# ---------------------------------------------------------------------------
-# Sepet (satış ve alış satırları)
-# ---------------------------------------------------------------------------
-def sepet(anahtar: str, fiyat_alani: str, *, stok_uyarisi: bool) -> list[dict]:
-    """Ürün satırlarını oturumda tutar; satır listesini döner."""
-    skey = f"sepet_{anahtar}"
-    satirlar: list[dict] = st.session_state.setdefault(skey, [])
-    vmap = {v.varyant_id: v for v in aktif_varyantlar}
-    if not vmap:
-        st.info("Aktif ürün yok. Önce Stok ekranından ürün ve varyant ekleyin.")
-        return []
-
-    vid = st.selectbox("Ürün ekle", list(vmap), index=None, key=f"{skey}_varyant",
-                       placeholder="Ürün – Renk – Ebat seçin…",
-                       format_func=lambda i: vmap[i].etiket)
-    if vid:
-        v = vmap[vid]
-        with st.form(f"{skey}_ekle_{vid}", clear_on_submit=True, border=False):
-            c1, c2 = st.columns(2)
-            with c1:
-                adet = adet_girisi("Adet", key=f"{skey}_adet_{vid}", deger=1, en_az=1)
-            with c2:
-                fiyat = tutar_girisi("Birim fiyat", key=f"{skey}_fiyat_{vid}",
-                                     deger=getattr(v, fiyat_alani))
-            try:
-                ekle = st.form_submit_button("➕ Sepete ekle", width="stretch")
-            except TypeError:
-                ekle = st.form_submit_button("➕ Sepete ekle", use_container_width=True)
-            if ekle and not tutar_hatasi_var():
-                satirlar.append({"varyant_id": vid, "adet": adet, "birim_fiyat": str(fiyat)})
-                st.session_state.pop(f"{skey}_varyant", None)
-                st.rerun()
-
-    if not satirlar:
-        st.caption("Sepet boş.")
-        return []
-
-    istenen: dict[str, int] = {}
-    for s in satirlar:
-        istenen[s["varyant_id"]] = istenen.get(s["varyant_id"], 0) + int(s["adet"])
-    for i, s in enumerate(satirlar):
-        v = vmap.get(s["varyant_id"])
-        ad = v.etiket if v else "(pasif/bulunamadı)"
-        with st.container(border=True):
-            c1, c2 = st.columns([5, 1], vertical_alignment="center")
-            c1.markdown(f"**{ad}**  \n{s['adet']} × {tl(s['birim_fiyat'])} = "
-                        f"**{tl(Decimal(s['birim_fiyat']) * int(s['adet']))}**")
-            if c2.button("🗑", key=f"{skey}_sil_{i}", help="Satırı çıkar"):
-                satirlar.pop(i)
-                st.rerun()
-        if stok_uyarisi and v and istenen[s["varyant_id"]] > v.stok and not EKSI_STOK_IZNI:
-            ad_kisa = " ".join(p for p in (v.urun_ad, v.renk, v.ebat) if p)
-            st.warning(f"Yetersiz stok: {ad_kisa} için stokta {v.stok} adet var.")
-    return satirlar
 
 
 def ara_toplam(satirlar: list[dict]):
@@ -954,7 +896,7 @@ def stok_devir_ekrani() -> None:
     st.caption("Programı kullanmaya başlamadan önce depoda olan ürünleri bir kez girin. "
                "Stok artar; kasaya ve cariye dokunmaz, alış/kâr raporuna girmez. Birim fiyat "
                "alış fiyatıdır: girilirse ürünün alış fiyatı da güncellenir.")
-    satirlar_s = sepet("stok_devir", "alis_fiyat", stok_uyarisi=False)
+    satirlar_s = kart_sepeti("sepet_stok_devir", "sdv_k_", "alis_fiyat", stok_uyarisi=False)
     if not satirlar_s:
         return
     v = surum("stok_devir")
@@ -964,6 +906,7 @@ def stok_devir_ekrani() -> None:
 
     def temizle():
         st.session_state["sepet_stok_devir"] = []
+        kalici_temizle("sdv_k_")
         surum_artir("stok_devir")
 
     with alt_cubuk("stok_devir"):
@@ -971,7 +914,7 @@ def stok_devir_ekrani() -> None:
             "stok_devir", f"✔ Stok devrini kaydet ({adet_s} adet)",
             lambda kimlik: stok.stok_devri(R, K, satirlar=list(satirlar_s),
                                            aciklama=aciklama_s, islem_id=kimlik),
-            tur="DEPO_GIRIS", hazir=True,
+            tur="DEPO_GIRIS", hazir=ara_toplam(satirlar_s) is not None,
             basari=lambda iid: f"Stok devri kaydedildi — İşlem no: {iid} — {adet_s} adet",
             temizle=temizle)
 
