@@ -176,7 +176,9 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
                               f"{k['islem_id']}) de iptal edilecek.")
 
     # Stoktan düşen iptaller (alış, artı sayım) eksi stoğa yol açabilir
-    etki = _stok_etkisi(_eksik_tersler(schema.STOK_HAREKETLERI, stok_h))
+    # (birlikte düşen parça hariç: onun stoğu eksiye düşebilir)
+    etki = _stok_etkisi([h for h in _eksik_tersler(schema.STOK_HAREKETLERI, stok_h)
+                         if metin(h["tip"]) != schema.STOK_PARCA_TIPI])
     if any(v < 0 for v in etki.values()) and not ayarlar.oku(repo).eksi_stok_izni:
         mevcut = stok.stok_adetleri(repo)
         eksi = [vid for vid, v in etki.items() if mevcut.get(vid, 0) + v < 0]

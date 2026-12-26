@@ -18,7 +18,7 @@ from datetime import datetime
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
-from services import satis, stok
+from services import parca, satis, stok
 from services.ortak import (
     SIFIR, IsKuraliHatasi, YazmaPaketi, islem_servisi, log_satiri, metin, satirlari_coz,
     silinmis_cari_engeli,
@@ -62,6 +62,8 @@ def _paket(repo: Repo, kullanici: str, *, tip: str, cari: dict, girdiler, varyan
             "varyant_id": s.varyant_id, "miktar": s.adet if satis_iade else -s.adet,
             "islem_id": islem_id, "tip": tip,
         })
+    if satis_iade:   # ürünle birlikte satılan parça da depoya döner
+        parca.hareketleri_ekle(repo, p, girdiler, yon=1, tarih=tarih, islem_id=islem_id)
     if toplam > 0:
         p.ekle(schema.CARI_HAREKETLERI, {
             "hareket_id": yeni_id("cari_hareket"), "tarih": tarih,

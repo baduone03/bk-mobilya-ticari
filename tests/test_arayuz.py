@@ -1044,3 +1044,33 @@ def test_onizleme_kullanici_metnini_kacisler():
     html = fis_pdf.satis_onizleme_html("<b>Ali</b>", [dokum.UrunSatiri("<img src=x>", 1, Decimal(5))],
                                        Decimal(0), date(2026, 12, 25))
     assert "<img" not in html and "&lt;b&gt;Ali" in html
+
+
+def test_satista_birlikte_dusen_parca(at):
+    from services import parca
+    from tests.yardimci import K
+    R = at.session_state["repo"]
+    sandalye = stok.urun_ekle_tam(R, K, ad="Sandalye X", satis_fiyat=900, acilis_stogu=10)
+    stok.urun_ekle_tam(R, K, ad="Bacak X", renkler=[("Siyah", 60), ("Krom", 4)])
+    v = {(x.urun_ad, x.renk): x for x in stok.varyant_listesi(R)}
+    siyah, krom = v["Bacak X", "Siyah"].varyant_id, v["Bacak X", "Krom"].varyant_id
+    parca.parca_bagla(R, K, urun_id=v["Sandalye X", ""].urun_id,
+                      parca_urun_id=v["Bacak X", "Siyah"].urun_id, adet=4)
+    at.switch_page("views/islem_gir.py").run()
+    m = next(c for c in R.read(schema.CARILER) if c["tip"] == "MUSTERI")
+    at.selectbox(key="sat_musteri").set_value(m["cari_id"]).run()
+    _urun_sec(at, "sat_", sandalye)
+    at.number_input(key=f"sat_adet_{sandalye}").set_value(2).run()
+    _hatasiz(at)
+    assert _dugme(at, "Satışı kaydet").disabled          # parça seçilmeden kaydedilmez
+    at.button_group(key=f"sat_parca_{sandalye}").set_value(krom).run()
+    assert any("yetmiyor" in w.value for w in at.warning)
+    assert not _dugme(at, "Satışı kaydet").disabled      # yetmese de engellenmez
+    at.button_group(key=f"sat_parca_{sandalye}").set_value(siyah).run()
+    _dugme(at, "Satışı kaydet").click().run()
+    _hatasiz(at)
+    assert stok.stok_adedi(R, sandalye) == 8
+    assert stok.stok_adedi(R, siyah) == 52 and stok.stok_adedi(R, krom) == 4
+    iid = R.read(schema.ISLEMLER)[-1]["islem_id"]
+    assert [x["varyant_id"] for x in R.read(schema.ISLEM_SATIRLARI)
+            if x["islem_id"] == iid] == [sandalye]       # fişte yalnızca sandalye

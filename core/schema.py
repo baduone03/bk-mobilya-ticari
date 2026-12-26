@@ -23,6 +23,7 @@ BANKALAR = "bankalar"
 SIPARISLER = "siparisler"
 SIPARIS_SATIRLARI = "siparis_satirlari"
 SIPARIS_TESLIMLERI = "siparis_teslimleri"
+URUN_PARCALARI = "urun_parcalari"
 LOG = "log"
 
 SEKMELER: dict[str, list[str]] = {
@@ -79,6 +80,8 @@ SEKMELER: dict[str, list[str]] = {
                         "notlar", "iptal"],
     # Gelen mal: gelen adet = teslim adetleri toplamı (bağlı alış iptal edildiyse sayılmaz)
     SIPARIS_TESLIMLERI: ["teslim_id", "tarih", "siparis_id", "satir_id", "adet", "islem_id"],
+    # Birlikte düşen parça (ör. sandalye → 4 bacak): adet = 1 üründe kaç parça; aktif 1/0
+    URUN_PARCALARI: ["parca_id", "urun_id", "parca_urun_id", "adet", "aktif"],
     LOG: ["zaman", "kullanici", "eylem", "kayit_id", "detay"],
 }
 
@@ -111,6 +114,8 @@ ISLEM_TIP_ADLARI = {
     "CARI_VIRMAN": "Cari virman",
     "SATIS_IADE": "Satış iadesi", "ALIS_IADE": "Alış iadesi",
 }
+# Birlikte düşen parçanın stok hareketi tipi (fişte/ekstrede kalem olarak görünmez)
+STOK_PARCA_TIPI = "PARCA"
 KASA_HESAPLARI = ("NAKIT", "BANKA", "POS")
 # CARI: tahsilat parası kasaya girmeden başka bir cariye aktarıldı (ör. müşterinin
 # parası doğrudan tedarikçiye). Kasa hareketi yazılmaz.

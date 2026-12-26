@@ -185,6 +185,7 @@ class SatirGirdisi:
     varyant_id: str
     adet: int
     birim_fiyat: Decimal
+    parca_id: str = ""   # birlikte düşen parçanın varyantı (services/parca.py); boş = yok
 
     @property
     def tutar(self) -> Decimal:
@@ -196,7 +197,8 @@ def satirlari_coz(satirlar, *, fiyat_sifir_olabilir: bool) -> list[SatirGirdisi]
     sonuc = []
     for i, s in enumerate(satirlar or [], start=1):
         if isinstance(s, SatirGirdisi):
-            s = {"varyant_id": s.varyant_id, "adet": s.adet, "birim_fiyat": s.birim_fiyat}
+            s = {"varyant_id": s.varyant_id, "adet": s.adet, "birim_fiyat": s.birim_fiyat,
+                 "parca_id": s.parca_id}
         vid = metin(s.get("varyant_id"))
         if not vid:
             raise IsKuraliHatasi(f"{i}. satırda ürün seçilmedi.")
@@ -205,6 +207,7 @@ def satirlari_coz(satirlar, *, fiyat_sifir_olabilir: bool) -> list[SatirGirdisi]
             adet=tamsayi(s.get("adet"), f"{i}. satırın adedi", en_az=1),
             birim_fiyat=tutar(s.get("birim_fiyat"), f"{i}. satırın birim fiyatı",
                               sifir_olabilir=fiyat_sifir_olabilir),
+            parca_id=metin(s.get("parca_id")),
         ))
     if not sonuc:
         raise IsKuraliHatasi("En az bir ürün satırı girin.")
