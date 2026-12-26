@@ -31,6 +31,7 @@ HESAP_AD = {"NAKIT": "Kasa", "BANKA": "Banka", "POS": "POS (kart)"}
 TIP_AD = dict(schema.ISLEM_TIP_ADLARI)
 CARI_TIP_AD = {"MUSTERI": "Müşteri", "TEDARIKCI": "Tedarikçi"}
 KART_ETIKETI = "Kredi kartı"
+FIRMA = "B&K Mobilya"   # fiş, ekstre ve dökümlerde yazan işletme adı
 UYARI = "Bu belge bilgi amaçlı hesap dökümüdür; fatura yerine geçmez."
 
 
@@ -389,7 +390,7 @@ def _islem_kutusu(i: DokumIslemi) -> str:
     return "".join(p)
 
 
-def dokum_html(d: Dokum, *, iletisim: bool = False, firma: str = "BK Mobilya") -> str:
+def dokum_html(d: Dokum, *, iletisim: bool = False, firma: str = FIRMA) -> str:
     aralik = (f"{gosterim(d.baslangic) if d.baslangic else 'İlk kayıt'} – "
               f"{gosterim(d.bitis) if d.bitis else gosterim(bugun())}")
     p: list[str] = [
@@ -457,7 +458,7 @@ def islem_ozeti(repo: Repo, cari_id: str, islem_id: str) -> tuple[Dokum, DokumIs
 
 
 def islem_ozet_html(d: Dokum, i: DokumIslemi, *, iletisim: bool = False,
-                    firma: str = "BK Mobilya") -> str:
+                    firma: str = FIRMA) -> str:
     """Tek işlem için yazdırılabilir özet (fatura görünümlü; fatura yerine geçmez)."""
     p: list[str] = [
         "<!DOCTYPE html><html lang='tr'><head><meta charset='utf-8'>",
@@ -637,7 +638,7 @@ def fis_basligi(i: DokumIslemi) -> str:
             "ALIS_IADE": "Alış iade fişi"}.get(i.tip, i.tip_ad)
 
 
-def fis_html(d: Dokum, i: DokumIslemi, *, firma: str = "BK Mobilya") -> str:
+def fis_html(d: Dokum, i: DokumIslemi, *, firma: str = FIRMA) -> str:
     """Sade fiş: yalnızca ne alındı/satıldı, ne zaman ve bedeli.
 
     İşlem no, taksit, vade, bakiye ve iletişim bilgisi YAZILMAZ."""
@@ -648,7 +649,7 @@ def fis_html(d: Dokum, i: DokumIslemi, *, firma: str = "BK Mobilya") -> str:
         f"<title>{_e(baslik)} — {_e(d.cari_ad)}</title><style>{_CSS}</style></head><body>",
         f"<div class='ust'><div><h1>{_e(firma)}</h1><div class='kucuk'>{_e(baslik)}</div></div>",
         f"<div style='text-align:right'><div><b>{_e(d.cari_ad)}</b></div>",
-        f"<div class='kucuk'>Tarih: {_e(gosterim(i.tarih))}</div>",
+        f"<div class='kucuk'>{_e(gosterim(i.tarih))}</div>",
         f"<div class='kucuk'>Fiş no: {_e(i.fis_no)}</div>" if i.fis_no else "",
         "</div></div>",
         "<button class='yazdir' onclick='window.print()'>🖨 Yazdır / PDF kaydet</button>",

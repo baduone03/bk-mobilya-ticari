@@ -13,6 +13,7 @@ from pathlib import Path
 
 from services.dokum import (
     _ASCII,
+    FIRMA,
     FIS_NOTU,
     UYARI,
     Dokum,
@@ -63,7 +64,7 @@ def _bakiye_etiketi(bakiye, musteri: bool) -> tuple[str, str]:
     return ("alacağımız", tl(bakiye)) if bakiye > 0 else ("borcumuz", tl(-bakiye))
 
 
-def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = "BK Mobilya") -> bytes:
+def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = FIRMA) -> bytes:
     """A5 fiş PDF'i: başlık (firma / fiş türü), cari ve tarih, kahve başlıklı ürün tablosu,
     toplam ve "Önceki borcu → Bu satış → Satıştan sonra borcu" hesap durumu kutusu.
     İşlem no, taksit, vade ve iletişim bilgisi YAZILMAZ."""
@@ -88,11 +89,7 @@ def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = "BK Mobilya") -> bytes:
     pdf.line(pdf.l_margin, pdf.get_y() + 1, pdf.l_margin + genislik, pdf.get_y() + 1)
     pdf.ln(4)
 
-    # Cari ve tarih
-    pdf.set_text_color(110, 110, 110)
-    pdf.set_font("DejaVu", "", 7.5)
-    pdf.cell(genislik / 2, 4, "Müşteri" if musteri else "Tedarikçi")
-    pdf.cell(genislik / 2, 4, "Tarih", align="R", new_x="LMARGIN", new_y="NEXT")
+    # Cari ve tarih (başlıksız: "Müşteri" / "Tarih" yazıları kullanıcı isteğiyle yok)
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("DejaVu", "B", 11)
     pdf.cell(genislik * 0.65, 6, d.cari_ad)
@@ -180,7 +177,7 @@ def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = "BK Mobilya") -> bytes:
 
 
 def satis_onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih,
-                        *, firma: str = "BK Mobilya") -> str:
+                        *, firma: str = FIRMA) -> str:
     """Kaydedilmemiş satışın fiş önizlemesi: PDF fişiyle aynı düzen ve aynı bilgiler.
     Hiçbir kayıt yazmaz; `onceki` müşterinin şu anki bakiyesidir."""
     toplam = sum((u.tutar for u in urunler), Decimal(0))
@@ -214,10 +211,8 @@ def satis_onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih,
         f"<b style='font-size:1.2rem'>{escape(firma)}</b>"
         f"<b style='color:{vurgu}'>SATIŞ FİŞİ</b></div>"
         "<div style='display:flex;justify-content:space-between;gap:.5rem;margin:.6rem 0'>"
-        f"<div><div style='color:#6e6e6e;font-size:.75rem'>Müşteri</div>"
-        f"<b style='overflow-wrap:anywhere'>{escape(cari_ad)}</b></div>"
-        f"<div style='text-align:right'><div style='color:#6e6e6e;font-size:.75rem'>Tarih</div>"
-        f"{gosterim(tarih)}</div></div>"
+        f"<div><b style='overflow-wrap:anywhere'>{escape(cari_ad)}</b></div>"
+        f"<div style='text-align:right'>{gosterim(tarih)}</div></div>"
         "<table style='width:100%;border-collapse:collapse;font-size:.8rem;margin:0 0 .5rem 0'>"
         f"<tr style='background:{acik}'>{basliklar}</tr>{satirlar}</table>"
         + serit("Toplam", tl(toplam),
@@ -243,7 +238,7 @@ _KOYU = (92, 58, 28)          # koyu kahve: işlemden sonraki bakiye şeridi
 
 
 def ekstre_pdf(e: HesapHareketleri, baslangic: date | None = None, bitis: date | None = None,
-               *, firma: str = "BK Mobilya") -> bytes:
+               *, firma: str = FIRMA) -> bytes:
     """Cari hesap ekstresinin PDF'i (A4): başlık, cari/dönem bilgisi, hareket tablosu
     (Tarih, İşlem, Açıklama, Satış / borç, Tahsilat, Kalan, Durum), toplam satırı ve sağ
     altta güncel bakiye. İşlem no ve iletişim bilgisi YAZILMAZ."""
