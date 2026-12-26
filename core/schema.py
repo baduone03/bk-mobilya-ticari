@@ -143,6 +143,8 @@ AYAR_WHATSAPP_SABLONU = "whatsapp_sablonu"
 AYAR_POS_ORANLARI = "pos_komisyon_oranlari"
 VARSAYILAN_POS_ORANLARI = ("2.99", "5.87", "7.98", "9.85", "11.71", "13.58", "15.45", "17.32",
                            "19.19")
+# Satış fişi numarası sıfırlamaları: her satırda o andaki son satışın islem_id'si
+AYAR_FIS_NO_SIFIRLAMA = "fis_no_sifirlama"
 AYAR_VARSAYILANLARI: dict[str, str] = {
     AYAR_EKSI_STOK: "0",
     AYAR_GIDER_KATEGORILERI: "\n".join(VARSAYILAN_GIDER_KATEGORILERI),

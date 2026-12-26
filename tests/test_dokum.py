@@ -262,3 +262,42 @@ def test_fis_numaralari_sirali_iptalde_degismez_ve_ekstrede_yazar(repo):
     assert [nolar[x] for x in (s1, s2, s3, s4)] == ["0001", "0002", "0003", "0004"]
     d, i = dokum.son_alisveris(repo, b)
     assert "Fiş no: 0004" in dokum.fis_html(d, i)
+
+
+def test_satis_fis_no_sifirlama_eskileri_ayirir_kayit_degistirmez(repo):
+    from datetime import date
+
+    import pytest
+
+    from core import schema
+    from services import alis, ayarlar, cari, dokum, iptal, satis, stok
+    from services.ortak import IsKuraliHatasi
+    vid = stok.urun_ekle_tam(repo, "t", ad="Masa", alis_fiyat=50, satis_fiyat=100, acilis_stogu=20)
+    a = cari.cari_ekle(repo, "t", tip="MUSTERI", ad="A")
+    t = cari.cari_ekle(repo, "t", tip="TEDARIKCI", ad="T")
+    satir = [{"varyant_id": vid, "adet": 1, "birim_fiyat": 100}]
+
+    def sat():
+        beklenen = dokum.siradaki_satis_no(repo)
+        s = satis.acik_hesap_satis(repo, "t", cari_id=a, vade=date(2027, 1, 30), satirlar=satir)
+        assert dokum.fis_numaralari(repo)[s] == beklenen     # önizlemedeki numara = kayıttaki
+        return s
+    with pytest.raises(IsKuraliHatasi):                      # hiç satış yokken gerek yok
+        ayarlar.fis_no_sifirla(repo, "t")
+    s1, s2 = sat(), sat()
+    al = alis.alis(repo, "t", cari_id=t, satirlar=satir, pesin=False)
+    once = repo.read(schema.ISLEMLER)
+    ayarlar.fis_no_sifirla(repo, "t")
+    assert repo.read(schema.ISLEMLER) == once and dokum.siradaki_satis_no(repo) == "0001"
+    with pytest.raises(IsKuraliHatasi, match="zaten"):
+        ayarlar.fis_no_sifirla(repo, "t")
+    s3 = sat()
+    iptal.iptal_et(repo, "t", s2, "")                        # eski satışın silinmesi etkilemez
+    s4 = sat()
+    n = dokum.fis_numaralari(repo)
+    assert [n[x] for x in (s1, s2, s3, s4, al)] == ["Eski-0001", "Eski-0002", "0001", "0002", "0001"]
+    ayarlar.fis_no_sifirla(repo, "t")
+    n = dokum.fis_numaralari(repo)
+    assert [n[x] for x in (s1, s3)] == ["Eski-0001", "Eski2-0001"]
+    s5 = sat()
+    assert dokum.fis_numaralari(repo)[s5] == "0001"

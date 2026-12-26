@@ -20,7 +20,7 @@ from decimal import Decimal
 
 from core import schema
 from core.repo import Repo
-from services import stok
+from services import ayarlar, stok
 from services.aktarim import GIRIS_TIPLERI
 from services.iptal import IPTAL_ONEKI
 from services.ortak import SIFIR, IsKuraliHatasi, aktif_mi, metin, tamsayi
@@ -135,15 +135,37 @@ def _odeme_sekli(tip: str, taksit_sayisi: int, odemeler: dict[str, Decimal]) -> 
 def fis_numaralari(repo: Repo) -> dict[str, str]:
     """İşlem kimliği → fiş numarası ("0001"…). Satış, alış ve iadeler ayrı ayrı, kayıt
     sırasıyla numaralanır. Saklanmaz: kayıtlar silinmediği ve hep sona eklendiği için
-    numara değişmez; iptal edilen fişin numarası başkasına verilmez."""
+    numara değişmez; iptal edilen fişin numarası başkasına verilmez. Ayarlar'dan satış
+    fişi numarası sıfırlandıysa önceki satışlar "Eski-0012" olarak ayrılır."""
+    return _fis_nolari(repo)[0]
+
+
+def siradaki_satis_no(repo: Repo) -> str:
+    """Şimdi kaydedilecek satışın alacağı fiş numarası (fatura önizlemesi)."""
+    return f"{_fis_nolari(repo)[1] + 1:04d}"
+
+
+def _fis_nolari(repo: Repo) -> tuple[dict[str, str], int]:
+    """(işlem → fiş no, yürürlükteki dizide verilmiş son satış numarası)"""
+    sinirlar = ayarlar.fis_no_sifirlamalari(repo)
     sira: dict[str, int] = defaultdict(int)
     nolar: dict[str, str] = {}
+    donem: list[str] = []      # son sıfırlamadan sonraki satışlar
+    kacinci = 0
     for i in repo.read(schema.ISLEMLER):
         tip = metin(i["tip"])
         if tip in ALISVERIS_TIPLERI:
             sira[tip] += 1
-            nolar[str(i["islem_id"])] = f"{sira[tip]:04d}"
-    return nolar
+            iid = str(i["islem_id"])
+            nolar[iid] = f"{sira[tip]:04d}"
+            if tip == "SATIS":
+                donem.append(iid)
+                if iid in sinirlar:   # buraya kadarki satışlar eski dizide kalır
+                    kacinci += 1
+                    onek = "Eski-" if kacinci == 1 else f"Eski{kacinci}-"
+                    nolar.update({x: onek + nolar[x] for x in donem})
+                    donem, sira[tip] = [], 0
+    return nolar, sira["SATIS"]
 
 
 def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,

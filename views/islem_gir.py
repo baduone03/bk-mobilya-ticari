@@ -310,7 +310,7 @@ def satis_ekrani() -> None:
                     mmap[musteri].ad,
                     [dokum.UrunSatiri(adlar.get(s["varyant_id"], "Ürün"), int(s["adet"]),
                                       Decimal(s["birim_fiyat"])) for s in satirlar],
-                    onceki, bugun()))
+                    onceki, bugun(), fis_no=dokum.siradaki_satis_no(R)))
 
     g = st.session_state
 

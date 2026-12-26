@@ -177,7 +177,7 @@ def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = FIRMA) -> bytes:
 
 
 def satis_onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih,
-                        *, firma: str = FIRMA) -> str:
+                        *, fis_no: str = "", firma: str = FIRMA) -> str:
     """Kaydedilmemiş satışın fiş önizlemesi: PDF fişiyle aynı düzen ve aynı bilgiler.
     Hiçbir kayıt yazmaz; `onceki` müşterinin şu anki bakiyesidir."""
     toplam = sum((u.tutar for u in urunler), Decimal(0))
@@ -212,7 +212,9 @@ def satis_onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih,
         f"<b style='color:{vurgu}'>SATIŞ FİŞİ</b></div>"
         "<div style='display:flex;justify-content:space-between;gap:.5rem;margin:.6rem 0'>"
         f"<div><b style='overflow-wrap:anywhere'>{escape(cari_ad)}</b></div>"
-        f"<div style='text-align:right'>{gosterim(tarih)}</div></div>"
+        f"<div style='text-align:right;white-space:nowrap'>{gosterim(tarih)}"
+        + (f"<div style='color:{vurgu};font-weight:700;font-size:.8rem'>Fiş No: {escape(fis_no)}"
+           "</div>" if fis_no else "") + "</div></div>"
         "<table style='width:100%;border-collapse:collapse;font-size:.8rem;margin:0 0 .5rem 0'>"
         f"<tr style='background:{acik}'>{basliklar}</tr>{satirlar}</table>"
         + serit("Toplam", tl(toplam),
