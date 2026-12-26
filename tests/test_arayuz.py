@@ -1061,7 +1061,8 @@ def test_onizleme_kullanici_metnini_kacisler():
     from services import dokum, fis_pdf
     html = fis_pdf.onizleme_html("<b>Ali</b>", [dokum.UrunSatiri("<img src=x>", 1, Decimal(5))],
                                        Decimal(0), date(2026, 12, 25))
-    assert "<img" not in html and "&lt;b&gt;Ali" in html
+    assert "<img src=x" not in html and "&lt;img src=x&gt;" in html   # logo dışında resim yok
+    assert html.count("<img") == 1 and "&lt;b&gt;Ali" in html
 
 
 def test_satista_birlikte_dusen_parca(at):

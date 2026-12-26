@@ -121,10 +121,11 @@ def test_fis_pdf_onceki_ve_sonraki_borc(repo):
 def test_belgelerde_isletme_adi_ve_basliksiz_cari_tarih(repo):
     from datetime import date
 
-    from services.dokum import FIRMA, UrunSatiri
+    from services.dokum import UrunSatiri
     from services.fis_pdf import onizleme_html
+    from utils.marka import FIRMA
 
-    assert FIRMA == "B&K Mobilya"
+    assert FIRMA == "B&K Home"
     html = onizleme_html("Ali", [UrunSatiri("Masa", 1, 5)], 0, date(2026, 12, 27))
-    assert "B&amp;K Mobilya" in html and "27.12.2026" in html
+    assert "B&amp;K</span>" in html and " Home</span>" in html and "Mobilya" not in html and "27.12.2026" in html
     assert "Müşteri" not in html and "Tarih" not in html

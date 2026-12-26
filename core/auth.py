@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Iterable
 
 from core.repo import demo_modu
+from utils.marka import marka_html
 
 DEMO_KULLANICI = "demo@yerel"
 
@@ -47,7 +48,8 @@ def _kurulum_yardimcisi(st) -> None:
     """Secrets hiç girilmemişken: yapıştırılacak secrets metnini hazırlar (değer saklamaz)."""
     from core import kurulum
 
-    st.title("BK Mobilya — İlk kurulum")
+    st.html(marka_html("2rem", "3.6rem"))
+    st.title("İlk kurulum")
     st.info("Bu ekran yalnızca uygulamaya henüz ayar (secrets) girilmemişken görünür. "
             "Girdiğiniz bilgiler hiçbir yere kaydedilmez; size kopyalamanız için metin üretilir. "
             "Adımların ayrıntısı: depodaki KURULUM.md.")
@@ -105,14 +107,14 @@ def giris_kontrolu() -> str:
     from core.kurulum import secrets_girilmis_mi
     if not secrets_girilmis_mi(lambda: st.secrets):
         if st.query_params.get("tani") == "1":
-            st.title("BK Mobilya")
+            st.html(marka_html("2rem", "3.6rem"))
             _tani_goster(st)
         else:
             _kurulum_yardimcisi(st)
         st.stop()
 
     if not st.user.get("is_logged_in", False):
-        st.title("BK Mobilya")
+        st.html(marka_html("2rem", "3.6rem"))
         if st.query_params.get("tani") == "1":
             _tani_goster(st)
             st.stop()

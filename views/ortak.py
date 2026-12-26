@@ -285,8 +285,8 @@ _UYGULAMA_KIMLIGI = """
     ["link", "rel", "manifest", "href", kok + "manifest.webmanifest?v=2"],
     ["meta", "name", "apple-mobile-web-app-capable", "content", "yes"],
     ["meta", "name", "mobile-web-app-capable", "content", "yes"],
-    ["meta", "name", "apple-mobile-web-app-title", "content", "BK Mobilya"],
-    ["meta", "name", "application-name", "content", "BK Mobilya"],
+    ["meta", "name", "apple-mobile-web-app-title", "content", "B&K Home"],
+    ["meta", "name", "application-name", "content", "B&K Home"],
     ["meta", "name", "apple-mobile-web-app-status-bar-style", "content", "default"],
     ["meta", "name", "theme-color", "content", "#FFFFFF"]
   ];

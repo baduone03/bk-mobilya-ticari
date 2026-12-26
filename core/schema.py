@@ -131,9 +131,12 @@ VARSAYILAN_GIDER_KATEGORILERI = ("Kira", "Elektrik", "Nakliye", "Yakıt", "Araç
 
 # WhatsApp hatırlatma şablonu. Alanlar: {ad} {sira} {taksit_sayisi} {vade} {kalan}
 VARSAYILAN_WHATSAPP_SABLONU = (
-    "Merhaba {ad}, BK Mobilya'dan hatırlatma: {vade} vadeli {sira}/{taksit_sayisi}. "
+    "Merhaba {ad}, B&K Home'dan hatırlatma: {vade} vadeli {sira}/{taksit_sayisi}. "
     "taksitinizin kalan tutarı {kalan}. İyi günler dileriz."
 )
+
+# İşletme adı değişmeden önceki varsayılan; tabloda aynen duruyorsa yenisi kullanılır
+ESKI_WHATSAPP_SABLONU = VARSAYILAN_WHATSAPP_SABLONU.replace("B&K Home", "BK Mobilya")
 
 # Ayar anahtarları ve varsayılan değerleri (Sheets'te metin olarak saklanır)
 AYAR_EKSI_STOK = "eksi_stok_izni"            # "1" / "0"
