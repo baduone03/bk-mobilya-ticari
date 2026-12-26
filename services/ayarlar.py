@@ -5,6 +5,8 @@
 - whatsapp_sablonu: {ad} {sira} {taksit_sayisi} {vade} {kalan} alanlarını kullanabilir.
 - pos_komisyon_oranlari: satır başına bir oran (%); 1. satır tek çekim, n. satır n taksit.
 
+- satis_vade_gun: satış fişinde yazan ödeme vadesi (gün); 0 ise yazmaz.
+
 Sekmede olmayan anahtar için schema'daki varsayılan kullanılır.
 """
 from __future__ import annotations
@@ -14,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 
 from core import schema
 from core.repo import Repo, RepoHatasi
-from services.ortak import IsKuraliHatasi, YazmaPaketi, aktif_mi, kilitli, log_satiri, metin
+from services.ortak import IsKuraliHatasi, YazmaPaketi, aktif_mi, kilitli, log_satiri, metin, tamsayi
 
 ORNEK_ALANLAR = {"ad": "Ayşe Yılmaz", "sira": 2, "taksit_sayisi": 6,
                  "vade": "31.01.2027", "kalan": "3.333,33 ₺"}
@@ -26,6 +28,7 @@ class Ayarlar:
     gider_kategorileri: tuple[str, ...]
     whatsapp_sablonu: str
     pos_oranlari: tuple[Decimal, ...] = ()   # [0] tek çekim, [n-1] n taksit
+    satis_vade_gun: int = 0                  # satış fişindeki ödeme vadesi; 0 = yazmaz
 
     def pos_secenekleri(self) -> list[tuple[int, Decimal]]:
         """(taksit sayısı, oran) listesi; 1 = tek çekim."""
@@ -81,6 +84,17 @@ def _taksit_adi(n: int) -> str:
 taksit_adi = _taksit_adi
 
 
+def vade_gun_coz(deger) -> int:
+    """0 (vade yok) ile 365 arasında tam sayı."""
+    try:
+        gun = tamsayi(deger, "Vade")
+    except (ValueError, OverflowError):
+        gun = -1
+    if not 0 <= gun <= 365:
+        raise IsKuraliHatasi("Vade 0 ile 365 gün arasında olmalı.")
+    return gun
+
+
 def oku(repo: Repo) -> Ayarlar:
     h = _ham(repo)
     kategoriler = kategorileri_coz(h[schema.AYAR_GIDER_KATEGORILERI]) or \
@@ -94,9 +108,13 @@ def oku(repo: Repo) -> Ayarlar:
     except IsKuraliHatasi:  # tabloda elle bozulmuşsa varsayılan
         oranlar = ()
     oranlar = oranlar or pos_oranlarini_coz(schema.VARSAYILAN_POS_ORANLARI)
+    try:
+        vade = vade_gun_coz(h[schema.AYAR_SATIS_VADE_GUN])
+    except IsKuraliHatasi:  # tabloda elle bozulmuşsa varsayılan
+        vade = int(schema.AYAR_VARSAYILANLARI[schema.AYAR_SATIS_VADE_GUN])
     return Ayarlar(eksi_stok_izni=aktif_mi(h[schema.AYAR_EKSI_STOK]),
                    gider_kategorileri=kategoriler, whatsapp_sablonu=sablon,
-                   pos_oranlari=oranlar)
+                   pos_oranlari=oranlar, satis_vade_gun=vade)
 
 
 @kilitli
@@ -129,6 +147,14 @@ def gider_kategorileri_ayarla(repo: Repo, kullanici: str, kategoriler) -> tuple[
     _yaz(repo, kullanici, schema.AYAR_GIDER_KATEGORILERI, "\n".join(liste),
          "Gider kategorileri: " + ", ".join(liste))
     return liste
+
+
+def satis_vade_gun_ayarla(repo: Repo, kullanici: str, gun) -> int:
+    """Satış fişindeki ödeme vadesi. Kayıtlı satışların vadesi değişmez."""
+    gun = vade_gun_coz(gun)
+    _yaz(repo, kullanici, schema.AYAR_SATIS_VADE_GUN, str(gun),
+         f"Satış vadesi {gun} gün" if gun else "Satış fişinde vade kapatıldı")
+    return gun
 
 
 def sablon_dogrula(sablon: str) -> str:

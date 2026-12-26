@@ -81,6 +81,8 @@ class DokumIslemi:
     iptal: bool = False
     iptal_ref: str = ""
     fis_no: str = ""            # satış/alış/iade fişinin sıra numarası ("0012")
+    vade_gun: int = 0           # satış fişinde yazan ödeme vadesi (gün); 0 = yazmaz
+    fis_odeme_sekli: str = ""   # satışta seçilen ödeme şeklinin adı ("Nakit"); bilgi amaçlı
 
 
 @dataclass
@@ -325,6 +327,9 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
             alacak=yuvarla(sum((yuvarla(h["alacak"]) for h in asil_cari), SIFIR)),
             bakiye=yuvarla(bakiye), iptal=iptal, iptal_ref=metin(i.get("iptal_ref")),
             fis_no=fis_nolari.get(iid, "") if urunler_g else "",
+            vade_gun=tamsayi(i.get("vade_gun"), "vade") if urunler_g else 0,
+            fis_odeme_sekli=schema.FIS_ODEME_SEKILLERI.get(
+                metin(i.get("fis_odeme_sekli")), "") if urunler_g else "",
         ))
     son = bakiye if not ilk else devir
     acik = sorted((taksit_durumu(t) for t in taksit_bilgi.values()

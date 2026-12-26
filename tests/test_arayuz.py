@@ -119,6 +119,8 @@ def test_satis_once_musteri_sonra_urun_ve_yalniz_acik_hesap(at):
     assert len(at.session_state["sepet_satis"]) == 2
     onceki = cari.bakiye(R, m)
     n = len(R.read(schema.ISLEMLER))
+    assert _dugme(at, "Satışı kaydet").disabled      # ödeme şekli seçilmeden kaydedilmez
+    at.selectbox(key="sat_odeme_sekli").set_value("NAKIT").run()
     _dugme(at, "Satışı kaydet").click().run()
     _hatasiz(at)
     assert len(R.read(schema.ISLEMLER)) == n + 1
@@ -1090,6 +1092,7 @@ def test_satista_birlikte_dusen_parca(at):
     assert _dugme(at, "Satışı kaydet").disabled          # parça seçilmeden kaydedilmez
     at.button_group(key=f"sat_parca_{sandalye}").set_value(krom).run()
     assert any("yetmiyor" in w.value for w in at.warning)
+    at.selectbox(key="sat_odeme_sekli").set_value("HAVALE").run()
     assert not _dugme(at, "Satışı kaydet").disabled      # yetmese de engellenmez
     at.button_group(key=f"sat_parca_{sandalye}").set_value(siyah).run()
     _dugme(at, "Satışı kaydet").click().run()
