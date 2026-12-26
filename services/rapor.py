@@ -312,6 +312,72 @@ def en_cok_satanlar(repo: Repo, baslangic: date | None = None, bitis: date | Non
 
 
 @dataclass
+class FavoriUrun:
+    ad: str
+    adet: int
+    ciro: Decimal
+    brut_kar: Decimal
+    renkler: list[tuple[str, int]]   # (renk, adet), çok satandan aza; renksizde boş
+
+
+@dataclass
+class Favoriler:
+    urunler: list[FavoriUrun]                  # adede göre
+    renkler: list[tuple[str, int]]             # tüm ürünlerde (renk, adet)
+    musteriler: list[tuple[str, Decimal, int]]  # (ad, alışveriş tutarı, satış sayısı)
+    gun: tuple[date, Decimal, int] | None      # en çok satış yapılan gün (tutar, satış sayısı)
+
+    @property
+    def en_karli(self) -> FavoriUrun | None:
+        u = max(self.urunler, key=lambda x: x.brut_kar, default=None)
+        return u if u and u.brut_kar > 0 else None
+
+
+def favoriler(repo: Repo, baslangic: date, bitis: date) -> Favoriler:
+    """Dönemin favorileri: ürün (renkleri birlikte), renk, müşteri, gün.
+
+    Satış iadeleri düşülür (gün hariç); iptal edilenler sayılmaz."""
+    varyantlar = {str(v["varyant_id"]): v for v in repo.read(schema.VARYANTLAR)}
+    adlar = {str(u["urun_id"]): metin(u["ad"]) for u in repo.read(schema.URUNLER)}
+    urunler: dict[str, FavoriUrun] = {}
+    urun_renk: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    renkler: dict[str, tuple[str, int]] = {}   # büyük/küçük harf farkı tek renk sayılır
+    for c in en_cok_satanlar(repo, baslangic, bitis, limit=10**6):
+        v = varyantlar.get(c.varyant_id, {})
+        uid, renk = str(v.get("urun_id")), metin(v.get("renk"))
+        u = urunler.setdefault(uid, FavoriUrun(adlar.get(uid, "(silinmiş)"), 0, SIFIR, SIFIR, []))
+        u.adet += c.adet
+        u.ciro += c.ciro
+        u.brut_kar += c.brut_kar
+        if renk:
+            urun_renk[uid][renk] += c.adet
+            ad, n = renkler.get(renk.casefold(), (renk, 0))
+            renkler[renk.casefold()] = (ad, n + c.adet)
+    for uid, u in urunler.items():
+        u.renkler = sorted(urun_renk[uid].items(), key=lambda x: (-x[1], x[0]))
+
+    cari_ad = {str(c["cari_id"]): metin(c["ad"]) for c in repo.read(schema.CARILER)}
+    musteri: dict[str, list] = defaultdict(lambda: [SIFIR, 0])
+    gunler: dict[date, list] = defaultdict(lambda: [SIFIR, 0])
+    for tip, isaret in (("SATIS", 1), ("SATIS_IADE", -1)):
+        for i in _gecerli_islemler(repo, tip, baslangic, bitis):
+            tutar, cid = yuvarla(i["toplam"]), metin(i["cari_id"])
+            if cid in cari_ad:
+                musteri[cid][0] += isaret * tutar
+                musteri[cid][1] += isaret == 1
+            if isaret == 1 and (gun := tarih_coz(i["tarih"])):
+                gunler[gun][0] += tutar
+                gunler[gun][1] += 1
+    en_gun = max(gunler.items(), key=lambda x: (x[1][0], x[0]), default=None)
+    return Favoriler(
+        urunler=sorted(urunler.values(), key=lambda u: (-u.adet, -u.ciro, u.ad)),
+        renkler=sorted(renkler.values(), key=lambda x: (-x[1], x[0])),
+        musteriler=sorted(((cari_ad[c], t, n) for c, (t, n) in musteri.items() if t > 0),
+                          key=lambda x: (-x[1], x[0])),
+        gun=(en_gun[0], *en_gun[1]) if en_gun else None)
+
+
+@dataclass
 class TahsilatOrani:
     vadesi_gelen: Decimal   # vadesi bugün veya önce olan taksitlerin tutarı
     tahsil_edilen: Decimal  # bunlardan ödenen
