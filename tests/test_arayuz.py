@@ -1090,3 +1090,11 @@ def test_stok_acik_giris(at):
     _urun_sec(at, "acik_cikis_k_", v.varyant_id)
     at.number_input(key=f"acik_cikis_k_adet_{v.varyant_id}").set_value(v.stok + 4).run()
     assert _dugme(at, "Çıkışı kaydet").disabled
+
+
+def test_raporlar_favoriler_sekmesi(at):
+    at.switch_page("views/raporlar.py").run()
+    _hatasiz(at)
+    assert [t.label for t in at.tabs] == ["Özet", "Favoriler"]
+    govde = "".join(h.proto.body for h in at.tabs[1].get("html"))
+    assert "Ayın favori ürünü" in govde and "Ayın müşterisi" in govde

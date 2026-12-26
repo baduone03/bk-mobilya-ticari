@@ -5,7 +5,7 @@ from decimal import Decimal
 import openpyxl
 
 from core import schema
-from services import gider, iptal, rapor, satis, stok, tahsilat
+from services import fatura_iade, gider, iptal, rapor, satis, stok, tahsilat
 from tests.yardimci import K, katalog, musteri
 from utils.tarih import TZ
 
@@ -119,3 +119,28 @@ def test_excel_kullanici_metni_formul_olmaz_sayilar_sayi_kalir(repo):
     assert hucre["toplam"].value == 1234.5 and hucre["toplam"].data_type == "n"
     assert hucre["iptal"].value == 0 and hucre["iptal"].data_type == "n"
     assert hucre["tarih"].data_type == "s"
+
+
+def test_favoriler_renkler_birlesir_iade_duser(repo):
+    m, m2 = musteri(repo), musteri(repo, ad="Ali Demir")
+    stok.urun_ekle_tam(repo, K, ad="Sandalye", alis_fiyat=500, renkler=[("Bej", 20), ("Gri", 20)])
+    stok.urun_ekle_tam(repo, K, ad="Masa", alis_fiyat=1000, acilis_stogu=20)
+    v = {x.renk or x.urun_ad: x.varyant_id for x in stok.varyant_listesi(repo)}
+
+    def sat(cid, gun, vid, adet, fiyat):
+        return satis.acik_hesap_satis(repo, K, cari_id=cid, vade=date(2027, 1, 1), zaman=z(11, gun),
+                                      satirlar=[{"varyant_id": vid, "adet": adet, "birim_fiyat": fiyat}])
+    sat(m, 3, v["Bej"], 4, 900)
+    sat(m, 4, v["Gri"], 3, 900)
+    sat(m2, 5, v["Masa"], 5, 3000)
+    iptal.iptal_et(repo, K, sat(m2, 6, v["Masa"], 9, 3000), "")
+    fatura_iade.satis_iade(repo, K, cari_id=m, zaman=z(11, 8), satirlar=[
+        {"varyant_id": v["Gri"], "adet": 1, "birim_fiyat": 900}])
+    f = rapor.favoriler(repo, *rapor.ay_araligi(2026, 11))
+    assert [(u.ad, u.adet) for u in f.urunler] == [("Sandalye", 6), ("Masa", 5)]
+    assert f.urunler[0].renkler == [("Bej", 4), ("Gri", 2)] == f.renkler
+    assert f.en_karli.ad == "Masa" and f.en_karli.brut_kar == 10000
+    assert f.musteriler == [("Ali Demir", D(15000), 1), ("Ayşe Yılmaz", D(5400), 2)]
+    assert f.gun == (date(2026, 11, 5), D(15000), 1)
+    bos = rapor.favoriler(repo, *rapor.ay_araligi(2026, 1))
+    assert bos.urunler == [] and bos.en_karli is None and bos.gun is None
