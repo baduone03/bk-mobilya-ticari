@@ -921,6 +921,11 @@ def test_fatura_iade_dugmeleri_ve_kayit(at):
     _hatasiz(at)
     metin = " ".join(x.value for x in at.markdown)
     assert "Şu anki borcu" in metin and "İadeden sonra borcu" in metin
+
+    def onizleme():
+        e = next(e for e in at.expander if "Fatura önizlemesi" in e.label)
+        return e.get("html")[0].proto.body
+    assert "SATIŞ İADE FİŞİ" in onizleme() and "Fiş No: 0001" in onizleme()
     onceki, stok0 = cari.bakiye(R, m), stok.stok_adedi(R, v.varyant_id)
     _dugme(at, "İadeyi kaydet").click().run()
     _hatasiz(at)
@@ -936,6 +941,7 @@ def test_fatura_iade_dugmeleri_ve_kayit(at):
     at.selectbox(key=key).set_value(t).run()
     _urun_sec(at, "aiade_k_", v.varyant_id)
     _hatasiz(at)
+    assert "ALIŞ İADE FİŞİ" in onizleme() and "İadeden sonra" in onizleme()
     onceki_t = cari.bakiye(R, t)
     _dugme(at, "İadeyi kaydet").click().run()
     _hatasiz(at)
@@ -1061,7 +1067,8 @@ def test_onizleme_kullanici_metnini_kacisler():
     from services import dokum, fis_pdf
     html = fis_pdf.onizleme_html("<b>Ali</b>", [dokum.UrunSatiri("<img src=x>", 1, Decimal(5))],
                                        Decimal(0), date(2026, 12, 25))
-    assert "<img" not in html and "&lt;b&gt;Ali" in html
+    assert "<img src=x" not in html and "&lt;img src=x&gt;" in html   # logo dışında resim yok
+    assert html.count("<img") == 1 and "&lt;b&gt;Ali" in html
 
 
 def test_satista_birlikte_dusen_parca(at):

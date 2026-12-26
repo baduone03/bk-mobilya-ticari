@@ -672,6 +672,9 @@ def iade_ekrani(satis_iadesi: bool) -> None:
                      expanded=bool(st.session_state.get(f"{ad}_aciklama_{v}"))):
         aciklama = st.text_input("Not", placeholder="ör. hasarlı geldi",
                                  key=f"{ad}_aciklama_{v}")
+    if toplam is not None:
+        fatura_onizleme(satirlar, cmap[cari_id].ad, onceki,
+                        tip="SATIS_IADE" if satis_iadesi else "ALIS_IADE")
     st.caption("Ürünler stoğa geri girer, tutar müşterinin borcundan düşer."
                if satis_iadesi else
                "Ürünler stoktan düşer, tutar tedarikçiye borcumuzdan düşer.")

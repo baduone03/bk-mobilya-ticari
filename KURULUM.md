@@ -1,4 +1,4 @@
-# BK Mobilya — Adım Adım Kurulum ve İlk Kullanım Kılavuzu
+# B&K Home — Adım Adım Kurulum ve İlk Kullanım Kılavuzu
 
 Bu kılavuz programı **sıfırdan, yalnızca tarayıcı kullanarak** canlıya almak ve
 düzenli kullanmaya başlamak içindir. Bilgisayara Python kurmak gerekmez: uygulama ilk
@@ -38,7 +38,7 @@ Toplam süre: yaklaşık 45–60 dakika. Hepsi ücretsizdir.
 
 ## 1. Google Sheets tablosu
 
-1. [sheets.google.com](https://sheets.google.com) → **Boş** tablo → adı: `BK Mobilya Veri`.
+1. [sheets.google.com](https://sheets.google.com) → **Boş** tablo → adı: `B&K Home Veri`.
 2. Adres çubuğundaki adres şuna benzer:
    `https://docs.google.com/spreadsheets/d/`**`1AbC...xyz`**`/edit`
    Bu adresi olduğu gibi bir kenara kopyalayın (kurulum ekranı kimliği kendisi ayıklar).
@@ -71,7 +71,7 @@ Toplam süre: yaklaşık 45–60 dakika. Hepsi ücretsizdir.
    - **App URL**: 0.4'te seçtiğiniz ad.
 3. **Advanced settings → Python version: 3.12**. Secrets kutusunu **boş bırakın**.
 4. **Deploy**. İlk açılış 2–5 dakika sürebilir.
-5. Uygulama **"BK Mobilya — İlk kurulum"** ekranıyla açılır. Bu ekran yalnızca ayarlar
+5. Uygulama **"B&K Home — İlk kurulum"** ekranıyla açılır. Bu ekran yalnızca ayarlar
    henüz girilmemişken görünür; girdiğiniz hiçbir bilgiyi kaydetmez. Sekmeyi açık bırakın.
    Ekranda "Google Cloud'da 'Authorized redirect URI' olarak bunu girin:" satırındaki
    adresi (`https://UYGULAMA-ADI.streamlit.app/oauth2callback`) kopyalayın.
@@ -83,12 +83,12 @@ Toplam süre: yaklaşık 45–60 dakika. Hepsi ücretsizdir.
 2. adımdaki Google Cloud projesinde:
 
 1. **APIs & Services → OAuth consent screen** (yeni arayüzde **Google Auth Platform**):
-   - Uygulama adı: `BK Mobilya`, destek e-postası: kendi adresiniz.
+   - Uygulama adı: `B&K Home`, destek e-postası: kendi adresiniz.
    - Kitle / User type: **External**.
    - **Test users** bölümüne iki kişinin Gmail adresini ekleyin.
    - Yayın durumu "Testing" kalabilir; iki kişilik kullanım için yeterlidir.
 2. **Credentials → Create credentials → OAuth client ID** (yeni arayüzde **Clients → Create client**):
-   - Tür: **Web application**, ad: `BK Mobilya Web`.
+   - Tür: **Web application**, ad: `B&K Home Web`.
    - **Authorized redirect URIs** → 3.5'te kopyaladığınız adresi yapıştırın.
    - **Create** → çıkan **Client ID** ve **Client secret** değerlerini kopyalayın.
 
@@ -121,7 +121,7 @@ harf/rakam yazın; servis hesabı JSON'unu `'''` … `'''` arasına bütün olar
 ## 6. İlk giriş ve kontrol
 
 1. `https://UYGULAMA-ADI.streamlit.app` adresini açın → **Google ile giriş yap**.
-2. "Google bu uygulamayı doğrulamadı" uyarısı çıkarsa: **Gelişmiş → BK Mobilya'ya git
+2. "Google bu uygulamayı doğrulamadı" uyarısı çıkarsa: **Gelişmiş → B&K Home'a git
    (güvenli değil)**. Bu, uygulamanın "Testing" durumunda olmasından kaynaklanır; normaldir.
 3. Ana Sayfa açılmalı. Google Sheets tablosunu yenileyin: `urunler`, `islemler`, `kasa_hareketleri`
    gibi sekmeler oluşmuş olmalı.

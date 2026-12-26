@@ -89,3 +89,10 @@ def test_pos_komisyon_oranlari_varsayilan_ve_degisiklik(repo):
     assert s.komisyon == 60
     g = repo.find(schema.ISLEMLER, tahsilat.komisyon_gider_id(s.islem_id))
     assert g["aciklama"].startswith("2 taksit %6 POS komisyonu")
+
+
+def test_eski_varsayilan_whatsapp_sablonu_yeni_isletme_adina_gecer(repo):
+    ayarlar.whatsapp_sablonu_ayarla(repo, "t", schema.ESKI_WHATSAPP_SABLONU)
+    assert "B&K Home" in ayarlar.oku(repo).whatsapp_sablonu
+    ayarlar.whatsapp_sablonu_ayarla(repo, "t", "Selam {ad}, BK Mobilya")   # elle yazılan değişmez
+    assert ayarlar.oku(repo).whatsapp_sablonu == "Selam {ad}, BK Mobilya"

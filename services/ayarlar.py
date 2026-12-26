@@ -86,6 +86,8 @@ def oku(repo: Repo) -> Ayarlar:
     kategoriler = kategorileri_coz(h[schema.AYAR_GIDER_KATEGORILERI]) or \
         schema.VARSAYILAN_GIDER_KATEGORILERI
     sablon = h[schema.AYAR_WHATSAPP_SABLONU].strip() or schema.VARSAYILAN_WHATSAPP_SABLONU
+    if sablon == schema.ESKI_WHATSAPP_SABLONU:
+        sablon = schema.VARSAYILAN_WHATSAPP_SABLONU
     try:
         oranlar = pos_oranlarini_coz(h[schema.AYAR_POS_ORANLARI].strip()) if \
             h[schema.AYAR_POS_ORANLARI].strip() else ()

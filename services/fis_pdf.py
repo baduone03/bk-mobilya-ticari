@@ -14,7 +14,7 @@ from pathlib import Path
 from core import schema
 from services.dokum import (
     _ASCII,
-    FIRMA,
+    FIS_BASLIKLARI,
     FIS_NOTU,
     UYARI,
     Dokum,
@@ -28,6 +28,7 @@ from services.dokum import (
     fis_dosya_adi,
     satir_aciklamasi,
 )
+from utils.marka import FIRMA, FIRMA_RENKLI, MADALYON, marka_html
 from utils.para import tl
 from utils.tarih import bugun, gosterim
 
@@ -43,6 +44,28 @@ def _yeni_pdf(boyut: tuple[float, float]):
     pdf.add_font("DejaVu", "", str(FONT_DIZINI / "DejaVuSans.ttf"))
     pdf.add_font("DejaVu", "B", str(FONT_DIZINI / "DejaVuSans-Bold.ttf"))
     return pdf
+
+
+def _belge_basligi(pdf, baslik: str, *, logo: float, punto: float, baslik_punto: float) -> None:
+    """Solda madalyon ve renkli işletme adı (B&K bakır, Home yeşil), sağda belge türü,
+    altında kalın çizgi."""
+    x, y = pdf.l_margin, pdf.get_y() - 2
+    pdf.image(str(MADALYON), x=x, y=y, w=logo, h=logo)
+    pdf.set_xy(x + logo + 3, y)
+    pdf.set_font("DejaVu", "B", punto)
+    pdf.c_margin, eski = 0, pdf.c_margin
+    for parca, renk in FIRMA_RENKLI:
+        pdf.set_text_color(*renk)
+        pdf.cell(pdf.get_string_width(parca), logo, parca)
+    pdf.c_margin = eski
+    pdf.set_font("DejaVu", "B", baslik_punto)
+    pdf.set_text_color(*_VURGU)
+    pdf.cell(0, logo, baslik, align="R")
+    pdf.set_draw_color(*_VURGU)
+    pdf.set_line_width(0.6)
+    alt = y + logo + 2
+    pdf.line(x, alt, pdf.w - pdf.r_margin, alt)
+    pdf.set_xy(x, alt + 3)
 
 
 def _buyuk(metin: str) -> str:
@@ -65,7 +88,7 @@ def _bakiye_etiketi(bakiye, musteri: bool) -> tuple[str, str]:
     return ("alacağımız", tl(bakiye)) if bakiye > 0 else ("borcumuz", tl(-bakiye))
 
 
-def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = FIRMA) -> bytes:
+def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
     """A5 fiş PDF'i: başlık (firma / fiş türü), cari ve tarih, kahve başlıklı ürün tablosu,
     toplam ve "Önceki borcu → Bu satış → Satıştan sonra borcu" hesap durumu kutusu.
     İşlem no, taksit, vade ve iletişim bilgisi YAZILMAZ."""
@@ -73,22 +96,13 @@ def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = FIRMA) -> bytes:
 
     pdf = _yeni_pdf((148, 210))  # A5
     pdf.set_title(f"{fis_basligi(i)} - {d.cari_ad}")
-    pdf.set_creator(firma)
+    pdf.set_creator(FIRMA)
     pdf.add_page()
     genislik = pdf.w - pdf.l_margin - pdf.r_margin
     musteri = d.cari_tip != "TEDARIKCI"
 
-    # Başlık: solda firma, sağda kahve renkte fiş türü, altında kalın çizgi
-    pdf.set_font("DejaVu", "B", 16)
-    pdf.cell(genislik / 2, 8, firma)
-    pdf.set_font("DejaVu", "B", 11)
-    pdf.set_text_color(*_VURGU)
-    pdf.cell(genislik / 2, 8, _buyuk(fis_basligi(i)), align="R",
-             new_x="LMARGIN", new_y="NEXT")
-    pdf.set_draw_color(*_VURGU)
-    pdf.set_line_width(0.6)
-    pdf.line(pdf.l_margin, pdf.get_y() + 1, pdf.l_margin + genislik, pdf.get_y() + 1)
-    pdf.ln(4)
+    # Başlık: solda logo + işletme adı, sağda kahve renkte fiş türü, altında kalın çizgi
+    _belge_basligi(pdf, _buyuk(fis_basligi(i)), logo=15, punto=16, baslik_punto=11)
 
     # Cari ve tarih (başlıksız: "Müşteri" / "Tarih" yazıları kullanıcı isteğiyle yok)
     pdf.set_text_color(0, 0, 0)
@@ -178,16 +192,16 @@ def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = FIRMA) -> bytes:
 
 
 def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
-                  tip: str = "SATIS", pesin: bool = False, fis_no: str = "",
-                  firma: str = FIRMA) -> str:
-    """Kaydedilmemiş satışın / alışın fiş önizlemesi: PDF fişiyle aynı düzen ve aynı
+                  tip: str = "SATIS", pesin: bool = False, fis_no: str = "") -> str:
+    """Kaydedilmemiş satış / alış / iadenin fiş önizlemesi: PDF fişiyle aynı düzen ve aynı
     bilgiler. Hiçbir kayıt yazmaz; `onceki` carinin şu anki bakiyesidir. Peşin alışta
     hesap değişmediği için PDF'teki gibi hesap durumu yazılmaz."""
-    musteri = tip == "SATIS"
+    musteri = tip in ("SATIS", "SATIS_IADE")
+    borc_yazar = tip in ("SATIS", "ALIS_IADE")   # cari borç; diğerleri cari alacak
     ad = schema.ISLEM_TIP_ADLARI[tip]
     toplam = sum((u.tutar for u in urunler), Decimal(0))
     ne1, t1 = _bakiye_etiketi(onceki, musteri)
-    ne2, t2 = _bakiye_etiketi(onceki + (toplam if musteri else -toplam), musteri)
+    ne2, t2 = _bakiye_etiketi(onceki + (toplam if borc_yazar else -toplam), musteri)
     vurgu, acik, zebra, koyu = ("rgb(%d,%d,%d)" % r
                                 for r in (_VURGU, _VURGU_ACIK, _ZEBRA, _KOYU))
     sag = "text-align:right;white-space:nowrap;"
@@ -213,8 +227,8 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
         "max-width:560px;margin:0 auto'>"
         f"<div style='display:flex;justify-content:space-between;align-items:center;"
         f"border-bottom:2px solid {vurgu};padding-bottom:.4rem'>"
-        f"<b style='font-size:1.2rem'>{escape(firma)}</b>"
-        f"<b style='color:{vurgu}'>{_buyuk(ad)} FİŞİ</b></div>"
+        + marka_html() +
+        f"<b style='color:{vurgu}'>{_buyuk(FIS_BASLIKLARI[tip])}</b></div>"
         "<div style='display:flex;justify-content:space-between;gap:.5rem;margin:.6rem 0'>"
         f"<div><b style='overflow-wrap:anywhere'>{escape(cari_ad)}</b></div>"
         f"<div style='text-align:right;white-space:nowrap'>{gosterim(tarih)}"
@@ -228,7 +242,7 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
         + ("" if pesin else
            serit(f"Bu {ad.lower()}", tl(toplam), alt)
            + serit(f"Önceki {ne1}", t1, alt)
-           + serit(f"{_ayrilma(ad)} sonra {ne2}", t2,
+           + serit(f"{'İadeden' if tip in IADE_TIPLERI else _ayrilma(ad)} sonra {ne2}", t2,
                    f"background:{koyu};color:#fff;font-weight:700;font-size:1rem;"
                    "margin-top:.5rem;"))
         + f"<div style='text-align:center;color:#787878;font-size:.72rem;margin-top:.7rem'>"
@@ -246,8 +260,7 @@ _ZEBRA = (250, 247, 243)
 _KOYU = (92, 58, 28)          # koyu kahve: işlemden sonraki bakiye şeridi
 
 
-def ekstre_pdf(e: HesapHareketleri, baslangic: date | None = None, bitis: date | None = None,
-               *, firma: str = FIRMA) -> bytes:
+def ekstre_pdf(e: HesapHareketleri, baslangic: date | None = None, bitis: date | None = None) -> bytes:
     """Cari hesap ekstresinin PDF'i (A4): başlık, cari/dönem bilgisi, hareket tablosu
     (Tarih, İşlem, Açıklama, Satış / borç, Tahsilat, Kalan, Durum), toplam satırı ve sağ
     altta güncel bakiye. İşlem no ve iletişim bilgisi YAZILMAZ."""
@@ -255,7 +268,7 @@ def ekstre_pdf(e: HesapHareketleri, baslangic: date | None = None, bitis: date |
 
     pdf = _yeni_pdf((210, 297))  # A4
     pdf.set_title(f"Hesap ekstresi - {e.cari_ad}")
-    pdf.set_creator(firma)
+    pdf.set_creator(FIRMA)
     pdf.alias_nb_pages()
     pdf.add_page()
     genislik = pdf.w - pdf.l_margin - pdf.r_margin
@@ -264,15 +277,7 @@ def ekstre_pdf(e: HesapHareketleri, baslangic: date | None = None, bitis: date |
     musteri = e.cari_tip == "MUSTERI"
 
     # Başlık
-    pdf.set_font("DejaVu", "B", 18)
-    pdf.cell(genislik / 2, 9, firma)
-    pdf.set_font("DejaVu", "B", 13)
-    pdf.set_text_color(*_VURGU)
-    pdf.cell(genislik / 2, 9, "HESAP EKSTRESİ", align="R", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_draw_color(*_VURGU)
-    pdf.set_line_width(0.6)
-    pdf.line(pdf.l_margin, pdf.get_y() + 1, pdf.l_margin + genislik, pdf.get_y() + 1)
-    pdf.ln(4)
+    _belge_basligi(pdf, "HESAP EKSTRESİ", logo=18, punto=19, baslik_punto=13)
 
     # Cari ve dönem bilgisi
     pdf.set_text_color(110, 110, 110)

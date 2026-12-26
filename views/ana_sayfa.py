@@ -36,7 +36,7 @@ st.html("""
                  mask-composite: intersect; }
 </style>
 <div class="bk-kapak"><div class="bk-logo">
-  <img src="app/static/logo.jpg" alt="BK Mobilya logosu">
+  <img src="app/static/logo.jpg" alt="B&amp;K Home logosu">
 </div></div>
 """)
 

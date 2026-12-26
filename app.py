@@ -1,4 +1,4 @@
-"""BK Mobilya Ticari Program — giriş noktası.
+"""B&K Home Ticari Program — giriş noktası.
 
 Yerel deneme (girişsiz, bellek içi sahte veri):
     APP_MODE=demo streamlit run app.py
@@ -11,7 +11,7 @@ from pathlib import Path
 import streamlit as st
 
 _IKON = Path(__file__).resolve().parent / "static" / "icon-192.png"
-st.set_page_config(page_title="BK Mobilya", page_icon=str(_IKON) if _IKON.exists() else "🪑",
+st.set_page_config(page_title="B&K Home", page_icon=str(_IKON) if _IKON.exists() else "🪑",
                    layout="wide")
 
 # Streamlit Cloud yeni kodu çalışan sürecin üstüne çeker; app.py yeniden okunur ama
@@ -39,6 +39,7 @@ os.environ["BK_KOD_SURUMU"] = _surum
 
 from core.auth import giris_kontrolu  # noqa: E402
 from core.repo import RepoHatasi, demo_modu, get_repo  # noqa: E402
+from utils.marka import marka_html  # noqa: E402
 from views.ortak import kalici_durumu_koru, stil_yukle  # noqa: E402
 
 stil_yukle()
@@ -65,7 +66,7 @@ kalici_durumu_koru()
 
 # 3) Kenar menüsü
 with st.sidebar:
-    st.markdown("### 🪑 BK Mobilya")
+    st.html(marka_html("1.35rem", "2.8rem"))
     if demo_modu():
         st.warning("DEMO MODU — veriler bellekte, kalıcı değil.")
     st.caption(kullanici)

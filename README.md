@@ -1,6 +1,6 @@
-# BK Mobilya Ticari Program
+# B&K Home Ticari Program
 
-BK Mobilya için web tabanlı ön muhasebe + stok + taksit takip programı
+B&K Home için web tabanlı ön muhasebe + stok + taksit takip programı
 (Streamlit + Google Sheets). Satış, alış, tahsilat, ödeme ve gider tek ekrandan girilir;
 stok, kasa, cari bakiyeler ve taksitler otomatik güncellenir.
 
@@ -129,7 +129,7 @@ Yazmadan denemek için `python scripts/seed_demo.py --kuru`.
   gönderilmez. Mesaj şablonu Ayarlar'dan değiştirilir.
 - Google Sheets'e elle veri yazmayın; başlık satırlarını değiştirmeyin.
 - **Telefona uygulama gibi ekleme:** veriler yine Google Sheets'te kalır, telefonda veri tutulmaz.
-  - iPhone: Safari'de uygulamayı açın → Paylaş → **Ana Ekrana Ekle** → Ekle. "BK Mobilya"
+  - iPhone: Safari'de uygulamayı açın → Paylaş → **Ana Ekrana Ekle** → Ekle. "B&K Home"
     simgesiyle tam ekran açılır. İlk açılışta Google ile bir kez giriş yapılır (ana ekran
     uygulamasının girişi Safari'den ayrıdır). Giriş ekranında takılırsa simgeyi silip tekrar
     ekleyin ve "Web Uygulaması Olarak Aç" seçeneğini kapatın: o zaman Safari'de açılır.
