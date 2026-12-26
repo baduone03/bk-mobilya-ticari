@@ -1034,6 +1034,8 @@ def test_satista_fatura_onizlemesi_kaydetmeden_gorunur(at):
     html = onizleme.get("html")[0].proto.body
     borc = cari.bakiye(R, _musteri(R))
     assert v.urun_ad in html and tl(v.satis_fiyat * 2) in html
+    from services import dokum
+    assert f"Fiş No: {dokum.siradaki_satis_no(R)}" in html
     assert tl(borc + v.satis_fiyat * 2) in html
     assert len(R.read("islemler")) == once                                 # kayıt yazılmadı
 
@@ -1098,3 +1100,12 @@ def test_raporlar_favoriler_sekmesi(at):
     assert [t.label for t in at.tabs] == ["Özet", "Favoriler"]
     govde = "".join(h.proto.body for h in at.tabs[1].get("html"))
     assert "Ayın favori ürünü" in govde and "Ayın müşterisi" in govde
+
+
+def test_ayarlardan_satis_fis_no_sifirlama(at):
+    at.switch_page("views/ayarlar.py").run()
+    assert at.button(key="fis_no_sifirla").disabled
+    at.checkbox(key="fis_no_onay").check().run()
+    at.button(key="fis_no_sifirla").click().run()
+    _hatasiz(at)
+    assert any("Sıradaki satış fişi: **0001**" in m.value for m in at.markdown)

@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from core import schema
-from services import ayarlar, iptal
+from services import ayarlar, dokum, iptal
 from utils.para import tl
 from utils.tarih import bugun, gosterim, tarih_coz
 from services.ortak import aktif_mi, islem_durumu
@@ -54,6 +54,18 @@ with tab_genel:
         if st.form_submit_button("Kaydet"):
             kaydet("ayar_pos", lambda: ayarlar.pos_oranlari_ayarla(R, K, yeni_oranlar),
                    basari="POS komisyon oranları kaydedildi.")
+
+    st.subheader("Satış fişi numarası")
+    siradaki = dokum.siradaki_satis_no(R)
+    st.markdown(f"Sıradaki satış fişi: **{siradaki}**")
+    if siradaki != "0001":
+        st.caption("Sıfırlarsanız sıradaki satışın fişi 0001 olur. Eski satışlar silinmez; "
+                   f"numaraları karışmasın diye \"Eski-{int(siradaki) - 1:04d}\" gibi görünür. "
+                   "Alış ve iade fişlerinin numarası değişmez.")
+        onay = st.checkbox("Satış fişi numarasını sıfırlamak istiyorum", key="fis_no_onay")
+        if st.button("🔄 0001'den başlat", key="fis_no_sifirla", disabled=not onay):
+            kaydet("fis_no_sifirla", lambda: ayarlar.fis_no_sifirla(R, K),
+                   basari="Sıradaki satış fişi 0001 olacak.")
 
     st.subheader("WhatsApp hatırlatma mesajı")
     st.caption("Kullanılabilecek alanlar: `{ad}` `{sira}` `{taksit_sayisi}` `{vade}` `{kalan}`. "
