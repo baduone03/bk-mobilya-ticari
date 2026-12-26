@@ -38,6 +38,7 @@ ONEKLER = {
     "teslimat": "TSL",
     "dagitim": "DGT",
     "iptal": "IPT",
+    "urun_parca": "PRC",
     "siparis": "SPR",
     "siparis_satir": "SPS",
     "siparis_teslim": "SPT",

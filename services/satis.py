@@ -18,7 +18,7 @@ from decimal import Decimal
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
-from services import aktarim, ayarlar, stok, taksit
+from services import aktarim, ayarlar, parca, stok, taksit
 from services.ortak import (
     SIFIR, IsKuraliHatasi, SatirGirdisi, YazmaPaketi, kasa_hesabi, log_satiri, metin,
     islem_servisi, satirlari_coz, tutar, silinmis_cari_engeli,
@@ -133,6 +133,7 @@ def _satis_paketi(repo: Repo, kullanici: str, *, girdiler: list[SatirGirdisi],
             "varyant_id": s.varyant_id, "miktar": -s.adet, "islem_id": islem_id,
             "tip": "SATIS",
         })
+    parca.hareketleri_ekle(repo, p, girdiler, yon=-1, tarih=tarih, islem_id=islem_id)
     if teslimat is not None:
         p.ekle(schema.TESLIMATLAR, _teslimat_kaydi(teslimat, islem_id, musteri))
     return islem_id, p

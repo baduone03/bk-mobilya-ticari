@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from services import dokum, stok
+from services import dokum, parca, stok
 from services.ortak import IsKuraliHatasi
 from utils.para import tl
 from utils.tarih import gosterim
@@ -312,6 +312,33 @@ with tab_duzenle:
                     return yeni
                 kaydet("renk_ekle", _renk_ekle,
                        basari=f"{v.urun_ad}: {yr_ad.strip()} eklendi ({yr_adet} adet).")
+
+        # Birlikte düşen parça (ör. sandalye → 4 bacak): satışta stoktan düşer, fişte yazmaz
+        bagli = parca.baglar(R, v.urun_id)
+        with st.expander("🔗 Birlikte düşen parça" + (f" ({len(bagli)})" if bagli else ""),
+                         expanded=bool(bagli)):
+            st.caption(f"{v.urun_ad} satılınca bu parça da stoktan düşer; müşterinin fişinde "
+                       "ve ekstresinde görünmez. Tüm renkler için geçerlidir. Birden çok eklerseniz satışta "
+                       "hangisi olduğunu seçersiniz.")
+            for b in bagli:
+                with st.container(key=f"yurenk_parca_{b.parca_id}"):
+                    p1, p2 = st.columns([6, 1], vertical_alignment="center")
+                    p1.markdown(f"**{b.parca_ad}** · 1 üründe {b.adet} adet")
+                    if p2.button("✕", key=f"parca_sil_{b.parca_id}", help="Kaldır"):
+                        kaydet("parca_kaldir", lambda b=b: parca.parca_kaldir(R, K, b.parca_id),
+                               basari=f"{b.parca_ad} kaldırıldı.")
+            pmap = {uid: str(x["ad"]) for uid, x in urun_kayitlari.items() if uid != v.urun_id}
+            pv = st.session_state.setdefault("parca_surum", 0)
+            p_urun = st.selectbox("Parça", list(pmap), index=None, format_func=pmap.get,
+                                  key=f"parca_urun_{v.urun_id}_{pv}",
+                                  placeholder="Stoktan parça seçin…")
+            p_adet = adet_girisi("1 üründe kaç adet", key=f"parca_adet_{v.urun_id}_{pv}",
+                                 deger=1, en_az=1)
+            if st.button("➕ Parçayı bağla", key=f"parca_ekle_{v.urun_id}", disabled=not p_urun):
+                def _bagla():
+                    parca.parca_bagla(R, K, urun_id=v.urun_id, parca_urun_id=p_urun, adet=p_adet)
+                    st.session_state["parca_surum"] = pv + 1
+                kaydet("parca_bagla", _bagla, basari=f"{pmap.get(p_urun)} bağlandı.")
 
 # ---------------------------------------------------------------------------
 # Hareketler: bir ürünün giriş/çıkış geçmişi

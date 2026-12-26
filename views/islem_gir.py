@@ -22,6 +22,7 @@ from services import (
     fis_pdf,
     gider,
     kasa,
+    parca,
     rapor,
     satis,
     stok,
@@ -76,6 +77,7 @@ if secim is None:  # seçili olana tekrar basınca boşalmasın
 st.session_state["_son_islem"] = secim
 
 aktif_varyantlar = stok.varyant_listesi(R, sadece_aktif=True)
+PARCALAR = parca.secenekler(R)   # ürün → birlikte düşen parça seçenekleri (ör. bacak)
 cariler = cari.cari_listesi(R)
 musteriler = [c for c in cariler if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id)]
 tedarikciler = [c for c in cariler if c.tip == "TEDARIKCI"]
@@ -285,11 +287,67 @@ def _sepetten_cikar(skey: str, onek: str, vid: str) -> None:
     st.session_state[skey] = [s for s in st.session_state.get(skey, []) if s["varyant_id"] != vid]
     st.session_state.pop(f"{onek}adet_{vid}", None)
     st.session_state.pop(f"{onek}fiyat_{vid}", None)
+    st.session_state.pop(f"{onek}parca_{vid}", None)
 
 
-def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool) -> list[dict]:
+PARCASIZ = "YOK"   # "Birlikte düşen parça" seçiminde parça verilmedi
+
+
+def _parca_sec(s: dict, onek: str, adet: int, secenek: list, iade: bool) -> None:
+    """Kartta birlikte düşen (iadede geri gelen) parçanın seçimi; s["parca_id"]:
+    None = henüz seçilmedi, "" = parçasız."""
+    key = f"{onek}parca_{s['varyant_id']}"
+    smap = {o.varyant.varyant_id: o for o in secenek}
+    if st.session_state.get(key) not in (*smap, PARCASIZ):
+        st.session_state[key] = next(iter(smap)) if len(smap) == 1 else None
+    tek_urun = len({o.varyant.urun_id for o in secenek}) == 1
+
+    def ad(i):
+        if i == PARCASIZ:
+            return "Parçasız"
+        v = smap[i].varyant
+        return f"{v.renk if tek_urun and v.renk else _kisa_ad(v)} ({v.stok})"
+
+    baslik = secenek[0].varyant.urun_ad if tek_urun else "Birlikte verilen parça"
+    sec = st.pills(f"🔗 {baslik} *", [*smap, PARCASIZ], key=key, format_func=ad)
+    if sec in smap:
+        s["parca_id"] = sec
+        st.caption(f"{adet * smap[sec].adet} adet stok" + ("a döner" if iade else "tan düşer")
+                   + " · fişte görünmez")
+    else:
+        s["parca_id"] = "" if sec == PARCASIZ else None
+        if sec is None:
+            st.caption(":orange[Hangisi olduğunu seçin.]")
+
+
+def parca_eksik(satirlar: list[dict]) -> bool:
+    """Parçası olan üründe henüz seçim yapılmamış mı?"""
+    return any(s.get("parca_id", "") is None for s in satirlar)
+
+
+def parca_uyarisi(satirlar: list[dict]) -> None:
+    """Parça stoğu yetmiyorsa uyarır (kaydı engellemez)."""
+    vmap = {v.varyant_id: v for v in aktif_varyantlar}
+    gereken: dict[str, int] = {}
+    for s in satirlar:
+        if s.get("parca_id"):
+            o = next(o for o in PARCALAR[vmap[s["varyant_id"]].urun_id]
+                     if o.varyant.varyant_id == s["parca_id"])
+            gereken[s["parca_id"]] = gereken.get(s["parca_id"], 0) + int(s["adet"]) * o.adet
+    for vid, n in gereken.items():
+        v = vmap[vid]
+        n += sum(int(s["adet"]) for s in satirlar if s["varyant_id"] == vid)
+        if n > v.stok:
+            st.warning(f"{_kisa_ad(v)} yetmiyor: depoda {v.stok}, gereken {n}. "
+                       "Yine de kaydedebilirsiniz; stok eksiye düşer.")
+
+
+def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool,
+                parcali: str = "") -> list[dict]:
     """Satış/alış faturası sepeti: her ürün bir kart (ad, depodaki adet, −/+ adet,
-    birim fiyat, tutar, ✕). "Sepete ekle" düğmesi yoktur."""
+    birim fiyat, tutar, ✕). "Sepete ekle" düğmesi yoktur.
+
+    parcali: "satis" / "iade" ise ürüne bağlı parça (ör. bacak) kartta seçilir."""
     satirlar: list[dict] = st.session_state.setdefault(skey, [])
     vmap = {v.varyant_id: v for v in aktif_varyantlar}
     if not vmap:
@@ -361,6 +419,9 @@ def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool) -
             s["adet"], s["birim_fiyat"] = adet, str(fiyat)
             if stok_uyarisi and v and adet > v.stok and not EKSI_STOK_IZNI:
                 st.warning(f"Yetersiz stok: depoda {v.stok} adet var.")
+            s.pop("parca_id", None)
+            if parcali and v and PARCALAR.get(v.urun_id):
+                _parca_sec(s, onek, adet, PARCALAR[v.urun_id], parcali == "iade")
     return satirlar
 
 
@@ -410,7 +471,8 @@ def satis_ekrani() -> None:
     st.markdown(f":gray[Şu anki {ne}:] **:orange[{tutar}]**")
 
     # 2) Ürün kartları, özet, not
-    satirlar = kart_sepeti(SAT_SEPET, "sat_", "satis_fiyat", stok_uyarisi=True)
+    satirlar = kart_sepeti(SAT_SEPET, "sat_", "satis_fiyat", stok_uyarisi=True, parcali="satis")
+    parca_uyarisi(satirlar)
     toplam = ara_toplam(satirlar) if satirlar else None
     if satirlar and toplam is not None:
         adet = sum(int(s["adet"]) for s in satirlar)
@@ -459,7 +521,8 @@ def satis_ekrani() -> None:
                     + f"**{tl(toplam) if toplam is not None else '—'}**")
         with c2:
             kayit_dugmesi("satis", "✔ Satışı kaydet", kaydet_satis, tur="SATIS",
-                          hazir=bool(satirlar) and toplam is not None, basari=basari,
+                          hazir=(bool(satirlar) and toplam is not None
+                                 and not parca_eksik(satirlar)), basari=basari,
                           temizle=satis_temizle, durum_sorgu=sorgu)
 
 
@@ -743,7 +806,8 @@ def iade_ekrani(satis_iadesi: bool) -> None:
                 f"**:orange[{tutar}]**")
 
     satirlar = kart_sepeti(skey, onek, "satis_fiyat" if satis_iadesi else "alis_fiyat",
-                           stok_uyarisi=not satis_iadesi)
+                           stok_uyarisi=not satis_iadesi,
+                           parcali="iade" if satis_iadesi else "")
     if not satirlar:
         return
     toplam = ara_toplam(satirlar)
@@ -786,7 +850,7 @@ def iade_ekrani(satis_iadesi: bool) -> None:
             kayit_dugmesi(
                 ad, "✔ İadeyi kaydet", kaydet,
                 tur="SATIS_IADE" if satis_iadesi else "ALIS_IADE",
-                hazir=toplam is not None and not stok_asimi,
+                hazir=toplam is not None and not stok_asimi and not parca_eksik(satirlar),
                 basari=lambda iid: f"{tip_ad} kaydedildi — İşlem no: {iid} — {tl(toplam)}",
                 temizle=temizle)
 
