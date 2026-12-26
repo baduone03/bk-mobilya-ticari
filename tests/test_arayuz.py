@@ -345,7 +345,7 @@ def test_stok_sekmeleri_ve_hareketler(at):
     v = next(x for x in stok.varyant_listesi(R, sadece_aktif=True) if x.stok > 0)
     at.switch_page("views/stok.py").run()
     _hatasiz(at)
-    assert [t.label for t in at.tabs] == ["Liste", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre"]
+    assert [t.label for t in at.tabs] == ["Liste", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre", "Açıktan"]
     # Liste: "Sadece kritik" / "Pasifleri göster" kutucukları ve Kategori filtresi yok
     assert not at.checkbox
     assert "stok_kat" not in [x.key for x in at.selectbox]
@@ -878,7 +878,7 @@ def test_stok_ekstre_sekmesi(at):
     v = next(x for x in stok.varyant_listesi(R, sadece_aktif=True) if x.stok > 0)
     at.switch_page("views/stok.py").run()
     _hatasiz(at)
-    assert [t.label for t in at.tabs][-1] == "Ekstre"
+    assert [t.label for t in at.tabs][-2] == "Ekstre"
     at.selectbox(key="stok_ekstre_urun").set_value(v.varyant_id).run()
     _hatasiz(at)
     assert {"Giren", "Çıkan"} <= {m.label for m in at.metric}
@@ -1074,3 +1074,19 @@ def test_satista_birlikte_dusen_parca(at):
     iid = R.read(schema.ISLEMLER)[-1]["islem_id"]
     assert [x["varyant_id"] for x in R.read(schema.ISLEM_SATIRLARI)
             if x["islem_id"] == iid] == [sandalye]       # fişte yalnızca sandalye
+
+
+def test_stok_acik_giris(at):
+    R = at.session_state["repo"]
+    v = stok.varyant_listesi(R, sadece_aktif=True)[0]
+    at.switch_page("views/stok.py").run()
+    _urun_sec(at, "acik_giris_k_", v.varyant_id)
+    at.number_input(key=f"acik_giris_k_adet_{v.varyant_id}").set_value(3).run()
+    _dugme(at, "Girişi kaydet (3 adet)").click().run()
+    _hatasiz(at)
+    assert stok.stok_adedi(R, v.varyant_id) == v.stok + 3
+    # Çıkışta stoktan fazlası kaydedilemez
+    at.segmented_control(key="acik_yon").set_value("cikis").run()
+    _urun_sec(at, "acik_cikis_k_", v.varyant_id)
+    at.number_input(key=f"acik_cikis_k_adet_{v.varyant_id}").set_value(v.stok + 4).run()
+    assert _dugme(at, "Çıkışı kaydet").disabled

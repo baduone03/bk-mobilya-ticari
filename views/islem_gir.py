@@ -22,7 +22,6 @@ from services import (
     fis_pdf,
     gider,
     kasa,
-    parca,
     rapor,
     satis,
     stok,
@@ -33,7 +32,7 @@ from services import banka as banka_srv
 from services import kart as kart_srv
 from services import odeme as odeme_srv
 from services.ortak import IsKuraliHatasi, islem_durumu, satirlari_coz
-from utils.para import tl, tl_metin
+from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import (
     bekleyen_bildirimi_goster,
@@ -48,6 +47,7 @@ from views.ortak import (
     silinebilir_tablo,
     tutar_girisi,
 )
+from views.sepet import kart_sepeti, kisa_ad, parca_eksik, parca_uyarisi, sepetten_cikar
 
 bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
@@ -77,7 +77,6 @@ if secim is None:  # seçili olana tekrar basınca boşalmasın
 st.session_state["_son_islem"] = secim
 
 aktif_varyantlar = stok.varyant_listesi(R, sadece_aktif=True)
-PARCALAR = parca.secenekler(R)   # ürün → birlikte düşen parça seçenekleri (ör. bacak)
 cariler = cari.cari_listesi(R)
 musteriler = [c for c in cariler if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id)]
 tedarikciler = [c for c in cariler if c.tip == "TEDARIKCI"]
@@ -243,188 +242,6 @@ SAT_SEPET = "sepet_satis"
 ALIS_SEPET = "sepet_alis"
 
 
-# ---------------------------------------------------------------------------
-# Kartlı sepet (satış ve alış faturası): ürün seçilince kart olarak eklenir; kartta
-# adet (−/+), birim fiyat, satır tutarı ve ✕. Adet ve fiyat kutularının anahtarı
-# `{onek}adet_{varyant}` / `{onek}fiyat_{varyant}`; sepet listesi her çalıştırmada
-# kutulardan güncellenir.
-# ---------------------------------------------------------------------------
-def _kisa_ad(v) -> str:
-    return " – ".join(p for p in (v.urun_ad, v.renk, v.ebat) if p)
-
-
-URUN_ONEK = "URUN:"   # seçim kutusunda renkli ürünün tek satırı (renk ayrıca seçilir)
-
-
-def _sepete_ekle(skey: str, onek: str, fiyat_alani: str, secim_key: str | None = None) -> None:
-    """Ürün seçilince 1 adet, varsayılan fiyatla sepete eklenir; aynı ürün yeniden
-    seçilirse adedi artar. Seçim kutusu boşalır. Renkli ürün seçilirse önce renk sorulur."""
-    secim_key = secim_key or f"{onek}urun_sec"
-    vid = st.session_state.get(secim_key)
-    st.session_state[secim_key] = None
-    if isinstance(vid, str) and vid.startswith(URUN_ONEK):
-        st.session_state[f"{onek}renk_urun"] = vid[len(URUN_ONEK):]
-        return
-    if secim_key.endswith("renk_sec"):
-        st.session_state.pop(f"{onek}renk_urun", None)
-    v = next((x for x in aktif_varyantlar if x.varyant_id == vid), None)
-    if v is None:
-        return
-    satirlar = st.session_state.setdefault(skey, [])
-    adet_key, fiyat_key = f"{onek}adet_{vid}", f"{onek}fiyat_{vid}"
-    for s in satirlar:
-        if s["varyant_id"] == vid:
-            s["adet"] = int(st.session_state.get(adet_key, s["adet"]) or 1) + 1
-            st.session_state[adet_key] = s["adet"]
-            return
-    fiyat = getattr(v, fiyat_alani)
-    satirlar.append({"varyant_id": vid, "adet": 1, "birim_fiyat": str(fiyat)})
-    st.session_state[adet_key] = 1
-    st.session_state[fiyat_key] = tl_metin(fiyat) if fiyat else ""
-
-
-def _sepetten_cikar(skey: str, onek: str, vid: str) -> None:
-    st.session_state[skey] = [s for s in st.session_state.get(skey, []) if s["varyant_id"] != vid]
-    st.session_state.pop(f"{onek}adet_{vid}", None)
-    st.session_state.pop(f"{onek}fiyat_{vid}", None)
-    st.session_state.pop(f"{onek}parca_{vid}", None)
-
-
-PARCASIZ = "YOK"   # "Birlikte düşen parça" seçiminde parça verilmedi
-
-
-def _parca_sec(s: dict, onek: str, adet: int, secenek: list, iade: bool) -> None:
-    """Kartta birlikte düşen (iadede geri gelen) parçanın seçimi; s["parca_id"]:
-    None = henüz seçilmedi, "" = parçasız."""
-    key = f"{onek}parca_{s['varyant_id']}"
-    smap = {o.varyant.varyant_id: o for o in secenek}
-    if st.session_state.get(key) not in (*smap, PARCASIZ):
-        st.session_state[key] = next(iter(smap)) if len(smap) == 1 else None
-    tek_urun = len({o.varyant.urun_id for o in secenek}) == 1
-
-    def ad(i):
-        if i == PARCASIZ:
-            return "Parçasız"
-        v = smap[i].varyant
-        return f"{v.renk if tek_urun and v.renk else _kisa_ad(v)} ({v.stok})"
-
-    baslik = secenek[0].varyant.urun_ad if tek_urun else "Birlikte verilen parça"
-    sec = st.pills(f"🔗 {baslik} *", [*smap, PARCASIZ], key=key, format_func=ad)
-    if sec in smap:
-        s["parca_id"] = sec
-        st.caption(f"{adet * smap[sec].adet} adet stok" + ("a döner" if iade else "tan düşer")
-                   + " · fişte görünmez")
-    else:
-        s["parca_id"] = "" if sec == PARCASIZ else None
-        if sec is None:
-            st.caption(":orange[Hangisi olduğunu seçin.]")
-
-
-def parca_eksik(satirlar: list[dict]) -> bool:
-    """Parçası olan üründe henüz seçim yapılmamış mı?"""
-    return any(s.get("parca_id", "") is None for s in satirlar)
-
-
-def parca_uyarisi(satirlar: list[dict]) -> None:
-    """Parça stoğu yetmiyorsa uyarır (kaydı engellemez)."""
-    vmap = {v.varyant_id: v for v in aktif_varyantlar}
-    gereken: dict[str, int] = {}
-    for s in satirlar:
-        if s.get("parca_id"):
-            o = next(o for o in PARCALAR[vmap[s["varyant_id"]].urun_id]
-                     if o.varyant.varyant_id == s["parca_id"])
-            gereken[s["parca_id"]] = gereken.get(s["parca_id"], 0) + int(s["adet"]) * o.adet
-    for vid, n in gereken.items():
-        v = vmap[vid]
-        n += sum(int(s["adet"]) for s in satirlar if s["varyant_id"] == vid)
-        if n > v.stok:
-            st.warning(f"{_kisa_ad(v)} yetmiyor: depoda {v.stok}, gereken {n}. "
-                       "Yine de kaydedebilirsiniz; stok eksiye düşer.")
-
-
-def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool,
-                parcali: str = "") -> list[dict]:
-    """Satış/alış faturası sepeti: her ürün bir kart (ad, depodaki adet, −/+ adet,
-    birim fiyat, tutar, ✕). "Sepete ekle" düğmesi yoktur.
-
-    parcali: "satis" / "iade" ise ürüne bağlı parça (ör. bacak) kartta seçilir."""
-    satirlar: list[dict] = st.session_state.setdefault(skey, [])
-    vmap = {v.varyant_id: v for v in aktif_varyantlar}
-    if not vmap:
-        st.info("Aktif ürün yok. Önce Stok ekranından ürün ekleyin.")
-        return []
-    # Aynı ürünün birden çok rengi varsa seçim kutusunda ürün TEK satırdır
-    gruplar: dict[str, list] = {}
-    for v in aktif_varyantlar:
-        gruplar.setdefault(v.urun_id, []).append(v)
-    secenekler, etiketler = [], {}
-    for uid, g in gruplar.items():
-        if len(g) > 1:
-            k = URUN_ONEK + uid
-            ebat = f" – {g[0].ebat}" if g[0].ebat and len({x.ebat for x in g}) == 1 else ""
-            etiketler[k] = (f"{g[0].urun_ad}{ebat} ({len(g)} renk · "
-                            f"Stok: {sum(x.stok for x in g)})")
-            secenekler.append(k)
-        else:
-            etiketler[g[0].varyant_id] = g[0].etiket
-            secenekler.append(g[0].varyant_id)
-    secim_key = f"{onek}urun_sec"
-    st.session_state.setdefault(secim_key, None)
-    st.selectbox("Ürün ekle", secenekler, index=None, key=secim_key,
-                 placeholder="🔍 Ürün ara ve dokun…",
-                 format_func=lambda i: etiketler.get(i, i),
-                 on_change=_sepete_ekle, args=(skey, onek, fiyat_alani))
-    renk_urun = st.session_state.get(f"{onek}renk_urun")
-    if renk_urun in gruplar:
-        g = gruplar[renk_urun]
-        with st.container(border=True, key=f"renksec_{onek}"):
-            r1, r2 = st.columns([6, 1], vertical_alignment="center")
-            r1.markdown(f"**{g[0].urun_ad}** · :gray[renk seçin]")
-            r2.button("✕", key=f"renk_kapat_{onek}", help="Vazgeç",
-                      on_click=lambda: st.session_state.pop(f"{onek}renk_urun", None))
-            rkey = f"{onek}renk_sec"
-            st.session_state.setdefault(rkey, None)
-            gm = {x.varyant_id: x for x in g}
-            st.pills("Renk", list(gm), key=rkey, label_visibility="collapsed",
-                     format_func=lambda i: f"{gm[i].renk or '—'} ({gm[i].stok})",
-                     on_change=_sepete_ekle, args=(skey, onek, fiyat_alani, rkey))
-    if not satirlar:
-        st.caption("Sepet boş. Ürün seçtikçe burada kart olarak eklenir.")
-        return []
-
-    tum = {v.varyant_id: v for v in stok.varyant_listesi(R)}
-    for s in satirlar:
-        vid = s["varyant_id"]
-        v = tum.get(vid)
-        adet_key, fiyat_key = f"{onek}adet_{vid}", f"{onek}fiyat_{vid}"
-        st.session_state.setdefault(adet_key, int(s["adet"]))
-        if fiyat_key not in st.session_state:
-            st.session_state[fiyat_key] = tl_metin(Decimal(s["birim_fiyat"])) \
-                if Decimal(s["birim_fiyat"]) else ""
-        with st.container(border=True, key=f"skart_{onek}{vid}"):
-            c1, c2 = st.columns([6, 1], vertical_alignment="top")
-            ad = _kisa_ad(v) if v else vid
-            ust = c1.empty()   # ad + depodaki adet + satır tutarı (kutulardan sonra yazılır)
-            c2.button("✕", key=f"sil_{onek}{vid}", help="Sepetten çıkar",
-                      on_click=_sepetten_cikar, args=(skey, onek, vid))
-            # Adet kutusu dar olursa −/+ düğmeleri gizlenir: iki eşit sütun
-            d1, d2 = st.columns(2, vertical_alignment="center")
-            with d1:
-                adet = int(st.number_input("Adet", min_value=1, step=1, format="%d",
-                                           key=adet_key, label_visibility="collapsed"))
-            with d2:
-                fiyat = tutar_girisi(f"{ad} fiyatı", key=fiyat_key, gizli_etiket=True)
-            ust.markdown(f"**{ad}**  \n:gray[Depoda {v.stok if v else 0} adet] · "
-                         f"**{tl(fiyat * adet)}**")
-            s["adet"], s["birim_fiyat"] = adet, str(fiyat)
-            if stok_uyarisi and v and adet > v.stok and not EKSI_STOK_IZNI:
-                st.warning(f"Yetersiz stok: depoda {v.stok} adet var.")
-            s.pop("parca_id", None)
-            if parcali and v and PARCALAR.get(v.urun_id):
-                _parca_sec(s, onek, adet, PARCALAR[v.urun_id], parcali == "iade")
-    return satirlar
-
-
 def ozet_kutusu(satirlar: list[tuple[str, str]], son: tuple[str, str], key: str) -> None:
     """Toplam / önceki / sonraki bakiye kutusu (yalnızca sayılar ve sabit metin)."""
     govde = "".join(f"<div class='oz-s'><span>{a}</span><span>{b}</span></div>"
@@ -487,7 +304,7 @@ def satis_ekrani() -> None:
             st.text_input("Not", key="sat_aciklama", placeholder="ör. teslim cumartesi")
         if toplam is not None:
             # Kaydetmeden önce müşteriye gidecek fişin görünümü (kayıt yazmaz)
-            adlar = {v.varyant_id: _kisa_ad(v) for v in aktif_varyantlar}
+            adlar = {v.varyant_id: kisa_ad(v) for v in aktif_varyantlar}
             with st.expander("🧾 Fatura önizlemesi"):
                 st.html(fis_pdf.satis_onizleme_html(
                     mmap[musteri].ad,
@@ -756,7 +573,7 @@ def alis_ekrani() -> None:
 
     def temizle():
         for s in st.session_state.get(ALIS_SEPET, []):
-            _sepetten_cikar(ALIS_SEPET, "alis_k_", s["varyant_id"])
+            sepetten_cikar(ALIS_SEPET, "alis_k_", s["varyant_id"])
         st.session_state[ALIS_SEPET] = []
         surum_artir("alis")
 
@@ -831,7 +648,7 @@ def iade_ekrani(satis_iadesi: bool) -> None:
 
     def temizle():
         for s in st.session_state.get(skey, []):
-            _sepetten_cikar(skey, onek, s["varyant_id"])
+            sepetten_cikar(skey, onek, s["varyant_id"])
         st.session_state[skey] = []
         surum_artir(ad)
 

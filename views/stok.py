@@ -1,15 +1,16 @@
 import pandas as pd
 import streamlit as st
 
-from services import dokum, parca, stok
+from services import ayarlar, dokum, parca, stok
 from services.ortak import IsKuraliHatasi
 from utils.para import tl
 from utils.tarih import gosterim
 from views.ortak import (
     adet_girisi, bekleyen_bildirimi_goster, islem_kutusu, kaydet, kullanici, repo,
     fis_goster, secimi_temizle, secimli_tablo, silinebilir_tablo, takvim,
-    tutar_girisi,
+    tutar_girisi, kalici_temizle, kayit_dugmesi, kayit_sonucu_goster,
 )
+from views.sepet import kart_sepeti
 
 bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
@@ -22,7 +23,7 @@ kalemler = [v for v in stok.varyant_listesi(R) if not v.silindi]
 kalem = {v.varyant_id: v for v in kalemler}
 urun_kayitlari = {str(u["urun_id"]): u for u in stok.urunler(R)}
 
-SEKMELER = ["Liste", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre"]
+SEKMELER = ["Liste", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre", "Açıktan"]
 
 
 def ad_yaz(v) -> str:
@@ -61,7 +62,7 @@ def urun_sil_penceresi(vidler: list[str]) -> None:
         st.rerun()
 
 
-tab_liste, tab_yeni, tab_duzenle, tab_hareket, tab_ekstre = st.tabs(
+tab_liste, tab_yeni, tab_duzenle, tab_hareket, tab_ekstre, tab_acik = st.tabs(
     SEKMELER, key="stok_sekme", on_change="rerun")
 
 # ---------------------------------------------------------------------------
@@ -417,3 +418,53 @@ with tab_ekstre:
             st.caption("Giren: alış, açılış stoğu ve stok devriyle depoya giren adet. Çıkan: "
                        "satışla depodan çıkan adet. Kalan: o hareketten sonra depoda kalan. "
                        "Değer: kalan × alış fiyatı. Silinen işlemler gösterilmez.")
+
+# ---------------------------------------------------------------------------
+# Açıktan giriş / çıkış (kullanıcı isteği: iade ürünler): yalnızca stok değişir
+# ---------------------------------------------------------------------------
+with tab_acik:
+    kayit_sonucu_goster("acik")
+    yonler = {"giris": "📥 Açıktan giriş", "cikis": "📤 Açıktan çıkış"}
+    yon = st.segmented_control("Açıktan", list(yonler), format_func=yonler.get, key="acik_yon",
+                               default="giris", label_visibility="collapsed") or "giris"
+    giris = yon == "giris"
+    st.caption(("Faturasız gelen ürün (ör. iade): stok artar." if giris else
+                "Faturasız giden ürün (ör. iade): stok azalır.")
+               + " Kasa ve cari bakiye değişmez. Hesaptan da düşülecekse İşlem Gir > "
+               + ("Satış iade" if giris else "Alış iade") + " kullanın.")
+    skey, onek = f"sepet_acik_{yon}", f"acik_{yon}_k_"
+    asat = kart_sepeti(skey, onek, "alis_fiyat", stok_uyarisi=not giris, fiyatsiz=True)
+    if asat:
+        av = st.session_state.get("acik_surum", 0)
+        anot = st.text_input("Not (isteğe bağlı)", key=f"acik_not_{av}",
+                             placeholder="ör. Ayşe Hanım iade, kumaş hatası")
+        toplam_adet = sum(int(s["adet"]) for s in asat)
+        yetmiyor = not giris and not ayarlar.oku(R).eksi_stok_izni and any(
+            int(s["adet"]) > kalem[s["varyant_id"]].stok for s in asat
+            if s["varyant_id"] in kalem)
+
+        def _acik_temizle():
+            st.session_state[skey] = []
+            kalici_temizle(onek)
+            st.session_state["acik_surum"] = av + 1
+
+        def _acik_kaydet(kimlik):
+            fn = stok.depoya_giris if giris else stok.depodan_cikis
+            return fn(R, K, sebep=stok.ACIK_GIRIS if giris else stok.ACIK_CIKIS,
+                      satirlar=list(asat), aciklama=anot, islem_id=kimlik)
+
+        with st.container(key="alt_cubuk_acik"):
+            kayit_dugmesi("acik", f"✔ {'Girişi' if giris else 'Çıkışı'} kaydet "
+                          f"({toplam_adet} adet)", _acik_kaydet,
+                          tur="DEPO_GIRIS" if giris else "DEPO_CIKIS", hazir=not yetmiyor,
+                          basari=lambda iid: f"{'Açıktan giriş' if giris else 'Açıktan çıkış'} "
+                          f"kaydedildi — İşlem no: {iid} — {toplam_adet} adet",
+                          temizle=_acik_temizle)
+
+    acik = stok.acik_hareketler(R)
+    if acik:
+        st.markdown("**Kayıtlar**")
+        silinebilir_tablo(pd.DataFrame([{
+            "Tarih": gosterim(a.tarih), "İşlem": "Giriş" if a.giris else "Çıkış",
+            "Ürünler": a.urunler, "Not": a.aciklama,
+        } for a in acik]), "acik_kayitlar", [a.islem_id for a in acik])
