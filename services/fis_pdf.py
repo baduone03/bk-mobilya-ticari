@@ -11,6 +11,7 @@ from decimal import Decimal
 from html import escape
 from pathlib import Path
 
+from core import schema
 from services.dokum import (
     _ASCII,
     FIRMA,
@@ -176,13 +177,17 @@ def fis_pdf(d: Dokum, i: DokumIslemi, *, firma: str = FIRMA) -> bytes:
     return bytes(pdf.output())
 
 
-def satis_onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih,
-                        *, fis_no: str = "", firma: str = FIRMA) -> str:
-    """Kaydedilmemiş satışın fiş önizlemesi: PDF fişiyle aynı düzen ve aynı bilgiler.
-    Hiçbir kayıt yazmaz; `onceki` müşterinin şu anki bakiyesidir."""
+def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
+                  tip: str = "SATIS", pesin: bool = False, fis_no: str = "",
+                  firma: str = FIRMA) -> str:
+    """Kaydedilmemiş satışın / alışın fiş önizlemesi: PDF fişiyle aynı düzen ve aynı
+    bilgiler. Hiçbir kayıt yazmaz; `onceki` carinin şu anki bakiyesidir. Peşin alışta
+    hesap değişmediği için PDF'teki gibi hesap durumu yazılmaz."""
+    musteri = tip == "SATIS"
+    ad = schema.ISLEM_TIP_ADLARI[tip]
     toplam = sum((u.tutar for u in urunler), Decimal(0))
-    ne1, t1 = _bakiye_etiketi(onceki, True)
-    ne2, t2 = _bakiye_etiketi(onceki + toplam, True)
+    ne1, t1 = _bakiye_etiketi(onceki, musteri)
+    ne2, t2 = _bakiye_etiketi(onceki + (toplam if musteri else -toplam), musteri)
     vurgu, acik, zebra, koyu = ("rgb(%d,%d,%d)" % r
                                 for r in (_VURGU, _VURGU_ACIK, _ZEBRA, _KOYU))
     sag = "text-align:right;white-space:nowrap;"
@@ -209,7 +214,7 @@ def satis_onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih,
         f"<div style='display:flex;justify-content:space-between;align-items:center;"
         f"border-bottom:2px solid {vurgu};padding-bottom:.4rem'>"
         f"<b style='font-size:1.2rem'>{escape(firma)}</b>"
-        f"<b style='color:{vurgu}'>SATIŞ FİŞİ</b></div>"
+        f"<b style='color:{vurgu}'>{_buyuk(ad)} FİŞİ</b></div>"
         "<div style='display:flex;justify-content:space-between;gap:.5rem;margin:.6rem 0'>"
         f"<div><b style='overflow-wrap:anywhere'>{escape(cari_ad)}</b></div>"
         f"<div style='text-align:right;white-space:nowrap'>{gosterim(tarih)}"
@@ -220,10 +225,12 @@ def satis_onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih,
         + serit("Toplam", tl(toplam),
                 f"background:{acik};color:{vurgu};font-weight:700;font-size:1rem;"
                 "margin-bottom:.5rem;")
-        + serit("Bu satış", tl(toplam), alt)
-        + serit(f"Önceki {ne1}", t1, alt)
-        + serit(f"Satıştan sonra {ne2}", t2,
-                f"background:{koyu};color:#fff;font-weight:700;font-size:1rem;margin-top:.5rem;")
+        + ("" if pesin else
+           serit(f"Bu {ad.lower()}", tl(toplam), alt)
+           + serit(f"Önceki {ne1}", t1, alt)
+           + serit(f"{_ayrilma(ad)} sonra {ne2}", t2,
+                   f"background:{koyu};color:#fff;font-weight:700;font-size:1rem;"
+                   "margin-top:.5rem;"))
         + f"<div style='text-align:center;color:#787878;font-size:.72rem;margin-top:.7rem'>"
           f"{escape(FIS_NOTU)}</div></div>")
 

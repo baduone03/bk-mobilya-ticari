@@ -225,6 +225,7 @@ def ara_toplam(satirlar: list[dict]):
 # ---------------------------------------------------------------------------
 # SATIŞ — 2 sayfa: (müşteri + ürünler + açık hesap, kaydet) → satış özeti + PDF paylaş
 # ---------------------------------------------------------------------------
+ALIS_OZET = "alis_ozet"     # kaydedilen alış (aynı biçim)
 SATIS_OZET = "satis_ozet"   # kaydedilen satış: {"cari": …, "islem": …} (sat_ öneki DEĞİL)
 
 
@@ -236,6 +237,11 @@ def satis_temizle() -> None:
 def yeni_satis() -> None:
     st.session_state.pop(SATIS_OZET, None)
     st.session_state.pop("_kayit_sonuc_satis", None)   # views.ortak._k("satis", "sonuc")
+
+
+def yeni_alis() -> None:
+    st.session_state.pop(ALIS_OZET, None)
+    st.session_state.pop("_kayit_sonuc_alis", None)
 
 
 SAT_SEPET = "sepet_satis"
@@ -268,7 +274,7 @@ def sayim_metni(satirlar: list[dict]) -> str:
 def satis_ekrani() -> None:
     ozet = st.session_state.get(SATIS_OZET)
     if ozet:
-        satis_ozeti_sayfasi(ozet["cari"], ozet["islem"])
+        fatura_ozeti_sayfasi(ozet["cari"], ozet["islem"])
         return
     kayit_sonucu_goster("satis")
     mmap = {c.cari_id: c for c in musteriler}
@@ -303,14 +309,7 @@ def satis_ekrani() -> None:
                          expanded=bool(st.session_state.get("sat_aciklama"))):
             st.text_input("Not", key="sat_aciklama", placeholder="ör. teslim cumartesi")
         if toplam is not None:
-            # Kaydetmeden önce müşteriye gidecek fişin görünümü (kayıt yazmaz)
-            adlar = {v.varyant_id: kisa_ad(v) for v in aktif_varyantlar}
-            with st.expander("🧾 Fatura önizlemesi"):
-                st.html(fis_pdf.satis_onizleme_html(
-                    mmap[musteri].ad,
-                    [dokum.UrunSatiri(adlar.get(s["varyant_id"], "Ürün"), int(s["adet"]),
-                                      Decimal(s["birim_fiyat"])) for s in satirlar],
-                    onceki, bugun(), fis_no=dokum.siradaki_satis_no(R)))
+            fatura_onizleme(satirlar, mmap[musteri].ad, onceki, tip="SATIS")
 
     g = st.session_state
 
@@ -343,31 +342,48 @@ def satis_ekrani() -> None:
                           temizle=satis_temizle, durum_sorgu=sorgu)
 
 
-def satis_ozeti_sayfasi(cari_id: str, islem_id: str) -> None:
-    """Kaydedilen satışın özeti ve PDF fişini WhatsApp'tan paylaşma."""
+def fatura_onizleme(satirlar: list[dict], cari_ad: str, onceki: Decimal, *, tip: str,
+                    pesin: bool = False) -> None:
+    """Kaydetmeden önce fişin görünümü: PDF ile aynı bilgiler (kayıt yazmaz)."""
+    adlar = {v.varyant_id: kisa_ad(v) for v in aktif_varyantlar}
+    with st.expander("🧾 Fatura önizlemesi"):
+        st.html(fis_pdf.onizleme_html(
+            cari_ad, [dokum.UrunSatiri(adlar.get(s["varyant_id"], "Ürün"), int(s["adet"]),
+                                       Decimal(s["birim_fiyat"])) for s in satirlar],
+            onceki, bugun(), tip=tip, pesin=pesin, fis_no=dokum.siradaki_fis_no(R, tip)))
+
+
+def fatura_ozeti_sayfasi(cari_id: str, islem_id: str, *, alis_mi: bool = False) -> None:
+    """Kaydedilen satışın / alışın özeti ve PDF fişini WhatsApp'tan paylaşma."""
+    ad, onek = ("Alış", "alisbtn") if alis_mi else ("Satış", "satbtn")
+    yeni = {"etiket": f"➕ Yeni {ad.lower()}", "key": f"{onek}_yeni", "type": "primary",
+            "on_click": yeni_alis if alis_mi else yeni_satis}
     try:
         d, i = dokum.islem_ozeti(R, cari_id, islem_id)
     except IsKuraliHatasi as e:
         st.error(str(e))
-        genis_dugme("➕ Yeni satış", key="satbtn_yeni", type="primary", on_click=yeni_satis)
+        genis_dugme(**yeni)
         return
-    st.success(f"Satış kaydedildi — İşlem no: {islem_id}", icon="✅")
-    st.subheader("🧾 Satış özeti")
+    veresiye = bool(i.borc or i.alacak)   # peşin alışta tedarikçinin hesabı değişmez
+    st.success(f"{ad} kaydedildi — İşlem no: {islem_id}", icon="✅")
+    st.subheader(f"🧾 {ad} özeti")
     st.markdown(f"**{d.cari_ad}** · {gosterim(i.tarih)} · Fiş No: **{i.fis_no}** · "
-                "Açık hesap (veresiye)")
+                + ("Açık hesap (veresiye)" if veresiye else "Peşin ödendi"))
     st.dataframe(pd.DataFrame([{
         "Ürün": u.urun, "Adet": u.adet, "Birim": tl(u.birim_fiyat), "Tutar": tl(u.tutar),
     } for u in i.urunler]), hide_index=True)
     st.markdown((f"Ara toplam {tl(i.ara_toplam)} · İndirim {tl(i.indirim)} · "
                  if i.indirim else "") + f"**Toplam {tl(i.toplam)}**")
-    st.caption(f"Müşterinin hesabına borç yazıldı: {tl(i.toplam)}")
+    if veresiye:
+        st.caption(f"Tedarikçiye borcumuza eklendi: {tl(i.toplam)}" if alis_mi else
+                   f"Müşterinin hesabına borç yazıldı: {tl(i.toplam)}")
     if i.aciklama:
         st.caption(f"Açıklama: {i.aciklama}")
 
-    pdf_paylas(fis_pdf.fis_pdf(d, i), fis_pdf.fis_pdf_adi(d, i), "satbtn_pdf",
+    pdf_paylas(fis_pdf.fis_pdf(d, i), fis_pdf.fis_pdf_adi(d, i), f"{onek}_pdf",
                telefon=d.telefon)
     st.caption("Fiş bilgi amaçlıdır; fatura yerine geçmez.")
-    genis_dugme("➕ Yeni satış", key="satbtn_yeni", type="primary", on_click=yeni_satis)
+    genis_dugme(**yeni)
 
 
 # ---------------------------------------------------------------------------
@@ -532,6 +548,10 @@ def gider_ekrani() -> None:
 # ALIŞ
 # ---------------------------------------------------------------------------
 def alis_ekrani() -> None:
+    ozet = st.session_state.get(ALIS_OZET)
+    if ozet:
+        fatura_ozeti_sayfasi(ozet["cari"], ozet["islem"], alis_mi=True)
+        return
     kayit_sonucu_goster("alis")
     if not tedarikciler:
         st.info("Alış için önce Cariler ekranından bir tedarikçi ekleyin.")
@@ -569,6 +589,9 @@ def alis_ekrani() -> None:
     with st.expander("📝 Not ekle (isteğe bağlı)",
                      expanded=bool(st.session_state.get(f"alis_aciklama_{v}"))):
         aciklama_a = st.text_input("Not", placeholder="ör. fatura no", key=f"alis_aciklama_{v}")
+    if ara_a is not None:
+        fatura_onizleme(satirlar_a, tmap[tedarikci_id].ad, onceki, tip="ALIS",
+                        pesin=odeme == "PESIN")
     st.caption("Kaydedilince ürünlerin alış fiyatı bu alıştaki birim fiyatla güncellenir.")
 
     def temizle():
@@ -576,6 +599,17 @@ def alis_ekrani() -> None:
             sepetten_cikar(ALIS_SEPET, "alis_k_", s["varyant_id"])
         st.session_state[ALIS_SEPET] = []
         surum_artir("alis")
+
+    def basari(iid):
+        st.session_state[ALIS_OZET] = {"cari": tedarikci_id, "islem": iid}
+        return f"Alış kaydedildi — İşlem no: {iid} — {tl(ara_a)}"
+
+    def sorgu(kimlik):
+        i = islem_durumu(R, kimlik)
+        if not i:
+            return None
+        st.session_state[ALIS_OZET] = {"cari": i["cari_id"], "islem": kimlik}
+        return f"Alış kaydedilmiş: {kimlik} — {tl(i['toplam'])}"
 
     with alt_cubuk("alis"):
         c1, c2 = st.columns([1, 1], vertical_alignment="center")
@@ -591,8 +625,7 @@ def alis_ekrani() -> None:
                                          aciklama=aciklama_a, aktarim_cari_id=karsi_a,
                                          islem_id=kimlik),
                 tur="ALIS", hazir=bool(tedarikci_id) and not asim_a and ara_a is not None,
-                basari=lambda iid: f"Alış kaydedildi — İşlem no: {iid} — {tl(ara_a)}",
-                temizle=temizle)
+                basari=basari, temizle=temizle, durum_sorgu=sorgu)
 
 
 # ---------------------------------------------------------------------------

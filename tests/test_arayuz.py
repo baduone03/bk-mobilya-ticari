@@ -484,6 +484,7 @@ def test_menu_kart_ve_siparis_yok_banka_var(at):
 
 
 def test_fatura_satis_ve_alis_ayrimi(at):
+    from services import dokum
     R = at.session_state["repo"]
     at.switch_page("views/islem_gir.py").run()
     _hatasiz(at)
@@ -499,9 +500,24 @@ def test_fatura_satis_ve_alis_ayrimi(at):
     _urun_sec(at, "alis_k_", v.varyant_id)
     assert not [b for b in at.button if "Sepete ekle" in b.label]
     assert any("Alıştan sonra" in x.value for x in at.markdown)
+
+    def onizleme():
+        e = next(e for e in at.expander if "Fatura önizlemesi" in e.label)
+        return e.get("html")[0].proto.body
+    no = dokum.siradaki_fis_no(R, "ALIS")
+    assert "ALIŞ FİŞİ" in onizleme() and f"Fiş No: {no}" in onizleme()
+    assert "Alıştan sonra borcumuz" in onizleme()
+    at.radio(key="alis_odeme_0").set_value("PESIN").run()
+    assert "sonra" not in onizleme()                       # peşinde hesap değişmez (PDF gibi)
+    at.radio(key="alis_odeme_0").set_value("VERESIYE").run()
     _dugme(at, "Alışı kaydet").click().run()
     _hatasiz(at)
     assert R.read(schema.ISLEMLER)[-1]["tip"] == "ALIS"
+    assert any("Alış özeti" in x.value for x in at.subheader)
+    assert any(f"Fiş No: **{no}**" in x.value for x in at.markdown)
+    _dugme(at, "Yeni alış").click().run()
+    _hatasiz(at)
+    assert at.selectbox(key="alis_tedarikci_1").value is None
     assert stok.stok_adedi(R, v.varyant_id) == v.stok + 1
 
 
@@ -1035,7 +1051,7 @@ def test_satista_fatura_onizlemesi_kaydetmeden_gorunur(at):
     borc = cari.bakiye(R, _musteri(R))
     assert v.urun_ad in html and tl(v.satis_fiyat * 2) in html
     from services import dokum
-    assert f"Fiş No: {dokum.siradaki_satis_no(R)}" in html
+    assert f"Fiş No: {dokum.siradaki_fis_no(R)}" in html
     assert tl(borc + v.satis_fiyat * 2) in html
     assert len(R.read("islemler")) == once                                 # kayıt yazılmadı
 
@@ -1043,7 +1059,7 @@ def test_satista_fatura_onizlemesi_kaydetmeden_gorunur(at):
 def test_onizleme_kullanici_metnini_kacisler():
     from datetime import date
     from services import dokum, fis_pdf
-    html = fis_pdf.satis_onizleme_html("<b>Ali</b>", [dokum.UrunSatiri("<img src=x>", 1, Decimal(5))],
+    html = fis_pdf.onizleme_html("<b>Ali</b>", [dokum.UrunSatiri("<img src=x>", 1, Decimal(5))],
                                        Decimal(0), date(2026, 12, 25))
     assert "<img" not in html and "&lt;b&gt;Ali" in html
 
@@ -1104,8 +1120,8 @@ def test_raporlar_favoriler_sekmesi(at):
 
 def test_ayarlardan_satis_fis_no_sifirlama(at):
     at.switch_page("views/ayarlar.py").run()
-    assert at.button(key="fis_no_sifirla").disabled
-    at.checkbox(key="fis_no_onay").check().run()
-    at.button(key="fis_no_sifirla").click().run()
+    assert at.button(key="fis_no_sifirla_SATIS").disabled
+    at.checkbox(key="fis_no_onay_SATIS").check().run()
+    at.button(key="fis_no_sifirla_SATIS").click().run()
     _hatasiz(at)
     assert any("Sıradaki satış fişi: **0001**" in m.value for m in at.markdown)

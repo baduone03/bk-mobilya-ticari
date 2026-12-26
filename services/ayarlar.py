@@ -146,22 +146,24 @@ def whatsapp_sablonu_ayarla(repo: Repo, kullanici: str, sablon: str) -> None:
     _yaz(repo, kullanici, schema.AYAR_WHATSAPP_SABLONU, metin(sablon), "WhatsApp şablonu güncellendi")
 
 
-def fis_no_sifirlamalari(repo: Repo) -> list[str]:
-    """Satış fişi numarası sıfırlanırken son satış olan işlemlerin kimlikleri (eskiden yeniye)."""
-    return _ham(repo).get(schema.AYAR_FIS_NO_SIFIRLAMA, "").split()
+def fis_no_sifirlamalari(repo: Repo, tip: str = "SATIS") -> list[str]:
+    """Fiş numarası sıfırlanırken bu tipin (SATIS / ALIS) son işlemi olan kimlikler
+    (eskiden yeniye)."""
+    return _ham(repo).get(schema.AYAR_FIS_NO_SIFIRLAMA[tip], "").split()
 
 
 @kilitli
-def fis_no_sifirla(repo: Repo, kullanici: str) -> None:
-    """Bundan sonraki ilk satış fişi 0001 olur. Eski satışlar değişmez, fişleri
-    "Eski-0012" biçiminde görünür (numaralar karışmasın)."""
+def fis_no_sifirla(repo: Repo, kullanici: str, tip: str = "SATIS") -> None:
+    """Bundan sonraki ilk satış (ya da alış) fişi 0001 olur. Eski işlemler değişmez,
+    fişleri "Eski-0012" biçiminde görünür (numaralar karışmasın)."""
+    ad = schema.ISLEM_TIP_ADLARI[tip]
     son = next((str(i["islem_id"]) for i in reversed(repo.read(schema.ISLEMLER))
-                if metin(i["tip"]) == "SATIS"), None)
-    onceki = fis_no_sifirlamalari(repo)
+                if metin(i["tip"]) == tip), None)
+    onceki = fis_no_sifirlamalari(repo, tip)
     if son is None or son in onceki:
-        raise IsKuraliHatasi("Satış fişi numarası zaten 0001'den başlayacak.")
-    _yaz(repo, kullanici, schema.AYAR_FIS_NO_SIFIRLAMA, "\n".join([*onceki, son]),
-         "Satış fişi numarası sıfırlandı; sıradaki fiş 0001")
+        raise IsKuraliHatasi(f"{ad} fişi numarası zaten 0001'den başlayacak.")
+    _yaz(repo, kullanici, schema.AYAR_FIS_NO_SIFIRLAMA[tip], "\n".join([*onceki, son]),
+         f"{ad} fişi numarası sıfırlandı; sıradaki fiş 0001")
 
 
 def pos_oranlari_ayarla(repo: Repo, kullanici: str, oranlar) -> tuple[Decimal, ...]:

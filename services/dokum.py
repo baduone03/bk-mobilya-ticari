@@ -136,36 +136,36 @@ def fis_numaralari(repo: Repo) -> dict[str, str]:
     """İşlem kimliği → fiş numarası ("0001"…). Satış, alış ve iadeler ayrı ayrı, kayıt
     sırasıyla numaralanır. Saklanmaz: kayıtlar silinmediği ve hep sona eklendiği için
     numara değişmez; iptal edilen fişin numarası başkasına verilmez. Ayarlar'dan satış
-    fişi numarası sıfırlandıysa önceki satışlar "Eski-0012" olarak ayrılır."""
+    ya da alış fişi numarası sıfırlandıysa öncekiler "Eski-0012" olarak ayrılır."""
     return _fis_nolari(repo)[0]
 
 
-def siradaki_satis_no(repo: Repo) -> str:
-    """Şimdi kaydedilecek satışın alacağı fiş numarası (fatura önizlemesi)."""
-    return f"{_fis_nolari(repo)[1] + 1:04d}"
+def siradaki_fis_no(repo: Repo, tip: str = "SATIS") -> str:
+    """Şimdi kaydedilecek satışın / alışın alacağı fiş numarası (fatura önizlemesi)."""
+    return f"{_fis_nolari(repo)[1].get(tip, 0) + 1:04d}"
 
 
-def _fis_nolari(repo: Repo) -> tuple[dict[str, str], int]:
-    """(işlem → fiş no, yürürlükteki dizide verilmiş son satış numarası)"""
-    sinirlar = ayarlar.fis_no_sifirlamalari(repo)
+def _fis_nolari(repo: Repo) -> tuple[dict[str, str], dict[str, int]]:
+    """(işlem → fiş no, tip → yürürlükteki dizide verilmiş son numara)"""
+    sinirlar = {t: ayarlar.fis_no_sifirlamalari(repo, t) for t in schema.AYAR_FIS_NO_SIFIRLAMA}
     sira: dict[str, int] = defaultdict(int)
     nolar: dict[str, str] = {}
-    donem: list[str] = []      # son sıfırlamadan sonraki satışlar
-    kacinci = 0
+    donem: dict[str, list[str]] = defaultdict(list)   # son sıfırlamadan sonraki işlemler
+    kacinci: dict[str, int] = defaultdict(int)
     for i in repo.read(schema.ISLEMLER):
         tip = metin(i["tip"])
-        if tip in ALISVERIS_TIPLERI:
-            sira[tip] += 1
-            iid = str(i["islem_id"])
-            nolar[iid] = f"{sira[tip]:04d}"
-            if tip == "SATIS":
-                donem.append(iid)
-                if iid in sinirlar:   # buraya kadarki satışlar eski dizide kalır
-                    kacinci += 1
-                    onek = "Eski-" if kacinci == 1 else f"Eski{kacinci}-"
-                    nolar.update({x: onek + nolar[x] for x in donem})
-                    donem, sira[tip] = [], 0
-    return nolar, sira["SATIS"]
+        if tip not in ALISVERIS_TIPLERI:
+            continue
+        sira[tip] += 1
+        iid = str(i["islem_id"])
+        nolar[iid] = f"{sira[tip]:04d}"
+        donem[tip].append(iid)
+        if iid in sinirlar.get(tip, ()):   # buraya kadarkiler eski dizide kalır
+            kacinci[tip] += 1
+            onek = "Eski-" if kacinci[tip] == 1 else f"Eski{kacinci[tip]}-"
+            nolar.update({x: onek + nolar[x] for x in donem[tip]})
+            donem[tip], sira[tip] = [], 0
+    return nolar, sira
 
 
 def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
