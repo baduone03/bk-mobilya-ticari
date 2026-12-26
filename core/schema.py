@@ -38,6 +38,8 @@ SEKMELER: dict[str, list[str]] = {
         "islem_id", "tarih", "tip", "cari_id", "ara_toplam", "indirim", "toplam",
         "pesinat", "odeme_hesabi", "gider_kategori", "aciklama", "kullanici",
         "iptal", "iptal_ref",
+        "vade_gun",  # fişte yazan ödeme vadesi (gün); sonradan eklendi, eskilerde boş
+        "fis_odeme_sekli",  # satışta anlaşılan ödeme şekli (FIS_ODEME_SEKILLERI); bilgi amaçlı
     ],
     ISLEM_SATIRLARI: [
         "satir_id", "islem_id", "varyant_id", "adet", "birim_fiyat", "birim_maliyet",
@@ -148,7 +150,14 @@ VARSAYILAN_POS_ORANLARI = ("2.99", "5.87", "7.98", "9.85", "11.71", "13.58", "15
                            "19.19")
 # Fiş numarası sıfırlamaları (işlem tipi → anahtar): her satırda o andaki son işlemin kimliği
 AYAR_FIS_NO_SIFIRLAMA = {"SATIS": "fis_no_sifirlama", "ALIS": "fis_no_sifirlama_alis"}
+# Satış ekranında seçilen, fişte yazan ödeme şekli. Yalnızca bilgi: kasa/banka/kart
+# hareketi yazmaz, satış yine açık hesaptır (para gelince Tahsilat girilir).
+FIS_ODEME_SEKILLERI = {"NAKIT": "Nakit", "HAVALE": "Banka havale/EFT",
+                       "KREDI_KARTI": "Kredi kartı", "TAKSITLI": "Taksitli"}
+# Satış fişinde yazan ödeme vadesi (gün); 0 = fişte vade yazmaz
+AYAR_SATIS_VADE_GUN = "satis_vade_gun"
 AYAR_VARSAYILANLARI: dict[str, str] = {
+    AYAR_SATIS_VADE_GUN: "7",
     AYAR_EKSI_STOK: "0",
     AYAR_GIDER_KATEGORILERI: "\n".join(VARSAYILAN_GIDER_KATEGORILERI),
     AYAR_WHATSAPP_SABLONU: VARSAYILAN_WHATSAPP_SABLONU,

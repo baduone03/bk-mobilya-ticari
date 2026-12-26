@@ -152,3 +152,96 @@ def test_iade_onizlemesi_kaydedilen_fisle_ayni(repo):
             ne, tutar = _bakiye_etiketi(i.bakiye, cari_tip == "MUSTERI")
             assert f"Fiş No: {i.fis_no}" in html and f"Bu {i.tip_ad.lower()}" in html
             assert f"İadeden sonra {ne}</span><span style='white-space:nowrap'>{tutar}" in html
+
+
+def test_satis_fisinde_odeme_vadesi(repo, monkeypatch):
+    """Vade satışla kaydedilir: ayar değişse de fiş değişmez; eski satışta ve borç
+    kalmayan satışta yazmaz."""
+    from datetime import date, datetime
+
+    from fpdf import FPDF
+
+    from services import ayarlar, cari, dokum, satis, stok, tahsilat
+    from services.fis_pdf import fis_pdf, onizleme_html
+
+    yazilar = []
+    asil = FPDF.cell
+    monkeypatch.setattr(FPDF, "cell", lambda s, w=None, h=None, text="", *a, **k:
+                        (yazilar.append(text), asil(s, w, h, text, *a, **k))[1])
+
+    vid = stok.urun_ekle_tam(repo, "t", ad="Masa", alis_fiyat=60, satis_fiyat=100, acilis_stogu=9)
+    c = cari.cari_ekle(repo, "t", tip="MUSTERI", ad="Örnek")
+
+    def sat(saat, **kw):
+        iid = satis.acik_hesap_satis(
+            repo, "t", cari_id=c, vade=date(2027, 1, 5), zaman=datetime(2026, 12, 29, saat),
+            satirlar=[{"varyant_id": vid, "adet": 1, "birim_fiyat": 100}], **kw)
+        return iid
+
+    def fis(iid):
+        yazilar.clear()
+        fis_pdf(*dokum.islem_ozeti(repo, c, iid))
+        return " ".join(yazilar)
+
+    assert ayarlar.oku(repo).satis_vade_gun == 7
+    vadeli, eski = sat(9, vade_gun=7, fis_odeme_sekli="HAVALE"), sat(10)
+    ayarlar.satis_vade_gun_ayarla(repo, "t", 15)
+    assert ayarlar.oku(repo).satis_vade_gun == 15
+    assert "Ödeme vadesi / Ödeme şekli" in fis(vadeli)
+    assert "7 gün / Banka havale/EFT" in fis(vadeli)
+    assert repo.read("kasa_hareketleri") == []   # ödeme şekli yalnızca bilgi, para girmez
+    with pytest.raises(ValueError):
+        sat(10, fis_odeme_sekli="CEK")
+    assert "05.01.2027" in fis(vadeli)
+    assert "vade" not in fis(eski).lower()
+    tahsilat.tahsilat(repo, "t", cari_id=c, tutar=500, odeme_hesabi="NAKIT",
+                      zaman=datetime(2026, 12, 29, 11))
+    assert "vade" not in fis(sat(12, vade_gun=7)).lower()   # müşteri hâlâ alacaklı
+
+    satir = [dokum.UrunSatiri("Masa", 1, 100)]
+    g = date(2026, 12, 29)
+    html = onizleme_html("Örnek", satir, 0, g, vade_gun=7)
+    assert "satış tarihinden itibaren 7 gün içerisinde" in html and "05.01.2027" in html
+    html = onizleme_html("Örnek", satir, 0, g, odeme_sekli="Nakit")   # vade kapalı
+    assert "Ödeme şekli" in html and "vade" not in html.lower() and "Son ödeme" not in html
+    for kw in ({"vade_gun": 0}, {"vade_gun": 7, "tip": "ALIS"}, {"vade_gun": 7, "tip": "SATIS_IADE"}):
+        assert "vade" not in onizleme_html("Örnek", satir, 0, g, **kw).lower()
+    assert "vade" not in onizleme_html("Örnek", satir, -500, g, vade_gun=7).lower()
+
+
+@pytest.mark.parametrize("gun", [-1, 366, 2.5, "bir hafta", float("inf")])
+def test_gecersiz_vade_ayari(repo, gun):
+    from services import ayarlar
+
+    with pytest.raises(ValueError):
+        ayarlar.satis_vade_gun_ayarla(repo, "t", gun)
+    assert ayarlar.oku(repo).satis_vade_gun == 7
+
+
+@pytest.mark.parametrize("kalem", range(5, 13))
+def test_vade_kutusu_bolunmez_not_tek_basina_kalmaz(repo, monkeypatch, kalem):
+    from datetime import date
+
+    from fpdf import FPDF
+
+    from services import cari, dokum, satis, stok
+    from services.fis_pdf import FIS_NOTU, fis_pdf, odeme_kutusu
+
+    sayfalar = {}
+    asil = FPDF.multi_cell
+
+    def izle(s, w, h=None, text="", *a, **k):
+        ilk = s.page
+        sonuc = asil(s, w, h, text, *a, **k)
+        sayfalar[text] = (ilk, s.page)
+        return sonuc
+    monkeypatch.setattr(FPDF, "multi_cell", izle)
+    c = cari.cari_ekle(repo, "t", tip="MUSTERI", ad="Örnek")
+    satirlar = [{"varyant_id": stok.urun_ekle_tam(repo, "t", ad=f"Masa {n}", alis_fiyat=1,
+                                                  satis_fiyat=2, acilis_stogu=3),
+                 "adet": 1, "birim_fiyat": 2} for n in range(kalem)]
+    iid = satis.acik_hesap_satis(repo, "t", cari_id=c, vade=date(2027, 1, 3), vade_gun=7,
+                                 satirlar=satirlar)
+    fis_pdf(*dokum.islem_ozeti(repo, c, iid))
+    ilk, son = sayfalar[odeme_kutusu("2026-12-27", 7, "")[3]]
+    assert ilk == son == sayfalar[FIS_NOTU][1]

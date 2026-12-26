@@ -55,6 +55,17 @@ with tab_genel:
             kaydet("ayar_pos", lambda: ayarlar.pos_oranlari_ayarla(R, K, yeni_oranlar),
                    basari="POS komisyon oranları kaydedildi.")
 
+    st.subheader("Satış fişinde ödeme vadesi")
+    st.caption("Yeni satışların fişinde \"Ödeme vadesi\" ve \"Son ödeme tarihi\" olarak yazar. "
+               "0 yazılırsa fişte vade görünmez. Kayıtlı satışların vadesi değişmez.")
+    with st.form("ayar_vade"):
+        vade_gun = st.number_input("Vade (gün)", min_value=0, max_value=365, step=1,
+                                   value=A.satis_vade_gun, key="satis_vade_gun")
+        if st.form_submit_button("Kaydet"):
+            kaydet("ayar_vade", lambda: ayarlar.satis_vade_gun_ayarla(R, K, vade_gun),
+                   basari=f"Satış vadesi {vade_gun} gün." if vade_gun
+                   else "Satış fişinde vade yazmayacak.")
+
     st.subheader("Fiş numaraları")
     st.caption("Sıfırlanınca sıradaki fiş 0001 olur. Eski işlemler silinmez; numaraları "
                "karışmasın diye \"Eski-0012\" gibi görünür. Satış ve alış ayrı sıfırlanır.")

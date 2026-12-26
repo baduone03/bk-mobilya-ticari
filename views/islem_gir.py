@@ -297,6 +297,15 @@ def satis_ekrani() -> None:
     satirlar = kart_sepeti(SAT_SEPET, "sat_", "satis_fiyat", stok_uyarisi=True, parcali="satis")
     parca_uyarisi(satirlar)
     toplam = ara_toplam(satirlar) if satirlar else None
+    odeme_sekli = None
+    if satirlar:
+        sekiller = schema.FIS_ODEME_SEKILLERI
+        st.session_state.setdefault("sat_odeme_sekli", None)
+        odeme_sekli = st.selectbox(
+            "Ödeme şekli *", list(sekiller), index=None, key="sat_odeme_sekli",
+            placeholder="Ödeme şeklini seçin…", format_func=lambda k: sekiller.get(k, str(k)),
+            help="Fişte yazar. Kasaya ya da bankaya para girmez; satış müşterinin borcuna "
+                 "eklenir. Para gelince Tahsilat ekranından girin.")
     if satirlar and toplam is not None:
         adet = sum(int(s["adet"]) for s in satirlar)
         sonra = onceki + toplam
@@ -309,14 +318,17 @@ def satis_ekrani() -> None:
                          expanded=bool(st.session_state.get("sat_aciklama"))):
             st.text_input("Not", key="sat_aciklama", placeholder="ör. teslim cumartesi")
         if toplam is not None:
-            fatura_onizleme(satirlar, mmap[musteri].ad, onceki, tip="SATIS")
+            fatura_onizleme(satirlar, mmap[musteri].ad, onceki, tip="SATIS",
+                            odeme_sekli=schema.FIS_ODEME_SEKILLERI.get(odeme_sekli, ""))
 
     g = st.session_state
 
     def kaydet_satis(kimlik):
-        # Açık hesapta vade sorulmaz; kayıt için 30 gün sonrası yazılır (ekranda gösterilmez).
+        # Vade sorulmaz: Ayarlar'daki süre fişe yazılır; kapalıysa kayıt için 30 gün tutulur.
+        gun = AYAR.satis_vade_gun
         return satis.acik_hesap_satis(R, K, satirlar=list(satirlar), cari_id=musteri,
-                                      vade=bugun() + timedelta(days=30),
+                                      vade=bugun() + timedelta(days=gun or 30), vade_gun=gun,
+                                      fis_odeme_sekli=odeme_sekli or "",
                                       aciklama=g.get("sat_aciklama", ""),
                                       eksi_stok_izni=EKSI_STOK_IZNI, islem_id=kimlik)
 
@@ -337,20 +349,21 @@ def satis_ekrani() -> None:
                     + f"**{tl(toplam) if toplam is not None else '—'}**")
         with c2:
             kayit_dugmesi("satis", "✔ Satışı kaydet", kaydet_satis, tur="SATIS",
-                          hazir=(bool(satirlar) and toplam is not None
+                          hazir=(bool(satirlar) and toplam is not None and bool(odeme_sekli)
                                  and not parca_eksik(satirlar)), basari=basari,
                           temizle=satis_temizle, durum_sorgu=sorgu)
 
 
 def fatura_onizleme(satirlar: list[dict], cari_ad: str, onceki: Decimal, *, tip: str,
-                    pesin: bool = False) -> None:
+                    pesin: bool = False, odeme_sekli: str = "") -> None:
     """Kaydetmeden önce fişin görünümü: PDF ile aynı bilgiler (kayıt yazmaz)."""
     adlar = {v.varyant_id: kisa_ad(v) for v in aktif_varyantlar}
     with st.expander("🧾 Fatura önizlemesi"):
         st.html(fis_pdf.onizleme_html(
             cari_ad, [dokum.UrunSatiri(adlar.get(s["varyant_id"], "Ürün"), int(s["adet"]),
                                        Decimal(s["birim_fiyat"])) for s in satirlar],
-            onceki, bugun(), tip=tip, pesin=pesin, fis_no=dokum.siradaki_fis_no(R, tip)))
+            onceki, bugun(), tip=tip, pesin=pesin, fis_no=dokum.siradaki_fis_no(R, tip),
+            vade_gun=AYAR.satis_vade_gun, odeme_sekli=odeme_sekli))
 
 
 def fatura_ozeti_sayfasi(cari_id: str, islem_id: str, *, alis_mi: bool = False) -> None:
@@ -368,7 +381,8 @@ def fatura_ozeti_sayfasi(cari_id: str, islem_id: str, *, alis_mi: bool = False) 
     st.success(f"{ad} kaydedildi — İşlem no: {islem_id}", icon="✅")
     st.subheader(f"🧾 {ad} özeti")
     st.markdown(f"**{d.cari_ad}** · {gosterim(i.tarih)} · Fiş No: **{i.fis_no}** · "
-                + ("Açık hesap (veresiye)" if veresiye else "Peşin ödendi"))
+                + ("Açık hesap (veresiye)" if veresiye else "Peşin ödendi")
+                + (f" · Ödeme şekli: **{i.fis_odeme_sekli}**" if i.fis_odeme_sekli else ""))
     st.dataframe(pd.DataFrame([{
         "Ürün": u.urun, "Adet": u.adet, "Birim": tl(u.birim_fiyat), "Tutar": tl(u.tutar),
     } for u in i.urunler]), hide_index=True)

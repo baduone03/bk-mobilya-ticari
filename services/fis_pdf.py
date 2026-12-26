@@ -1,12 +1,12 @@
 """Sade fişin PDF hâli (WhatsApp'tan paylaşmak için).
 
 Fiş: ne alındı/satıldı, ne zaman, bedeli ve (kullanıcı isteğiyle) işlemden önceki/sonraki
-cari bakiye; işlem no, taksit, vade ve iletişim bilgisi YAZILMAZ. Türkçe harfler için
+cari bakiye, satışta ödeme vadesi; işlem no, taksit ve iletişim bilgisi YAZILMAZ. Türkçe harfler için
 DejaVu yazı tipi `assets/fonts/` altından gömülür. Streamlit'ten bağımsızdır.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from html import escape
 from pathlib import Path
@@ -30,7 +30,7 @@ from services.dokum import (
 )
 from utils.marka import FIRMA, FIRMA_RENKLI, MADALYON, marka_html
 from utils.para import tl
-from utils.tarih import bugun, gosterim
+from utils.tarih import bugun, gosterim, tarih_coz
 
 FONT_DIZINI = Path(__file__).resolve().parent.parent / "assets" / "fonts"
 
@@ -88,10 +88,31 @@ def _bakiye_etiketi(bakiye, musteri: bool) -> tuple[str, str]:
     return ("alacağımız", tl(bakiye)) if bakiye > 0 else ("borcumuz", tl(-bakiye))
 
 
+def odeme_kutusu(tarih, vade_gun: int, odeme_sekli: str) -> tuple[str, str, str, str]:
+    """Satış fişindeki ödeme kutusu: (başlık, değer, son ödeme tarihi, açıklama).
+
+    ("Ödeme vadesi / Ödeme şekli", "7 gün / Nakit", "03.01.2027", …); vade ya da şekil
+    yoksa yalnızca olan yazar."""
+    basliklar, degerler, cumleler, son = [], [], [], ""
+    if vade_gun:
+        basliklar.append("Ödeme vadesi")
+        degerler.append(f"{vade_gun} gün")
+        son = gosterim(tarih_coz(tarih) + timedelta(days=vade_gun))
+        cumleler.append(f"Fiş bedelinin, satış tarihinden itibaren {vade_gun} gün içerisinde "
+                        "ödenmesi gerekmektedir.")
+    if odeme_sekli:
+        basliklar.append("Ödeme şekli")
+        degerler.append(odeme_sekli)
+    cumleler.append("Ödeme koşulları ve fiyatları işletmemiz ile yaptığınız anlaşma "
+                    "çerçevesinde uygulanır. Bizi tercih ettiğiniz için teşekkür ederiz.")
+    return " / ".join(basliklar), " / ".join(degerler), son, " ".join(cumleler)
+
+
 def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
     """A5 fiş PDF'i: başlık (firma / fiş türü), cari ve tarih, kahve başlıklı ürün tablosu,
     toplam ve "Önceki borcu → Bu satış → Satıştan sonra borcu" hesap durumu kutusu.
-    İşlem no, taksit, vade ve iletişim bilgisi YAZILMAZ."""
+    Vadesi kayıtlı satışta altta ödeme vadesi ve son ödeme tarihi yazar.
+    İşlem no, taksit ve iletişim bilgisi YAZILMAZ."""
     from fpdf.fonts import FontFace
 
     pdf = _yeni_pdf((148, 210))  # A5
@@ -184,7 +205,35 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
                  new_x="LMARGIN", new_y="NEXT")
         pdf.set_text_color(0, 0, 0)
 
-    pdf.ln(10)
+        if (i.vade_gun or i.fis_odeme_sekli) and sonra > 0:
+            # Ödeme kutusu: ince çerçeveli; solda vade / ödeme şekli, sağda son ödeme tarihi,
+            # altında açıklama. Kutu sayfaya sığmazsa tümü yeni sayfaya geçer.
+            pdf.ln(4)
+            if pdf.will_page_break(32):
+                pdf.add_page()
+            ust = pdf.get_y()
+            k_baslik, k_deger, k_son, k_metin = odeme_kutusu(i.tarih, i.vade_gun,
+                                                             i.fis_odeme_sekli)
+            pdf.ln(1.5)
+            for punto, kalin, renk, sol, sag in (
+                    (8, "", _VURGU, k_baslik, "Son ödeme tarihi" if k_son else ""),
+                    (9.5, "B", (0, 0, 0), k_deger, k_son)):
+                pdf.set_font("DejaVu", kalin, punto)
+                pdf.set_text_color(*renk)
+                pdf.cell(genislik * 0.65, 5, f"  {sol}")
+                pdf.cell(genislik * 0.35, 5, f"{sag}  ", align="R", new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(1.5)
+            pdf.set_font("DejaVu", "", 8)
+            pdf.set_text_color(70, 70, 70)
+            pdf.set_x(pdf.l_margin + 2)
+            pdf.multi_cell(genislik - 4, 4.4, k_metin, align="L",
+                           new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(1.5)
+            pdf.set_draw_color(*_VURGU)
+            pdf.rect(pdf.l_margin, ust, genislik, pdf.get_y() - ust)
+
+    # Sayfa dolmak üzereyse boşluk daralır; not tek başına yeni sayfaya geçmesin
+    pdf.ln(2 if pdf.will_page_break(14) else 10)
     pdf.set_font("DejaVu", "", 7.5)
     pdf.set_text_color(120, 120, 120)
     pdf.multi_cell(0, 4, FIS_NOTU, align="C")
@@ -192,7 +241,8 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
 
 
 def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
-                  tip: str = "SATIS", pesin: bool = False, fis_no: str = "") -> str:
+                  tip: str = "SATIS", pesin: bool = False, fis_no: str = "",
+                  vade_gun: int = 0, odeme_sekli: str = "") -> str:
     """Kaydedilmemiş satış / alış / iadenin fiş önizlemesi: PDF fişiyle aynı düzen ve aynı
     bilgiler. Hiçbir kayıt yazmaz; `onceki` carinin şu anki bakiyesidir. Peşin alışta
     hesap değişmediği için PDF'teki gibi hesap durumu yazılmaz."""
@@ -201,7 +251,9 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
     ad = schema.ISLEM_TIP_ADLARI[tip]
     toplam = sum((u.tutar for u in urunler), Decimal(0))
     ne1, t1 = _bakiye_etiketi(onceki, musteri)
-    ne2, t2 = _bakiye_etiketi(onceki + (toplam if borc_yazar else -toplam), musteri)
+    sonra = onceki + (toplam if borc_yazar else -toplam)
+    ne2, t2 = _bakiye_etiketi(sonra, musteri)
+    k_baslik, k_deger, k_son, k_metin = odeme_kutusu(tarih, vade_gun, odeme_sekli)
     vurgu, acik, zebra, koyu = ("rgb(%d,%d,%d)" % r
                                 for r in (_VURGU, _VURGU_ACIK, _ZEBRA, _KOYU))
     sag = "text-align:right;white-space:nowrap;"
@@ -245,6 +297,17 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
            + serit(f"{'İadeden' if tip in IADE_TIPLERI else _ayrilma(ad)} sonra {ne2}", t2,
                    f"background:{koyu};color:#fff;font-weight:700;font-size:1rem;"
                    "margin-top:.5rem;"))
+        + (f"<div style='border:1px solid {vurgu};border-radius:4px;margin-top:.7rem;"
+           "padding:.45rem .6rem'>"
+           "<div style='display:flex;justify-content:space-between;gap:.6rem'>"
+           f"<div><div style='color:{vurgu};font-size:.75rem'>{k_baslik}</div>"
+           f"<b>{escape(k_deger)}</b></div>"
+           + (f"<div style='text-align:right;white-space:nowrap'><div style='color:{vurgu};"
+              f"font-size:.75rem'>Son ödeme tarihi</div><b>{k_son}</b></div>" if k_son else "")
+           + "</div>"
+           f"<div style='color:#464646;font-size:.75rem;margin-top:.4rem'>"
+           f"{escape(k_metin)}</div></div>"
+           if (vade_gun or odeme_sekli) and tip == "SATIS" and sonra > 0 else "")
         + f"<div style='text-align:center;color:#787878;font-size:.72rem;margin-top:.7rem'>"
           f"{escape(FIS_NOTU)}</div></div>")
 

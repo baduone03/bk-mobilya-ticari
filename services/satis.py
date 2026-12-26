@@ -111,7 +111,8 @@ def _musteri_zorunlu(repo: Repo, cari_id: str | None) -> dict:
 def _satis_paketi(repo: Repo, kullanici: str, *, girdiler: list[SatirGirdisi],
                   ozet: SatisOzeti, musteri: dict, odeme_hesabi: str, pesinat: Decimal,
                   aciklama: str, teslimat: TeslimatGirdisi | None,
-                  eksi_stok_izni: bool | None, tarih: str, islem_id: str) -> tuple[str, YazmaPaketi]:
+                  eksi_stok_izni: bool | None, tarih: str, islem_id: str, vade_gun: int = 0,
+                  fis_odeme_sekli: str = "") -> tuple[str, YazmaPaketi]:
     """Her satış türünde ortak olan kayıtlar: işlem, satırlar, stok, teslimat."""
     varyantlar = stok_kontrolu(repo, girdiler, eksi_stok_izni=eksi_stok_izni)
     p = YazmaPaketi()
@@ -120,7 +121,8 @@ def _satis_paketi(repo: Repo, kullanici: str, *, girdiler: list[SatirGirdisi],
         "cari_id": musteri["cari_id"], "ara_toplam": ozet.ara_toplam,
         "indirim": ozet.indirim, "toplam": ozet.toplam, "pesinat": pesinat,
         "odeme_hesabi": odeme_hesabi, "aciklama": metin(aciklama), "kullanici": kullanici,
-        "iptal": 0,
+        "iptal": 0, "vade_gun": vade_gun or "",
+        "fis_odeme_sekli": fis_odeme_sekli,
     })
     for s in girdiler:
         p.ekle(schema.ISLEM_SATIRLARI, {
@@ -204,6 +206,7 @@ def taksitli_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str,
                    teslimat: TeslimatGirdisi | None = None, eksi_stok_izni: bool | None = None,
                    aktarim_cari_id: str | None = None,
                    zaman: datetime | None = None, _tur: str = "Taksitli",
+                   vade_gun: int = 0, fis_odeme_sekli: str = "",
                    islem_id: str) -> str:
     """TAKSİTLİ: müşteri ZORUNLU; cari borç + toplam.
 
@@ -226,7 +229,8 @@ def taksitli_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str,
     islem_id, p = _satis_paketi(
         repo, kullanici, girdiler=girdiler, ozet=ozet, musteri=musteri,
         odeme_hesabi=hesap, pesinat=pes, aciklama=aciklama, teslimat=teslimat,
-        eksi_stok_izni=eksi_stok_izni, tarih=tarih, islem_id=islem_id)
+        eksi_stok_izni=eksi_stok_izni, tarih=tarih, islem_id=islem_id,
+        vade_gun=vade_gun, fis_odeme_sekli=fis_odeme_sekli)
     cid = musteri["cari_id"]
     p.ekle(schema.CARI_HAREKETLERI, {
         "hareket_id": yeni_id("cari_hareket"), "tarih": tarih, "cari_id": cid,
@@ -267,14 +271,23 @@ def acik_hesap_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str, vade
                      indirim=0, pesinat=0, pesinat_hesabi: str | None = None,
                      aciklama: str = "", teslimat: TeslimatGirdisi | None = None,
                      eksi_stok_izni: bool | None = None, zaman: datetime | None = None,
-                     aktarim_cari_id: str | None = None,
+                     aktarim_cari_id: str | None = None, vade_gun: int = 0,
+                     fis_odeme_sekli: str = "",
                      islem_id: str | None = None) -> str:
-    """AÇIK HESAP / VERESİYE: taksitli ile aynı, tek taksit."""
+    """AÇIK HESAP / VERESİYE: taksitli ile aynı, tek taksit.
+
+    vade_gun: fişte yazacak ödeme vadesi (gün); 0 ise fişte vade yazmaz.
+    fis_odeme_sekli: fişte yazacak anlaşılan ödeme şekli (schema.FIS_ODEME_SEKILLERI);
+    yalnızca bilgidir, kasa/banka/kart hareketi yazmaz."""
+    if fis_odeme_sekli and fis_odeme_sekli not in schema.FIS_ODEME_SEKILLERI:
+        raise IsKuraliHatasi("Geçersiz ödeme şekli.")
     return taksitli_satis(
         repo, kullanici, satirlar=satirlar, cari_id=cari_id, taksit_sayisi=1,
         ilk_vade=vade, indirim=indirim, pesinat=pesinat, pesinat_hesabi=pesinat_hesabi,
         aciklama=aciklama, teslimat=teslimat, eksi_stok_izni=eksi_stok_izni,
-        aktarim_cari_id=aktarim_cari_id, zaman=zaman, _tur="Açık hesap", islem_id=islem_id)
+        aktarim_cari_id=aktarim_cari_id, zaman=zaman, _tur="Açık hesap", vade_gun=vade_gun,
+        fis_odeme_sekli=fis_odeme_sekli,
+        islem_id=islem_id)
 
 
 def _teslimat_kaydi(t: TeslimatGirdisi, islem_id: str, musteri: dict) -> dict:
