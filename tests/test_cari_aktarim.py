@@ -117,6 +117,16 @@ def test_aktarim_ekstrede_kimden_kime_ve_odeme_sekli(repo, durum):
                           aciklama="Ekim ödemesi")
     for c in (suat, anka):
         assert _aciklama(repo, c, s.islem_id) == "Suat → Anka Metal (Kredi kartı) — Ekim ödemesi"
+    # fişte (iki caride de) ve önizlemede kimden kime
+    from services import fis_pdf
+    beklenen = [("Kimden", "Suat"), ("Kime", "Anka Metal"), ("Ödeme şekli", "Kredi kartı")]
+    for c in (suat, anka):
+        d, i = dokum.islem_ozeti(repo, c, s.islem_id)
+        assert i.aktarim == beklenen and "Kime" in dokum.fis_html(d, i)
+        assert fis_pdf.fis_pdf(d, i).startswith(b"%PDF")
+    html = fis_pdf.onizleme_html("Suat", [], 0, date(2026, 12, 28), tip="TAHSILAT", tutar=5,
+                                 aktarim=dokum.aktarim_bilgisi("Suat", "<b>Anka", "Kredi kartı"))
+    assert "Kime" in html and "&lt;b&gt;Anka" in html and "Kredi kartı" in html
     # yalnızca bilgi: kasa ve komisyon yok
     assert not [h for h in repo.read(schema.KASA_HAREKETLERI) if h["islem_id"] == s.islem_id]
     assert s.komisyon == 0

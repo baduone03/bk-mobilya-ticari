@@ -183,6 +183,17 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
              new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(0, 0, 0)
 
+    if i.aktarim:   # cariye aktarılan tahsilat: Kimden / Kime / Ödeme şekli
+        pdf.ln(1)
+        pdf.set_draw_color(215, 205, 192)
+        pdf.set_line_width(0.2)
+        for etiket, deger in i.aktarim:
+            pdf.set_font("DejaVu", "", 10)
+            pdf.cell(genislik * 0.3, 7, f"  {etiket}")
+            pdf.set_font("DejaVu", "B", 10)
+            pdf.multi_cell(genislik * 0.7 - 2, 7, deger, align="R", new_x="LMARGIN", new_y="NEXT")
+            pdf.line(pdf.l_margin, pdf.get_y(), pdf.l_margin + genislik, pdf.get_y())
+
     # Hesap durumu: bu işlemden önce → bu işlem → sonra (iptal edilmişse yazılmaz)
     if not i.iptal and (i.borc or i.alacak):
         sonra = i.bakiye
@@ -242,11 +253,12 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
 
 def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
                   tip: str = "SATIS", pesin: bool = False, fis_no: str = "",
-                  vade_gun: int = 0, odeme_sekli: str = "", tutar=None) -> str:
+                  vade_gun: int = 0, odeme_sekli: str = "", tutar=None,
+                  aktarim: list[tuple[str, str]] = ()) -> str:
     """Kaydedilmemiş satış / alış / iade / tahsilatın fiş önizlemesi: PDF fişiyle aynı düzen ve aynı
     bilgiler. Hiçbir kayıt yazmaz; `onceki` carinin şu anki bakiyesidir. Peşin alışta
     hesap değişmediği için PDF'teki gibi hesap durumu yazılmaz. Tahsilatta ürün yoktur,
-    `tutar` verilir."""
+    `tutar` verilir; cariye aktarılıyorsa `aktarim` (dokum.aktarim_bilgisi) de yazar."""
     musteri = tip in ("SATIS", "SATIS_IADE", "TAHSILAT")
     borc_yazar = tip in ("SATIS", "ALIS_IADE")   # cari borç; diğerleri cari alacak
     ad = schema.ISLEM_TIP_ADLARI[tip]
@@ -293,6 +305,10 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
         + serit("Toplam" if urunler else ad, tl(toplam),
                 f"background:{acik};color:{vurgu};font-weight:700;font-size:1rem;"
                 "margin-bottom:.5rem;")
+        + "".join(f"<div style='display:flex;justify-content:space-between;gap:.8rem;"
+                  f"padding:.5rem .6rem;{alt}'><span style='white-space:nowrap'>{escape(k)}</span>"
+                  f"<b style='text-align:right;overflow-wrap:anywhere'>{escape(d)}</b></div>"
+                  for k, d in aktarim)
         + ("" if pesin else
            serit(f"Bu {ad.lower()}", tl(toplam), alt)
            + serit(f"Önceki {ne1}", t1, alt)

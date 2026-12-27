@@ -83,6 +83,8 @@ class DokumIslemi:
     fis_no: str = ""            # satış/alış/iade fişinin sıra numarası ("0012")
     vade_gun: int = 0           # satış fişinde yazan ödeme vadesi (gün); 0 = yazmaz
     fis_odeme_sekli: str = ""   # satışta seçilen ödeme şeklinin adı ("Nakit"); bilgi amaçlı
+    # Cariye aktarılan tahsilat: [("Kimden", …), ("Kime", …), ("Ödeme şekli", …)]; fişte yazar
+    aktarim: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -168,6 +170,11 @@ def _fis_nolari(repo: Repo) -> tuple[dict[str, str], dict[str, int]]:
             nolar.update({x: onek + nolar[x] for x in donem[tip]})
             donem[tip], sira[tip] = [], 0
     return nolar, sira
+
+
+def aktarim_bilgisi(kimden: str, kime: str, sekil: str = "") -> list[tuple[str, str]]:
+    """Cariye aktarılan tahsilatın fişte ve önizlemede yazan satırları."""
+    return [("Kimden", kimden), ("Kime", kime)] + ([("Ödeme şekli", sekil)] if sekil else [])
 
 
 def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
@@ -285,6 +292,7 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
         odeme_sekli = _odeme_sekli(tip, len(taksitler), odemeler)
         tip_ad = TIP_AD.get(tip, tip)
         toplam_g, urunler_g, taksitler_g = yuvarla(i["toplam"]), satirlar[iid], taksitler
+        aktarim = []
         if metin(i.get("odeme_hesabi")) == schema.CARI_AKTARIM:
             karsi_ad = ", ".join(cari_ad.get(x, "?") for x in diger)
             giris = tip in GIRIS_TIPLERI
@@ -314,6 +322,7 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
                 kime = metin(c["ad"]) if gelen else karsi_ad
                 sekil = schema.AKTARIM_ODEME_SEKILLERI.get(metin(i.get("fis_odeme_sekli")), "")
                 odeme_sekli = f"{kimden} → {kime}" + (f" ({sekil})" if sekil else "")
+                aktarim = aktarim_bilgisi(kimden, kime, sekil)
         if tip == "CARI_VIRMAN":
             odeme_sekli = (f"{cari_ad.get(str(i['cari_id']), '?')} hesabından aktarıldı" if gelen
                            else ", ".join(cari_ad.get(x, "?") for x in diger)
@@ -335,6 +344,7 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
             vade_gun=tamsayi(i.get("vade_gun"), "vade") if urunler_g else 0,
             fis_odeme_sekli=schema.FIS_ODEME_ADLARI.get(
                 metin(i.get("fis_odeme_sekli")), "") if urunler_g else "",
+            aktarim=aktarim,
         ))
     son = bakiye if not ilk else devir
     acik = sorted((taksit_durumu(t) for t in taksit_bilgi.values()
@@ -703,7 +713,9 @@ def fis_html(d: Dokum, i: DokumIslemi) -> str:
                  f"<td class='s buyuk'>{tl(i.toplam)}</td></tr></table>")
     else:
         p.append(f"<table class='ozet'><tr><td class='buyuk'>{_e(i.tip_ad)}</td>"
-                 f"<td class='s buyuk'>{tl(i.toplam)}</td></tr></table>")
+                 f"<td class='s buyuk'>{tl(i.toplam)}</td></tr>"
+                 + "".join(f"<tr><td>{_e(k)}</td><td class='s' style='white-space:normal'>{_e(v)}"
+                           "</td></tr>" for k, v in i.aktarim) + "</table>")
     p.append("</div>")
     p.append("</body></html>")
     return "".join(p)
