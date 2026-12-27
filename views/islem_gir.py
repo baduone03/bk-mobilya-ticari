@@ -46,6 +46,7 @@ from views.ortak import (
     repo,
     silinebilir_tablo,
     tutar_girisi,
+    kutuya_git,
 )
 from views.sepet import kart_sepeti, kisa_ad, parca_eksik, parca_uyarisi, sepetten_cikar
 
@@ -267,6 +268,55 @@ def tedarikci_borc_metni(bakiye: Decimal) -> tuple[str, str]:
     return ("alacağımız", tl(bakiye)) if bakiye > 0 else ("borcumuz", tl(-bakiye))
 
 
+def cari_sec(etiket: str, cmap: dict, key: str, ad: str, urun_key: str,
+             borc_satiri, bos_not: str) -> tuple[str | None, bool]:
+    """Faturanın carisi: (cari_id, değiştiriliyor mu).
+
+    Seçilince liste kapanır, yerine tek kart kalır (ad, borç, "Değiştir") ve ekran ürün
+    kutusuna kayar. "Değiştir" sepeti ve girilenleri silmez; yenisi seçilene ya da
+    vazgeçilene kadar eski cari geçerlidir (kaydet pasif)."""
+    secili_key, degis_key, git_key = f"{key}_secili", f"{key}_degis", f"_git_{ad}"
+    g = st.session_state
+
+    def secildi():
+        if g.get(key):
+            g[git_key] = True
+            g[secili_key], g[degis_key] = g[key], False
+
+    def degistir(acik: bool):
+        g[key], g[degis_key] = None, acik
+
+    secili = g.get(secili_key)
+    if secili not in cmap:
+        secili = None
+    degisiyor = bool(secili and g.get(degis_key))
+    if secili and not degisiyor:
+        with st.container(border=True, key=f"carikart_{ad}"):
+            c1, c2 = st.columns([5, 2], vertical_alignment="center")
+            c1.markdown(f"**{cmap[secili].ad}**  \n{borc_satiri(cari.bakiye(R, secili))}")
+            with c2:
+                genis_dugme("Değiştir", key=f"degistir_{ad}", on_click=degistir, args=(True,))
+        # Sepette ürün varken cari değiştirildiyse ekran yerinde kalır
+        if g.pop(git_key, False) and not g.get(f"sepet_{ad}"):
+            kutuya_git(urun_key)
+        return secili, False
+    g.setdefault(key, None)
+    st.selectbox(f"{etiket} *", list(cmap), index=None, key=key, on_change=secildi,
+                 placeholder=f"{etiket} seçin…",
+                 format_func=lambda i: cmap[i].etiket if i in cmap else str(i))
+    if degisiyor:
+        genis_dugme(f"Vazgeç, {cmap[secili].ad} kalsın", key=f"degisme_{ad}",
+                    on_click=degistir, args=(False,))
+    else:
+        st.caption(bos_not)
+    return secili, degisiyor
+
+
+def urun_boslugu() -> None:
+    """Sepet boşken ürün kutusu ekranın üstüne kayabilsin, listesi altına sığsın."""
+    st.html("<div style='height:62vh'></div>")
+
+
 def sayim_metni(satirlar: list[dict]) -> str:
     return f"{len(satirlar)} ürün · {sum(int(s['adet']) for s in satirlar)} adet"
 
@@ -279,22 +329,22 @@ def satis_ekrani() -> None:
     kayit_sonucu_goster("satis")
     mmap = {c.cari_id: c for c in musteriler}
 
-    # 1) Önce müşteri ve şu anki borcu
-    st.session_state.setdefault("sat_musteri", None)
-    musteri = st.selectbox("Müşteri *", list(mmap), index=None, key="sat_musteri",
-                           placeholder="Müşteri seçin…",
-                           format_func=lambda i: mmap[i].etiket if i in mmap else str(i))
+    # 1) Önce müşteri; seçilince karta dönüşür ve ekran ürün kutusuna kayar
     if not mmap:
         st.info("Önce Cariler ekranından müşteri ekleyin.")
-    if musteri not in mmap:
-        st.caption("Satış için önce müşteriyi seçin; ardından ürünleri ekleyin.")
+    musteri, degisiyor = cari_sec(
+        "Müşteri", mmap, "sat_musteri", "satis", "sat_urun_sec",
+        lambda b: ":gray[Şu anki {}:] **:orange[{}]**".format(*musteri_borc_metni(b)),
+        "Satış için önce müşteriyi seçin; ardından ürünleri ekleyin.")
+    if not musteri:
         return
     onceki = cari.bakiye(R, musteri)
     ne, tutar = musteri_borc_metni(onceki)
-    st.markdown(f":gray[Şu anki {ne}:] **:orange[{tutar}]**")
 
     # 2) Ürün kartları, özet, not
     satirlar = kart_sepeti(SAT_SEPET, "sat_", "satis_fiyat", stok_uyarisi=True, parcali="satis")
+    if not satirlar:
+        urun_boslugu()
     parca_uyarisi(satirlar)
     toplam = ara_toplam(satirlar) if satirlar else None
     odeme_sekli = None
@@ -350,6 +400,7 @@ def satis_ekrani() -> None:
         with c2:
             kayit_dugmesi("satis", "✔ Satışı kaydet", kaydet_satis, tur="SATIS",
                           hazir=(bool(satirlar) and toplam is not None and bool(odeme_sekli)
+                                 and not degisiyor
                                  and not parca_eksik(satirlar)), basari=basari,
                           temizle=satis_temizle, durum_sorgu=sorgu)
 
@@ -572,18 +623,18 @@ def alis_ekrani() -> None:
         return
     tmap = {c.cari_id: c for c in tedarikciler}
     v = surum("alis")
-    tedarikci_id = st.selectbox("Tedarikçi *", list(tmap), index=None,
-                                placeholder="Tedarikçi seçin…", key=f"alis_tedarikci_{v}",
-                                format_func=lambda i: tmap[i].etiket)
+    tedarikci_id, degisiyor = cari_sec(
+        "Tedarikçi", tmap, f"alis_tedarikci_{v}", "alis", "alis_k_urun_sec",
+        lambda b: ":gray[Tedarikçiye {}:] **:orange[{}]**".format(*tedarikci_borc_metni(b)),
+        "Alış için önce tedarikçiyi seçin; ardından ürünleri ekleyin.")
     if not tedarikci_id:
-        st.caption("Alış için önce tedarikçiyi seçin; ardından ürünleri ekleyin.")
         return
     onceki = cari.bakiye(R, tedarikci_id)
     ne, tutar = tedarikci_borc_metni(onceki)
-    st.markdown(f":gray[Tedarikçiye {ne}:] **:orange[{tutar}]**")
 
     satirlar_a = kart_sepeti(ALIS_SEPET, "alis_k_", "alis_fiyat", stok_uyarisi=False)
     if not satirlar_a:
+        urun_boslugu()
         return
     ara_a = ara_toplam(satirlar_a)
     odeme = st.radio("Ödeme", ["VERESIYE", "PESIN"], horizontal=True, key=f"alis_odeme_{v}",
@@ -638,7 +689,7 @@ def alis_ekrani() -> None:
                                          if odeme == "PESIN" else "",
                                          aciklama=aciklama_a, aktarim_cari_id=karsi_a,
                                          islem_id=kimlik),
-                tur="ALIS", hazir=bool(tedarikci_id) and not asim_a and ara_a is not None,
+                tur="ALIS", hazir=not degisiyor and not asim_a and ara_a is not None,
                 basari=basari, temizle=temizle, durum_sorgu=sorgu)
 
 
@@ -656,23 +707,23 @@ def iade_ekrani(satis_iadesi: bool) -> None:
         return
     cmap = {c.cari_id: c for c in liste}
     v = surum(ad)
-    cari_id = st.selectbox(f"{kim.capitalize()} *", list(cmap), index=None,
-                           placeholder=f"{kim.capitalize()} seçin…", key=f"{ad}_cari_{v}",
-                           format_func=lambda i: cmap[i].etiket)
-    if not cari_id:
-        st.caption(f"İade için önce {kim}yi seçin; ardından geri "
-                   + ("gelen" if satis_iadesi else "gönderilen") + " ürünleri ekleyin.")
-        return
     borc_metni = musteri_borc_metni if satis_iadesi else tedarikci_borc_metni
+    borc_basi = "Şu anki" if satis_iadesi else "Tedarikçiye"
+    cari_id, degisiyor = cari_sec(
+        kim.capitalize(), cmap, f"{ad}_cari_{v}", ad, f"{onek}urun_sec",
+        lambda b: ":gray[{} {}:] **:orange[{}]**".format(borc_basi, *borc_metni(b)),
+        f"İade için önce {kim}yi seçin; ardından geri "
+        + ("gelen" if satis_iadesi else "gönderilen") + " ürünleri ekleyin.")
+    if not cari_id:
+        return
     onceki = cari.bakiye(R, cari_id)
     ne, tutar = borc_metni(onceki)
-    st.markdown(f":gray[{'Şu anki' if satis_iadesi else 'Tedarikçiye'} {ne}:] "
-                f"**:orange[{tutar}]**")
 
     satirlar = kart_sepeti(skey, onek, "satis_fiyat" if satis_iadesi else "alis_fiyat",
                            stok_uyarisi=not satis_iadesi,
                            parcali="iade" if satis_iadesi else "")
     if not satirlar:
+        urun_boslugu()
         return
     toplam = ara_toplam(satirlar)
     if toplam is not None:
@@ -717,7 +768,7 @@ def iade_ekrani(satis_iadesi: bool) -> None:
             kayit_dugmesi(
                 ad, "✔ İadeyi kaydet", kaydet,
                 tur="SATIS_IADE" if satis_iadesi else "ALIS_IADE",
-                hazir=toplam is not None and not stok_asimi and not parca_eksik(satirlar),
+                hazir=not degisiyor and toplam is not None and not stok_asimi and not parca_eksik(satirlar),
                 basari=lambda iid: f"{tip_ad} kaydedildi — İşlem no: {iid} — {tl(toplam)}",
                 temizle=temizle)
 

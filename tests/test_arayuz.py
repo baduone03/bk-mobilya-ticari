@@ -42,7 +42,8 @@ def _dugme(a, metin):
 
 def _satis_musterisi_sec(a, R):
     """Satış faturasında önce müşteri seçilir; ürün kutusu sonra açılır."""
-    if a.selectbox(key="sat_musteri").value is None:
+    if not a.session_state["sat_musteri_secili"] \
+            if "sat_musteri_secili" in a.session_state else True:
         a.selectbox(key="sat_musteri").set_value(_musteri(R)).run()
 
 
@@ -89,7 +90,12 @@ def test_satis_once_musteri_sonra_urun_ve_yalniz_acik_hesap(at):
     assert "sat_urun_sec" not in [x.key for x in at.selectbox]  # önce müşteri
     m = _musteri(R)
     at.selectbox(key="sat_musteri").set_value(m).run()
+    # Seçilince liste kapanır, kart kalır; ekran bir kez ürün kutusuna kayar
+    def git():
+        return any("st-key-sat_urun_sec" in h.proto.body for h in at.get("html"))
+    assert "sat_musteri" not in [x.key for x in at.selectbox] and git()
     v1 = _sepete_ekle(at, R)
+    assert not git()
     assert at.selectbox(key="sat_urun_sec").value is None      # seçim kutusu boşalır
     assert not [b for b in at.button if "Sepete ekle" in b.label]
     assert "sat_indirim" not in [x.key for x in at.text_input]   # indirim yok
@@ -115,10 +121,28 @@ def test_satis_once_musteri_sonra_urun_ve_yalniz_acik_hesap(at):
     assert "Şu anki borcu" in metin and "Satıştan sonra borcu" in metin
     at.switch_page("views/stok.py").run()                   # başka sayfaya git, dön
     at.switch_page("views/islem_gir.py").run()
-    assert at.selectbox(key="sat_musteri").value == m
+    assert at.session_state["sat_musteri_secili"] == m
     assert len(at.session_state["sepet_satis"]) == 2
     onceki = cari.bakiye(R, m)
     n = len(R.read(schema.ISLEMLER))
+    # Değiştir: sepet ve girilenler durur, yenisi seçilene kadar kaydet pasif
+    at.selectbox(key="sat_odeme_sekli").set_value("NAKIT").run()
+    at.button(key="degistir_satis").click().run()
+    assert _dugme(at, "Satışı kaydet").disabled
+    at.button(key="degisme_satis").click().run()
+    assert not _dugme(at, "Satışı kaydet").disabled
+    at.button(key="degistir_satis").click().run()
+    m2 = next(str(c["cari_id"]) for c in R.read(schema.CARILER)
+              if c["tip"] == "MUSTERI" and str(c["cari_id"]) != m)
+    at.selectbox(key="sat_musteri").set_value(m2).run()
+    assert at.session_state["sat_musteri_secili"] == m2
+    assert not git()                                 # sepet doluyken ekran kaymaz
+    assert not _dugme(at, "Satışı kaydet").disabled
+    at.button(key="degistir_satis").click().run()
+    at.selectbox(key="sat_musteri").set_value(m).run()
+    _hatasiz(at)
+    assert len(at.session_state["sepet_satis"]) == 2
+    at.selectbox(key="sat_odeme_sekli").set_value(None).run()
     assert _dugme(at, "Satışı kaydet").disabled      # ödeme şekli seçilmeden kaydedilmez
     at.selectbox(key="sat_odeme_sekli").set_value("NAKIT").run()
     _dugme(at, "Satışı kaydet").click().run()
