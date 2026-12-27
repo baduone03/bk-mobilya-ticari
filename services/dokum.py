@@ -85,6 +85,7 @@ class DokumIslemi:
     fis_odeme_sekli: str = ""   # satışta seçilen ödeme şeklinin adı ("Nakit"); bilgi amaçlı
     # Cariye aktarılan tahsilat: [("Kimden", …), ("Kime", …), ("Ödeme şekli", …)]; fişte yazar
     aktarim: list[tuple[str, str]] = field(default_factory=list)
+    fis_adi: str = ""           # fişteki tutar şeridi: "Tahsilat / QNBpay" (yoksa tip_ad)
 
 
 @dataclass
@@ -170,6 +171,16 @@ def _fis_nolari(repo: Repo) -> tuple[dict[str, str], dict[str, int]]:
             nolar.update({x: onek + nolar[x] for x in donem[tip]})
             donem[tip], sira[tip] = [], 0
     return nolar, sira
+
+
+_TAHSILAT_YERI = {"NAKIT": "Kasa", "BANKA": "Banka", "POS": "QNBpay"}
+
+
+def tahsilat_adi(odeme_hesabi: str) -> str:
+    """Fişte ve önizlemede tahsilatın nereden alındığı: "Tahsilat / QNBpay" (cariye
+    aktarımda yalnızca "Tahsilat"; kimden kime olduğu altında yazar)."""
+    yer = _TAHSILAT_YERI.get(metin(odeme_hesabi), "")
+    return TIP_AD["TAHSILAT"] + (f" / {yer}" if yer else "")
 
 
 def aktarim_bilgisi(kimden: str, kime: str, sekil: str = "") -> list[tuple[str, str]]:
@@ -345,6 +356,8 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
             fis_odeme_sekli=schema.FIS_ODEME_ADLARI.get(
                 metin(i.get("fis_odeme_sekli")), "") if urunler_g else "",
             aktarim=aktarim,
+            fis_adi=(tahsilat_adi(i.get("odeme_hesabi")) if tip == "TAHSILAT" and not gelen
+                     else tip_ad),
         ))
     son = bakiye if not ilk else devir
     acik = sorted((taksit_durumu(t) for t in taksit_bilgi.values()
@@ -712,7 +725,7 @@ def fis_html(d: Dokum, i: DokumIslemi) -> str:
         p.append(f"<tr><td colspan='3' class='buyuk'>Toplam</td>"
                  f"<td class='s buyuk'>{tl(i.toplam)}</td></tr></table>")
     else:
-        p.append(f"<table class='ozet'><tr><td class='buyuk'>{_e(i.tip_ad)}</td>"
+        p.append(f"<table class='ozet'><tr><td class='buyuk'>{_e(i.fis_adi or i.tip_ad)}</td>"
                  f"<td class='s buyuk'>{tl(i.toplam)}</td></tr>"
                  + "".join(f"<tr><td>{_e(k)}</td><td class='s' style='white-space:normal'>{_e(v)}"
                            "</td></tr>" for k, v in i.aktarim) + "</table>")

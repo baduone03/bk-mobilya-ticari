@@ -565,7 +565,8 @@ def tahsilat_ekrani() -> None:
                                           tutar=t_tutar, aktarim=dokum.aktarim_bilgisi(
                                               tmmap[tcid].ad, cari_etiket.get(hedef_id, ""),
                                               schema.AKTARIM_ODEME_SEKILLERI.get(t_sekil, ""))
-                                          if hedef_id else []))
+                                          if hedef_id else [],
+                                          serit_adi=dokum.tahsilat_adi(t_hesap)))
     hedef_ad = cari_etiket.get(hedef_id, "") if hedef_id else ""
     with alt_cubuk("tahsilat"):
         kayit_dugmesi(
