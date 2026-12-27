@@ -83,7 +83,7 @@ class DokumIslemi:
     fis_no: str = ""            # satış/alış/iade fişinin sıra numarası ("0012")
     vade_gun: int = 0           # satış fişinde yazan ödeme vadesi (gün); 0 = yazmaz
     fis_odeme_sekli: str = ""   # satışta seçilen ödeme şeklinin adı ("Nakit"); bilgi amaçlı
-    # Cariye aktarılan tahsilat: [("Kimden", …), ("Kime", …), ("Ödeme şekli", …)]; fişte yazar
+    # Cariye aktarılan tahsilat: [("Kime / virman", …), ("Ödeme şekli", …)]; fişte yazar
     aktarim: list[tuple[str, str]] = field(default_factory=list)
     fis_adi: str = ""           # fişteki tutar şeridi: "Tahsilat / QNBpay" (yoksa tip_ad)
 
@@ -178,14 +178,16 @@ _TAHSILAT_YERI = {"NAKIT": "Kasa", "BANKA": "Banka", "POS": "QNBpay"}
 
 def tahsilat_adi(odeme_hesabi: str) -> str:
     """Fişte ve önizlemede tahsilatın nereden alındığı: "Tahsilat / QNBpay" (cariye
-    aktarımda yalnızca "Tahsilat"; kimden kime olduğu altında yazar)."""
+    aktarımda yalnızca "Tahsilat"; kime aktarıldığı altında yazar)."""
     yer = _TAHSILAT_YERI.get(metin(odeme_hesabi), "")
     return TIP_AD["TAHSILAT"] + (f" / {yer}" if yer else "")
 
 
-def aktarim_bilgisi(kimden: str, kime: str, sekil: str = "") -> list[tuple[str, str]]:
-    """Cariye aktarılan tahsilatın fişte ve önizlemede yazan satırları."""
-    return [("Kimden", kimden), ("Kime", kime)] + ([("Ödeme şekli", sekil)] if sekil else [])
+def aktarim_bilgisi(karsi: str, sekil: str = "", *, gelen: bool = False) -> list[tuple[str, str]]:
+    """Cariye aktarılan tahsilatın fişte ve önizlemede yazan satırları. Fişin sahibi zaten
+    üstte yazdığı için yalnızca karşı taraf: müşteride "Kime / virman", paranın gittiği
+    caride (gelen) "Kimden / virman"."""
+    return [("Kimden / virman" if gelen else "Kime / virman", karsi)] + ([("Ödeme şekli", sekil)] if sekil else [])
 
 
 def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
@@ -202,9 +204,10 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
     # (ör. müşteri tahsilatının bu tedarikçiye aktarılması).
     tum_cari_h = repo.read(schema.CARI_HAREKETLERI)
     dokunan = {str(h["islem_id"]) for h in tum_cari_h if str(h["cari_id"]) == cid}
+    # Aynı saniyedekiler kayıt sırasıyla kalır (kimliğin rastgele ekine göre değil)
     islemler = sorted((i for i in repo.read(schema.ISLEMLER)
                        if str(i["cari_id"]) == cid or str(i["islem_id"]) in dokunan),
-                      key=lambda i: (str(i["tarih"]), str(i["islem_id"])))
+                      key=lambda i: str(i["tarih"]))
     cari_ad = {str(x["cari_id"]): metin(x["ad"]) for x in repo.read(schema.CARILER)}
     idler = {str(i["islem_id"]) for i in islemler}
 
@@ -333,7 +336,7 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
                 kime = metin(c["ad"]) if gelen else karsi_ad
                 sekil = schema.AKTARIM_ODEME_SEKILLERI.get(metin(i.get("fis_odeme_sekli")), "")
                 odeme_sekli = f"{kimden} → {kime}" + (f" ({sekil})" if sekil else "")
-                aktarim = aktarim_bilgisi(kimden, kime, sekil)
+                aktarim = aktarim_bilgisi(kimden if gelen else kime, sekil, gelen=gelen)
         if tip == "CARI_VIRMAN":
             odeme_sekli = (f"{cari_ad.get(str(i['cari_id']), '?')} hesabından aktarıldı" if gelen
                            else ", ".join(cari_ad.get(x, "?") for x in diger)

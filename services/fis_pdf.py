@@ -183,7 +183,7 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
              new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(0, 0, 0)
 
-    if i.aktarim:   # cariye aktarılan tahsilat: Kimden / Kime / Ödeme şekli
+    if i.aktarim:   # cariye aktarılan tahsilat: Kime / virman, Ödeme şekli
         pdf.ln(1)
         pdf.set_draw_color(215, 205, 192)
         pdf.set_line_width(0.2)

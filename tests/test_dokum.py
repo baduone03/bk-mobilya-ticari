@@ -306,3 +306,18 @@ def test_satis_fis_no_sifirlama_eskileri_ayirir_kayit_degistirmez(repo):
     ayarlar.fis_no_sifirla(repo, "t", "ALIS")
     n = dokum.fis_numaralari(repo)
     assert (n[al], n[s5], dokum.siradaki_fis_no(repo, "ALIS")) == ("Eski-0001", "0001", "0001")
+
+
+def test_ayni_saniyedeki_islemler_kayit_sirasiyla(repo):
+    """Kimliğin rastgele ekine göre değil, kayıt sırasına göre: bakiye doğru yürür."""
+    from datetime import datetime
+
+    from services import cari, dokum, tahsilat
+
+    m = cari.cari_ekle(repo, "t", tip="MUSTERI", ad="Ali")
+    an = datetime(2026, 12, 28, 10, 0, 0)
+    for kimlik, tutar in (("THS-20261228-ZZZZ", 400), ("THS-20261228-AAAA", 900)):
+        tahsilat.tahsilat(repo, "t", cari_id=m, tutar=tutar, odeme_hesabi="NAKIT", zaman=an,
+                          islem_id=kimlik)
+    assert [(i.islem_id[-4:], i.bakiye) for i in dokum.cari_dokumu(repo, m).islemler] == [
+        ("ZZZZ", -400), ("AAAA", -1300)]
