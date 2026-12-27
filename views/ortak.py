@@ -196,12 +196,14 @@ _STIL = """
 [class*="st-key-skart_"] [data-testid="stHorizontalBlock"],
 [class*="st-key-yurenk_"] [data-testid="stHorizontalBlock"],
 [class*="st-key-renksec_"] [data-testid="stHorizontalBlock"],
+[class*="st-key-carikart_"] [data-testid="stHorizontalBlock"],
 [class*="st-key-alt_cubuk"] [data-testid="stHorizontalBlock"] {
   flex-wrap: nowrap !important; gap: .5rem !important;
 }
 [class*="st-key-skart_"] [data-testid="stColumn"],
 [class*="st-key-yurenk_"] [data-testid="stColumn"],
 [class*="st-key-renksec_"] [data-testid="stColumn"],
+[class*="st-key-carikart_"] [data-testid="stColumn"],
 [class*="st-key-alt_cubuk"] [data-testid="stColumn"] { min-width: 0 !important; }
 [class*="st-key-skart_"] button[kind="secondary"] { color: #c0392b; }
 /* Satış/alış özet kutusu */
@@ -304,6 +306,53 @@ _UYGULAMA_KIMLIGI = """
 })();
 </script>
 """
+
+
+# Bir kutuya kaydırıp listesini açar (ör. müşteri seçilince "Ürün ekle"). Liste kaydırma
+# sırasında açılırsa Streamlit hemen kapattığı için kaydırma durunca açılır; o arada kişi
+# başka yere dokunduysa açılmaz.
+_KUTUYA_GIT = """
+<script>
+(function () {
+  var sec = ".st-key-__KEY__", dokundu = false, deneme = 0;
+  function dokun(e) { if (e.isTrusted) dokundu = true; }
+  function kaydiran(el) {
+    for (var s = el.parentElement; s; s = s.parentElement) {
+      if (s.scrollHeight > s.clientHeight + 5 &&
+          /(auto|scroll)/.test(getComputedStyle(s).overflowY)) return s;
+    }
+    return null;
+  }
+  function ac(el) {
+    document.removeEventListener("pointerdown", dokun, true);
+    if (dokundu || !el.isConnected) return;
+    // Kutunun ok düğmesi (metin alanına betikle dokunmak listeyi açmıyor)
+    var ok = el.querySelector('button[aria-haspopup="listbox"]');
+    if (ok && ok.getAttribute("aria-expanded") !== "true") ok.click();
+  }
+  function basla() {
+    var el = document.querySelector(sec);
+    if (!el) { if (deneme++ < 30) setTimeout(basla, 100); return; }
+    document.addEventListener("pointerdown", dokun, true);
+    var s = kaydiran(el);
+    if (s) s.scrollBy({ top: el.getBoundingClientRect().top - s.getBoundingClientRect().top - 76,
+                        behavior: "smooth" });
+    var son = null, ayni = 0, tur = 0;
+    var bekle = setInterval(function () {
+      var y = el.getBoundingClientRect().top;
+      ayni = y === son ? ayni + 1 : 0; son = y;
+      if (ayni >= 4 || ++tur > 30) { clearInterval(bekle); ac(el); }
+    }, 80);
+  }
+  setTimeout(basla, 150);
+})();
+</script>
+"""
+
+
+def kutuya_git(key: str) -> None:
+    """Ekranı `key` anahtarlı seçim kutusuna kaydırır ve listesini açar."""
+    st.html(_KUTUYA_GIT.replace("__KEY__", key), unsafe_allow_javascript=True)
 
 
 def stil_yukle() -> None:
