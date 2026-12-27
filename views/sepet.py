@@ -61,6 +61,11 @@ def sepetten_cikar(skey: str, onek: str, vid: str) -> None:
 
 
 PARCASIZ = "YOK"   # ayak kutusunda "Ayaksız"
+AYAK_NOTU = (
+    "**Alış fiyatına ayak dahil olan eski stok:** \"Ayaksız\" seçin. Ayağın parası ürünün "
+    "fiyatında zaten var; ayak seçerseniz maliyeti iki kez sayılır.\n\n"
+    "**Alış fiyatı ayaksız girilen yeni stok:** Ayağını seçin; ayak stoktan düşer, maliyeti "
+    "eklenir.\n\nAyak iki durumda da fişte görünmez.")
 
 
 def _parca_sec(s: dict, onek: str, adet: int, bagli: list, ayaklar: list, iade: bool) -> None:
@@ -82,7 +87,7 @@ def _parca_sec(s: dict, onek: str, adet: int, bagli: list, ayaklar: list, iade: 
 
     sec = st.selectbox("🔗 Ayak" + (" *" if bagli else ""), sira, index=None, key=key,
                        format_func=ad, placeholder="Ayağı seçin…",
-                       on_change=lambda: st.session_state.pop(akey, None))
+                       on_change=lambda: st.session_state.pop(akey, None), help=AYAK_NOTU)
     if sec not in smap:
         s["parca_id"] = "" if sec == PARCASIZ else None
         return
