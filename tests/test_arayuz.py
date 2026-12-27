@@ -1114,11 +1114,11 @@ def test_satista_birlikte_dusen_parca(at):
     at.number_input(key=f"sat_adet_{sandalye}").set_value(2).run()
     _hatasiz(at)
     assert _dugme(at, "Satışı kaydet").disabled          # parça seçilmeden kaydedilmez
-    at.button_group(key=f"sat_parca_{sandalye}").set_value(krom).run()
+    at.selectbox(key=f"sat_parca_{sandalye}").set_value(krom).run()
     assert any("yetmiyor" in w.value for w in at.warning)
     at.selectbox(key="sat_odeme_sekli").set_value("HAVALE").run()
     assert not _dugme(at, "Satışı kaydet").disabled      # yetmese de engellenmez
-    at.button_group(key=f"sat_parca_{sandalye}").set_value(siyah).run()
+    at.selectbox(key=f"sat_parca_{sandalye}").set_value(siyah).run()
     _dugme(at, "Satışı kaydet").click().run()
     _hatasiz(at)
     assert stok.stok_adedi(R, sandalye) == 8
@@ -1126,6 +1126,32 @@ def test_satista_birlikte_dusen_parca(at):
     iid = R.read(schema.ISLEMLER)[-1]["islem_id"]
     assert [x["varyant_id"] for x in R.read(schema.ISLEM_SATIRLARI)
             if x["islem_id"] == iid] == [sandalye]       # fişte yalnızca sandalye
+
+
+def test_satista_bagli_olmayan_ayak_secilir_onizlemede_gorunmez(at):
+    from services import parca
+    from tests.yardimci import K
+    R = at.session_state["repo"]
+    masa = stok.urun_ekle_tam(R, K, ad="Ayaklı masa X", satis_fiyat=5000, acilis_stogu=5)
+    ayak = stok.urun_ekle_tam(R, K, ad="Masa ayağı X", acilis_stogu=9)
+    at.switch_page("views/islem_gir.py").run()
+    m = next(c for c in R.read(schema.CARILER) if c["tip"] == "MUSTERI")
+    at.selectbox(key="sat_musteri").set_value(m["cari_id"]).run()
+    _urun_sec(at, "sat_", masa)
+    at.selectbox(key="sat_odeme_sekli").set_value("NAKIT").run()
+    kutu = at.selectbox(key=f"sat_parca_{masa}")
+    assert kutu.value == "YOK" and not _dugme(at, "Satışı kaydet").disabled   # isteğe bağlı
+    assert not any("Ayaklı masa" in o for o in kutu.options)
+    kutu.set_value(ayak).run()
+    at.number_input(key=f"sat_padet_{masa}").set_value(2).run()
+    _hatasiz(at)
+    onizleme = [h.proto.body for h in at.get("html") if "Ayaklı masa X" in h.proto.body]
+    assert onizleme and not any("Masa ayağı" in h for h in onizleme)
+    _dugme(at, "Satışı kaydet").click().run()
+    _hatasiz(at)
+    assert stok.stok_adedi(R, masa) == 4 and stok.stok_adedi(R, ayak) == 7
+    uid = next(v.urun_id for v in stok.varyant_listesi(R) if v.varyant_id == masa)
+    assert [b.adet for b in parca.baglar(R, uid)] == [2]     # sonraki satışta hazır gelir
 
 
 def test_stok_acik_giris(at):

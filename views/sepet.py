@@ -57,36 +57,42 @@ def sepetten_cikar(skey: str, onek: str, vid: str) -> None:
     st.session_state.pop(f"{onek}adet_{vid}", None)
     st.session_state.pop(f"{onek}fiyat_{vid}", None)
     st.session_state.pop(f"{onek}parca_{vid}", None)
+    st.session_state.pop(f"{onek}padet_{vid}", None)
 
 
-PARCASIZ = "YOK"   # "Birlikte düşen parça" seçiminde parça verilmedi
+PARCASIZ = "YOK"   # ayak kutusunda "Ayaksız"
 
 
-def _parca_sec(s: dict, onek: str, adet: int, secenek: list, iade: bool) -> None:
-    """Kartta birlikte düşen (iadede geri gelen) parçanın seçimi; s["parca_id"]:
-    None = henüz seçilmedi, "" = parçasız."""
-    key = f"{onek}parca_{s['varyant_id']}"
-    smap = {o.varyant.varyant_id: o for o in secenek}
-    if st.session_state.get(key) not in (*smap, PARCASIZ):
-        st.session_state[key] = next(iter(smap)) if len(smap) == 1 else None
-    tek_urun = len({o.varyant.urun_id for o in secenek}) == 1
+def _parca_sec(s: dict, onek: str, adet: int, bagli: list, ayaklar: list, iade: bool) -> None:
+    """Kartta ürünle birlikte verilen (iadede geri gelen) ayağın seçimi; s["parca_id"]:
+    None = henüz seçilmedi, "" = ayaksız. Ürüne daha önce bağlanmış ayaklar listede öndedir
+    ve seçim zorunludur; hiç bağlanmamışsa kutu "Ayaksız" gelir."""
+    vid = s["varyant_id"]
+    key, akey = f"{onek}parca_{vid}", f"{onek}padet_{vid}"
+    smap = {o.varyant.varyant_id: o for o in [*ayaklar, *bagli]}   # bağlı olanın adedi geçerli
+    sira = [o.varyant.varyant_id for o in bagli]
+    sira += [PARCASIZ] + [i for i in smap if i not in sira]
+    if st.session_state.get(key) not in sira:
+        st.session_state[key] = PARCASIZ if not bagli else sira[0] if len(bagli) == 1 else None
+        st.session_state.pop(akey, None)
 
     def ad(i):
-        if i == PARCASIZ:
-            return "Parçasız"
-        v = smap[i].varyant
-        return f"{v.renk if tek_urun and v.renk else kisa_ad(v)} ({v.stok})"
+        return ("Ayaksız" if i == PARCASIZ else
+                f"{kisa_ad(smap[i].varyant)} (Stok: {smap[i].varyant.stok})" if i in smap else str(i))
 
-    baslik = secenek[0].varyant.urun_ad if tek_urun else "Birlikte verilen parça"
-    sec = st.pills(f"🔗 {baslik} *", [*smap, PARCASIZ], key=key, format_func=ad)
-    if sec in smap:
-        s["parca_id"] = sec
-        st.caption(f"{adet * smap[sec].adet} adet stok" + ("a döner" if iade else "tan düşer")
-                   + " · fişte görünmez")
-    else:
+    sec = st.selectbox("🔗 Ayak" + (" *" if bagli else ""), sira, index=None, key=key,
+                       format_func=ad, placeholder="Ayağı seçin…",
+                       on_change=lambda: st.session_state.pop(akey, None))
+    if sec not in smap:
         s["parca_id"] = "" if sec == PARCASIZ else None
-        if sec is None:
-            st.caption(":orange[Hangisi olduğunu seçin.]")
+        return
+    st.session_state.setdefault(akey, smap[sec].adet)
+    a1, a2 = st.columns(2, vertical_alignment="bottom")
+    with a1:
+        n = int(st.number_input("1 üründe kaç ayak", min_value=1, step=1, format="%d", key=akey))
+    a2.markdown(f"**{adet * n} ayak** stok" + ("a döner" if iade else "tan düşer")
+                + "  \n:gray[Fişte görünmez]")
+    s["parca_id"], s["parca_adet"] = sec, n
 
 
 def parca_eksik(satirlar: list[dict]) -> bool:
@@ -97,13 +103,11 @@ def parca_eksik(satirlar: list[dict]) -> bool:
 def parca_uyarisi(satirlar: list[dict]) -> None:
     """Parça stoğu yetmiyorsa uyarır (kaydı engellemez)."""
     vmap = {v.varyant_id: v for v in _aktifler()}
-    secenek = parca.secenekler(repo())
     gereken: dict[str, int] = {}
     for s in satirlar:
         if s.get("parca_id"):
-            o = next(o for o in secenek[vmap[s["varyant_id"]].urun_id]
-                     if o.varyant.varyant_id == s["parca_id"])
-            gereken[s["parca_id"]] = gereken.get(s["parca_id"], 0) + int(s["adet"]) * o.adet
+            gereken[s["parca_id"]] = (gereken.get(s["parca_id"], 0)
+                                      + int(s["adet"]) * int(s["parca_adet"]))
     for vid, n in gereken.items():
         v = vmap[vid]
         n += sum(int(s["adet"]) for s in satirlar if s["varyant_id"] == vid)
@@ -117,7 +121,7 @@ def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool,
     """Satış/alış faturası sepeti: her ürün bir kart (ad, depodaki adet, −/+ adet,
     birim fiyat, tutar, ✕). "Sepete ekle" düğmesi yoktur.
 
-    parcali: "satis" / "iade" ise ürüne bağlı parça (ör. bacak) kartta seçilir.
+    parcali: "satis" / "iade" ise ürünle verilen ayak kartta seçilir.
     fiyatsiz: yalnızca adet sorulur (açıktan giriş/çıkış)."""
     satirlar: list[dict] = st.session_state.setdefault(skey, [])
     aktifler = _aktifler()
@@ -166,6 +170,8 @@ def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool,
 
     tum = {v.varyant_id: v for v in stok.varyant_listesi(repo())}
     parcalar = parca.secenekler(repo()) if parcali else {}
+    ayaklar = parca.ayaklar(repo()) if parcali else []
+    ayak_urunleri = {o.varyant.urun_id for o in ayaklar}
     eksi_izni = ayarlar.oku(repo()).eksi_stok_izni
     for s in satirlar:
         vid = s["varyant_id"]
@@ -195,6 +201,10 @@ def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool,
             if stok_uyarisi and v and adet > v.stok and not eksi_izni:
                 st.warning(f"Yetersiz stok: depoda {v.stok} adet var.")
             s.pop("parca_id", None)
-            if parcali and v and parcalar.get(v.urun_id):
-                _parca_sec(s, onek, adet, parcalar[v.urun_id], parcali == "iade")
+            s.pop("parca_adet", None)
+            if v and ayaklar and v.urun_id not in ayak_urunleri:   # ayağın kendisine sorulmaz
+                _parca_sec(s, onek, adet, parcalar.get(v.urun_id, []), ayaklar, parcali == "iade")
+    if parcali and not ayaklar:
+        st.caption("🔗 Ayak seçebilmek için önce Stok > Yeni ürün'den ayağı ekleyin "
+                   "(ör. \"Sandalye ayağı\").")
     return satirlar

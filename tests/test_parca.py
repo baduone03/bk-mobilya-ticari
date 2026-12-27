@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from core import schema
-from services import cari, dokum, fatura_iade, iptal, parca, satis, stok
+from services import cari, dokum, fatura_iade, iptal, parca, rapor, satis, stok
 from services.ortak import IsKuraliHatasi
 from tests.yardimci import K, musteri
 
@@ -69,3 +69,42 @@ def test_parcasiz_satis_ve_bag_yonetimi(ortam):
     assert parca.baglar(repo) == [] and len(repo.read(schema.URUN_PARCALARI)) == 1
     with pytest.raises(IsKuraliHatasi, match="bağlı değil"):
         _sat(repo, m, s, 1, v["Siyah"].varyant_id)
+
+
+def test_parca_maliyeti_kara_girer_iadede_duser(ortam):
+    repo, s, v, m = ortam
+    siyah = v["Siyah"]
+    stok.urun_duzenle(repo, K, siyah.varyant_id, ad="Bacak", renk="Siyah", alis_fiyat="50.25")
+    donem = (date(2020, 1, 1), date(2099, 1, 1))
+    _sat(repo, m, s, 6, siyah.varyant_id)            # maliyet 500 + 4 × 50,25 = 701
+    assert rapor.donem_ozeti(repo, *donem).maliyet == 6 * 701
+    _sat(repo, m, s, 1)                              # parçasız: yalnızca ürün
+    _sat(repo, m, s, 1, v["Krom"].varyant_id)        # alış fiyatı boş parça maliyet eklemez
+    assert rapor.donem_ozeti(repo, *donem).maliyet == 6 * 701 + 1000
+    fatura_iade.satis_iade(repo, K, cari_id=m, satirlar=[
+        {"varyant_id": s, "adet": 2, "birim_fiyat": 900, "parca_id": siyah.varyant_id}])
+    assert rapor.donem_ozeti(repo, *donem).maliyet == 4 * 701 + 1000
+    assert [u.ad for u in rapor.favoriler(repo, *donem).urunler] == ["Sandalye"]
+
+
+def test_bagli_olmayan_ayak_satista_secilir_ve_hatirlanir(ortam):
+    repo, s, v, m = ortam
+    masa = stok.urun_ekle_tam(repo, K, ad="Masa", alis_fiyat=3000, acilis_stogu=5)
+    ayak = stok.urun_ekle_tam(repo, K, ad="Masa ayağı", alis_fiyat=100, acilis_stogu=20)
+    stok.urun_ekle_tam(repo, K, ad="Demir ayaklı masa")
+    assert {o.varyant.urun_ad: o.adet for o in parca.ayaklar(repo)} == {"Bacak": 4, "Masa ayağı": 1}
+
+    def sat(n):
+        return satis.acik_hesap_satis(repo, K, cari_id=m, vade=date(2027, 1, 1), satirlar=[
+            {"varyant_id": masa, "adet": 2, "birim_fiyat": 6000, "parca_id": ayak, "parca_adet": n}])
+    iid = sat(3)
+    assert stok.stok_adedi(repo, ayak) == 14
+    [satir] = [x for x in repo.read(schema.ISLEM_SATIRLARI) if x["islem_id"] == iid]
+    assert (satir["varyant_id"], satir["birim_maliyet"]) == (masa, 3300)
+    uid = next(x.urun_id for x in stok.varyant_listesi(repo) if x.varyant_id == masa)
+    assert [b.adet for b in parca.baglar(repo, uid)] == [3]
+    sat(4)                                                    # adet değişince bağ güncellenir
+    assert [b.adet for b in parca.baglar(repo, uid)] == [4]
+    assert len(repo.read(schema.URUN_PARCALARI)) == 2
+    iptal.iptal_et(repo, K, iid, "")
+    assert stok.stok_adedi(repo, ayak) == 12
