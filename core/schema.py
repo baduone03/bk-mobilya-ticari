@@ -153,7 +153,8 @@ AYAR_FIS_NO_SIFIRLAMA = {"SATIS": "fis_no_sifirlama", "ALIS": "fis_no_sifirlama_
 # Satış ekranında seçilen, fişte yazan ödeme şekli. Yalnızca bilgi: kasa/banka/kart
 # hareketi yazmaz, satış yine açık hesaptır (para gelince Tahsilat girilir).
 FIS_ODEME_SEKILLERI = {"NAKIT": "Nakit", "HAVALE": "Banka havale/EFT",
-                       "KK_TAKSITLI": "K.K/Taksitli"}
+                       "KK_TAKSITLI": "K.K/Taksitli",
+                       "KARMA": "Karma (Nakit + K.K)"}
 # "Kredi kartı" ve "Taksitli" seçenekten kaldırıldı (kullanıcı isteği); onlarla kaydedilmiş
 # fişte adları kalır
 FIS_ODEME_ADLARI = {**FIS_ODEME_SEKILLERI, "KREDI_KARTI": "Kredi kartı", "TAKSITLI": "Taksitli"}
