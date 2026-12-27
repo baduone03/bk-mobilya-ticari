@@ -4,22 +4,29 @@ CLAUDE.md §5 BİRLİKTE DÜŞEN PARÇA:
 - Bağ ürün kaydındadır (tüm renkler için ortak): ürün → parça ürünü + 1 üründe kaç adet.
   Bir ürüne birden çok parça ürünü bağlanabilir; satışta bunların aktif renklerinden BİRİ
   seçilir (`parca_id`), hiçbiri seçilmezse parça düşmez.
+- Satışta bağlı olmayan bir ayak da adediyle (`parca_adet`) seçilebilir; seçim ürüne
+  bağlanır ve sonraki satışta hazır gelir (`secimleri_hatirla`).
 - Parça yalnızca `stok_hareketleri`'ne (tip PARCA) yazılır; `islem_satirlari`'na YAZILMAZ.
-  Bu yüzden fişte, PDF'te, cari ekstresinde ve raporlarda görünmez, tutarı/maliyeti yoktur
-  (ürünün alış fiyatı parçayı içerir).
+  Bu yüzden fişte, PDF'te, cari ekstresinde ve raporlarda ayrı kalem olarak görünmez.
+- Parçanın maliyeti ürünün `birim_maliyet`ine eklenir (parça alış fiyatı × 1 üründe kaç
+  adet); parçanın alış fiyatı 0 ise ürünün alış fiyatı parçayı içeriyor demektir.
 - Parça stoğu yetmezse kayıt ENGELLENMEZ (ekranda uyarı), stok eksiye düşer.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from decimal import Decimal
 
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
 from services import stok
 from services.ortak import (
-    IsKuraliHatasi, SatirGirdisi, YazmaPaketi, aktif_mi, kilitli, log_satiri, metin, tamsayi,
+    SIFIR, IsKuraliHatasi, SatirGirdisi, YazmaPaketi, aktif_mi, kilitli, log_satiri, metin,
+    tamsayi,
 )
+from utils.para import yuvarla
 
 
 @dataclass
@@ -35,6 +42,11 @@ class ParcaBagi:
 class ParcaSecenegi:
     varyant: stok.VaryantSatiri
     adet: int          # 1 üründe kaç adet
+
+    @property
+    def maliyet(self) -> Decimal:
+        """1 ürüne düşen parça maliyeti."""
+        return yuvarla(self.varyant.alis_fiyat * self.adet)
 
 
 def baglar(repo: Repo, urun_id: str | None = None) -> list[ParcaBagi]:
@@ -96,23 +108,72 @@ def parca_kaldir(repo: Repo, kullanici: str, parca_id: str) -> None:
     p.yaz(repo)
 
 
+# Adında bu sözcükler geçen ürün satışta ayak olarak önerilir ("Ayaklı masa", "Demir masa" değil)
+_AYAK_ADI = re.compile(r"\b(aya(k|ğı|klar|kları)|baca(k|ğı|klar|kları)|demir(i|ler|leri))\b|\bdemir$")
+
+
+def ayaklar(repo: Repo) -> list[ParcaSecenegi]:
+    """Satışta ayak olarak seçilebilecek tüm aktif ürünler: bir ürüne bağlı olanlar ve adından
+    ayak/bacak/demir olduğu anlaşılanlar. `adet`: başka üründe kayıtlı adet, yoksa 1."""
+    kayitli = {b.parca_urun_id: b.adet for b in baglar(repo)}
+    return [ParcaSecenegi(v, kayitli.get(v.urun_id, 1))
+            for v in stok.varyant_listesi(repo, sadece_aktif=True)
+            if v.urun_id in kayitli
+            or _AYAK_ADI.search(v.urun_ad.replace("I", "ı").replace("İ", "i").lower().strip())]
+
+
+def _secilenler(repo: Repo, girdiler: list[SatirGirdisi]) -> list[ParcaSecenegi | None]:
+    """Her satırda seçilen parça (yoksa None). Ürüne bağlı olmayan parça ancak adediyle
+    (`parca_adet`) birlikte verilirse kabul edilir."""
+    if not any(s.parca_id for s in girdiler):
+        return [None] * len(girdiler)
+    vmap = {v.varyant_id: v for v in stok.varyant_listesi(repo)}
+    secenek = secenekler(repo)
+    sonuc: list[ParcaSecenegi | None] = []
+    for s in girdiler:
+        if not s.parca_id:
+            sonuc.append(None)
+            continue
+        urun, v = vmap.get(s.varyant_id), vmap.get(s.parca_id)
+        uid = urun.urun_id if urun else ""
+        o = next((x for x in secenek.get(uid, []) if x.varyant.varyant_id == s.parca_id), None)
+        if s.parca_adet and v is not None and not v.silindi and v.urun_id != uid:
+            o = ParcaSecenegi(v, s.parca_adet)
+        if o is None:
+            raise IsKuraliHatasi("Seçilen parça bu ürüne bağlı değil; parçayı yeniden seçin.")
+        sonuc.append(o)
+    return sonuc
+
+
+def secimleri_hatirla(repo: Repo, p: YazmaPaketi, girdiler: list[SatirGirdisi]) -> None:
+    """Satışta seçilen ayağı ürüne bağlar (adedi değiştiyse günceller): sonraki satışta hazır gelir."""
+    vmap = {v.varyant_id: v for v in stok.varyant_listesi(repo)}
+    istenen = {(vmap[s.varyant_id].urun_id, o.varyant.urun_id): o.adet
+               for s, o in zip(girdiler, _secilenler(repo, girdiler)) if o}
+    mevcut = {(b.urun_id, b.parca_urun_id): b for b in baglar(repo)} if istenen else {}
+    for (uid, puid), n in istenen.items():
+        b = mevcut.get((uid, puid))
+        if b is None:
+            p.ekle(schema.URUN_PARCALARI, {
+                "parca_id": yeni_id("urun_parca"), "urun_id": uid, "parca_urun_id": puid,
+                "adet": n, "aktif": 1})
+        elif b.adet != n:
+            p.guncelle(schema.URUN_PARCALARI, b.parca_id, {"adet": n})
+
+
+def ek_maliyetler(repo: Repo, girdiler: list[SatirGirdisi]) -> list[Decimal]:
+    """Satır başına, 1 ürünün maliyetine eklenecek parça maliyeti."""
+    return [o.maliyet if o else SIFIR for o in _secilenler(repo, girdiler)]
+
+
 def hareketleri_ekle(repo: Repo, p: YazmaPaketi, girdiler: list[SatirGirdisi], *, yon: int,
                      tarih: str, islem_id: str) -> None:
     """Satırlarda seçilen parçaların stok hareketlerini pakete ekler (yon: −1 satış,
     +1 satış iadesi). Aynı parça tek harekette toplanır."""
-    if not any(s.parca_id for s in girdiler):
-        return
-    urun = {v.varyant_id: v.urun_id for v in stok.varyant_listesi(repo)}
-    secenek = secenekler(repo)
     toplam: dict[str, int] = {}
-    for s in girdiler:
-        if not s.parca_id:
-            continue
-        o = next((x for x in secenek.get(urun.get(s.varyant_id, ""), [])
-                  if x.varyant.varyant_id == s.parca_id), None)
-        if o is None:
-            raise IsKuraliHatasi("Seçilen parça bu ürüne bağlı değil; parçayı yeniden seçin.")
-        toplam[s.parca_id] = toplam.get(s.parca_id, 0) + s.adet * o.adet
+    for s, o in zip(girdiler, _secilenler(repo, girdiler)):
+        if o:
+            toplam[s.parca_id] = toplam.get(s.parca_id, 0) + s.adet * o.adet
     for vid, n in toplam.items():
         p.ekle(schema.STOK_HAREKETLERI, {
             "hareket_id": yeni_id("stok_hareket"), "tarih": tarih, "varyant_id": vid,

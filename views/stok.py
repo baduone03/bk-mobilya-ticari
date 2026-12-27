@@ -328,6 +328,28 @@ with tab_duzenle:
                     if p2.button("✕", key=f"parca_sil_{b.parca_id}", help="Kaldır"):
                         kaydet("parca_kaldir", lambda b=b: parca.parca_kaldir(R, K, b.parca_id),
                                basari=f"{b.parca_ad} kaldırıldı.")
+            secili = parca.secenekler(R).get(v.urun_id, [])
+            if secili:   # kâr hesabında kullanılacak maliyet: ürün + parça
+                with st.container(border=True):
+                    st.markdown("**1 adet satılınca maliyet**")
+                    gorulen = set()
+                    for o in secili:
+                        anahtar = (o.varyant.urun_id, o.varyant.alis_fiyat)
+                        if anahtar in gorulen:
+                            continue   # aynı fiyatlı renkler tek satır
+                        gorulen.add(anahtar)
+                        renkler = [x.varyant.renk for x in secili if x.varyant.renk and
+                                   (x.varyant.urun_id, x.varyant.alis_fiyat) == anahtar]
+                        ad = o.varyant.urun_ad + (f" ({', '.join(renkler)})" if renkler else "")
+                        if o.varyant.alis_fiyat:
+                            st.markdown(
+                                f"{ad}  \n{tl(v.alis_fiyat)} + {o.adet} × "
+                                f"{tl(o.varyant.alis_fiyat)} = **{tl(v.alis_fiyat + o.maliyet)}**")
+                        else:
+                            st.markdown(f"{ad}  \n:orange[Alış fiyatı girilmemiş; maliyet "
+                                        f"{tl(v.alis_fiyat)} sayılır.]")
+                    st.caption(f"{v.urun_ad} alış fiyatı parçasız hali olmalı; yoksa parça "
+                               "iki kez sayılır.")
             pmap = {uid: str(x["ad"]) for uid, x in urun_kayitlari.items() if uid != v.urun_id}
             pv = st.session_state.setdefault("parca_surum", 0)
             p_urun = st.selectbox("Parça", list(pmap), index=None, format_func=pmap.get,

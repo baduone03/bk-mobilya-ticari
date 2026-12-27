@@ -3,7 +3,8 @@
 CLAUDE.md §5 SATIŞ:
 1. Satırlar: varyant, adet, birim fiyat (varsayılan satis_fiyat). İndirim tutar olarak.
 2. Adet > mevcut stok ise kayıt ENGELLENİR (eksi stok izni yoksa).
-3. Her satır için stok_hareketleri −adet; birim_maliyet = o anki alis_fiyat.
+3. Her satır için stok_hareketleri −adet; birim_maliyet = o anki alis_fiyat (+ birlikte
+   düşen parçanın maliyeti).
 4. PEŞİN: kasa + toplam. TAKSİTLİ/AÇIK HESAP: müşteri zorunlu, cari borç + toplam,
    peşinat kasaya ve cari alacağa, kalan taksitlere.
 5. Teslimat istenirse teslimatlar kaydı açılır.
@@ -124,11 +125,11 @@ def _satis_paketi(repo: Repo, kullanici: str, *, girdiler: list[SatirGirdisi],
         "iptal": 0, "vade_gun": vade_gun or "",
         "fis_odeme_sekli": fis_odeme_sekli,
     })
-    for s in girdiler:
+    for s, ek in zip(girdiler, parca.ek_maliyetler(repo, girdiler)):
         p.ekle(schema.ISLEM_SATIRLARI, {
             "satir_id": yeni_id("satir"), "islem_id": islem_id,
             "varyant_id": s.varyant_id, "adet": s.adet, "birim_fiyat": s.birim_fiyat,
-            "birim_maliyet": varyantlar[s.varyant_id].alis_fiyat,  # anlık görüntü
+            "birim_maliyet": varyantlar[s.varyant_id].alis_fiyat + ek,  # anlık görüntü (+ parça)
         })
         p.ekle(schema.STOK_HAREKETLERI, {
             "hareket_id": yeni_id("stok_hareket"), "tarih": tarih,
@@ -136,6 +137,7 @@ def _satis_paketi(repo: Repo, kullanici: str, *, girdiler: list[SatirGirdisi],
             "tip": "SATIS",
         })
     parca.hareketleri_ekle(repo, p, girdiler, yon=-1, tarih=tarih, islem_id=islem_id)
+    parca.secimleri_hatirla(repo, p, girdiler)
     if teslimat is not None:
         p.ekle(schema.TESLIMATLAR, _teslimat_kaydi(teslimat, islem_id, musteri))
     return islem_id, p

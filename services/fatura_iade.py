@@ -3,7 +3,7 @@ tedarikçiye geri gönderdik).
 
 CLAUDE.md §5 FATURA İADE:
 - SATIŞ İADE (SATIS_IADE, önek SIA): müşteri zorunlu; her satır stok + adet;
-  `birim_maliyet` = o anki alış fiyatı (raporda kârdan düşmek için); müşteriye cari
+  `birim_maliyet` = o anki alış fiyatı + parça maliyeti (raporda kârdan düşmek için); müşteriye cari
   ALACAK + toplam (borcu azalır). Kasa hareketi YAZILMAZ (`odeme_hesabi` = YOK);
   para geri verilirse ayrıca kaydedilir. Taksitlere dokunmaz.
 - ALIŞ İADE (ALIS_IADE, önek AIA): tedarikçi zorunlu; her satır stok − adet (stok
@@ -51,11 +51,13 @@ def _paket(repo: Repo, kullanici: str, *, tip: str, cari: dict, girdiler, varyan
         "odeme_hesabi": "YOK", "aciklama": metin(aciklama), "kullanici": kullanici,
         "iptal": 0,
     })
-    for s in girdiler:
+    ekler = parca.ek_maliyetler(repo, girdiler) if satis_iade else [SIFIR] * len(girdiler)
+    for s, ek in zip(girdiler, ekler):
         p.ekle(schema.ISLEM_SATIRLARI, {
             "satir_id": yeni_id("satir"), "islem_id": islem_id,
             "varyant_id": s.varyant_id, "adet": s.adet, "birim_fiyat": s.birim_fiyat,
-            "birim_maliyet": varyantlar[s.varyant_id].alis_fiyat if satis_iade else s.birim_fiyat,
+            "birim_maliyet": (varyantlar[s.varyant_id].alis_fiyat + ek if satis_iade
+                              else s.birim_fiyat),
         })
         p.ekle(schema.STOK_HAREKETLERI, {
             "hareket_id": yeni_id("stok_hareket"), "tarih": tarih,
