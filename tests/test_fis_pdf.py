@@ -200,6 +200,7 @@ def test_satis_fisinde_odeme_vadesi(repo, monkeypatch):
     repo.uygula({}, [("islemler", vadeli, {"fis_odeme_sekli": "KREDI_KARTI"})])
     assert "7 gün / Kredi kartı" in fis(vadeli)
     assert "7 gün / K.K/Taksitli" in fis(sat(10, vade_gun=7, fis_odeme_sekli="KK_TAKSITLI"))
+    assert "7 gün / Karma (Nakit + K.K)" in fis(sat(10, vade_gun=7, fis_odeme_sekli="KARMA"))
     assert "05.01.2027" in fis(vadeli) and "Lütfen dikkatle okuyunuz." in fis(vadeli)
     assert "dikkatle" not in fis(eski)
     assert "vade" not in fis(eski).lower()
