@@ -277,3 +277,19 @@ def test_tahsilat_onizlemesi_pdf_ile_ayni(repo):
         assert etiket in html and _bakiye_etiketi(i.bakiye, True)[1] in html
         assert "TAHSİLAT" in html and "Bu tahsilat" in html and tl(tutar) in html
         assert "<table" not in html and "Ali <b>" not in html and "vade" not in html.lower()
+
+
+def test_tahsilat_fisinde_nereden_alindigi(repo):
+    """Fişte "Tahsilat / QNBpay"; komisyon ve banka adı müşteriye giden fişte yazmaz."""
+    from services import banka, cari, dokum, tahsilat
+
+    m = cari.cari_ekle(repo, "t", tip="MUSTERI", ad="Ali")
+    b = banka.banka_ekle(repo, "t", ad="Örnekbank")
+    for hesap, bid, ad in (("NAKIT", "", "Kasa"), ("BANKA", b, "Banka"), ("POS", b, "QNBpay")):
+        s = tahsilat.tahsilat(repo, "t", cari_id=m, tutar=100, odeme_hesabi=hesap, banka_id=bid,
+                              komisyon_orani=10 if hesap == "POS" else 0)
+        d, i = dokum.islem_ozeti(repo, m, s.islem_id)
+        assert i.fis_adi == dokum.tahsilat_adi(hesap) == f"Tahsilat / {ad}"
+        html = dokum.fis_html(d, i)
+        assert i.fis_adi in html and "Örnekbank" not in html and "omisyon" not in html
+    assert dokum.tahsilat_adi("CARI") == "Tahsilat"

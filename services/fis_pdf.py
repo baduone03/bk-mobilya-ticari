@@ -178,7 +178,7 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
     pdf.set_fill_color(*_VURGU_ACIK)
     pdf.set_font("DejaVu", "B", 12)
     pdf.set_text_color(*_VURGU)
-    pdf.cell(genislik * 0.6, 9, "  Toplam" if i.urunler else f"  {i.tip_ad}", fill=True)
+    pdf.cell(genislik * 0.6, 9, "  Toplam" if i.urunler else f"  {i.fis_adi or i.tip_ad}", fill=True)
     pdf.cell(genislik * 0.4, 9, f"{tl(i.toplam)}  ", align="R", fill=True,
              new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(0, 0, 0)
@@ -254,11 +254,12 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
 def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
                   tip: str = "SATIS", pesin: bool = False, fis_no: str = "",
                   vade_gun: int = 0, odeme_sekli: str = "", tutar=None,
-                  aktarim: list[tuple[str, str]] = ()) -> str:
+                  aktarim: list[tuple[str, str]] = (), serit_adi: str = "") -> str:
     """Kaydedilmemiş satış / alış / iade / tahsilatın fiş önizlemesi: PDF fişiyle aynı düzen ve aynı
     bilgiler. Hiçbir kayıt yazmaz; `onceki` carinin şu anki bakiyesidir. Peşin alışta
     hesap değişmediği için PDF'teki gibi hesap durumu yazılmaz. Tahsilatta ürün yoktur,
-    `tutar` verilir; cariye aktarılıyorsa `aktarim` (dokum.aktarim_bilgisi) de yazar."""
+    `tutar` verilir; cariye aktarılıyorsa `aktarim` (dokum.aktarim_bilgisi) de yazar.
+    `serit_adi`: tutar şeridindeki ad ("Tahsilat / QNBpay", dokum.tahsilat_adi)."""
     musteri = tip in ("SATIS", "SATIS_IADE", "TAHSILAT")
     borc_yazar = tip in ("SATIS", "ALIS_IADE")   # cari borç; diğerleri cari alacak
     ad = schema.ISLEM_TIP_ADLARI[tip]
@@ -302,7 +303,7 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
         + ("<table style='width:100%;border-collapse:collapse;font-size:.8rem;"
            f"margin:0 0 .5rem 0'><tr style='background:{acik}'>{basliklar}</tr>{satirlar}</table>"
            if urunler else "")
-        + serit("Toplam" if urunler else ad, tl(toplam),
+        + serit("Toplam" if urunler else serit_adi or ad, tl(toplam),
                 f"background:{acik};color:{vurgu};font-weight:700;font-size:1rem;"
                 "margin-bottom:.5rem;")
         + "".join(f"<div style='display:flex;justify-content:space-between;gap:.8rem;"
