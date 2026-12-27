@@ -191,7 +191,7 @@ def test_fis_sade(repo, cem):
     d, i = dokum.islem_ozeti(repo, cem["m"], cem["taks"])
     fis = dokum.fis_html(d, i)
     # Ne, ne zaman, ne kadar var; işlem no, taksit/vade, telefon yok
-    assert "Satış fişi" in fis and "1.400,00" in fis and dokum.FIS_NOTU in fis
+    assert "Satış fişi" in fis and "1.400,00" in fis and "yerine geçmez" not in fis
     assert cem["taks"] not in fis and "Taksit" not in fis and "Vade" not in fis
     assert "05321112233" not in fis
     assert dokum.fis_dosya_adi(d, i).isascii()

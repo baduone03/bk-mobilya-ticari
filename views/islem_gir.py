@@ -274,7 +274,7 @@ def cari_sec(etiket: str, cmap: dict, key: str, ad: str, urun_key: str,
 
     Seçilince liste kapanır, yerine tek kart kalır (ad, borç, "Değiştir") ve ekran ürün
     kutusuna kayar. "Değiştir" sepeti ve girilenleri silmez; yenisi seçilene ya da
-    vazgeçilene kadar eski cari geçerlidir (kaydet pasif)."""
+    vazgeçilene kadar eski cari geçerlidir (kaydet pasif). "✕" cariyi kaldırır, sepet durur."""
     secili_key, degis_key, git_key = f"{key}_secili", f"{key}_degis", f"_git_{ad}"
     g = st.session_state
 
@@ -286,16 +286,21 @@ def cari_sec(etiket: str, cmap: dict, key: str, ad: str, urun_key: str,
     def degistir(acik: bool):
         g[key], g[degis_key] = None, acik
 
+    def kaldir():
+        g[key], g[secili_key], g[degis_key] = None, None, False
+
     secili = g.get(secili_key)
     if secili not in cmap:
         secili = None
     degisiyor = bool(secili and g.get(degis_key))
     if secili and not degisiyor:
         with st.container(border=True, key=f"carikart_{ad}"):
-            c1, c2 = st.columns([5, 2], vertical_alignment="center")
+            c1, c2, c3 = st.columns([8, 4, 2], vertical_alignment="center")
             c1.markdown(f"**{cmap[secili].ad}**  \n{borc_satiri(cari.bakiye(R, secili))}")
             with c2:
                 genis_dugme("Değiştir", key=f"degistir_{ad}", on_click=degistir, args=(True,))
+            c3.button("✕", key=f"cari_kaldir_{ad}", help=f"{etiket} seçimini kaldır",
+                      on_click=kaldir)
         # Sepette ürün varken cari değiştirildiyse ekran yerinde kalır
         if g.pop(git_key, False) and not g.get(f"sepet_{ad}"):
             kutuya_git(urun_key)
@@ -308,7 +313,9 @@ def cari_sec(etiket: str, cmap: dict, key: str, ad: str, urun_key: str,
         genis_dugme(f"Vazgeç, {cmap[secili].ad} kalsın", key=f"degisme_{ad}",
                     on_click=degistir, args=(False,))
     else:
-        st.caption(bos_not)
+        n = len(g.get(f"sepet_{ad}") or [])
+        st.caption(f"Sepetteki {n} ürün duruyor; {etiket.lower()} seçince geri gelir."
+                   if n else bos_not)
     return secili, degisiyor
 
 
@@ -447,7 +454,6 @@ def fatura_ozeti_sayfasi(cari_id: str, islem_id: str, *, alis_mi: bool = False) 
 
     pdf_paylas(fis_pdf.fis_pdf(d, i), fis_pdf.fis_pdf_adi(d, i), f"{onek}_pdf",
                telefon=d.telefon)
-    st.caption("Fiş bilgi amaçlıdır; fatura yerine geçmez.")
     genis_dugme(**yeni)
 
 

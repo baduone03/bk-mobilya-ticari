@@ -636,7 +636,6 @@ def hesap_hareketleri(repo: Repo, cari_id: str, baslangic: date | None = None,
 # ---------------------------------------------------------------------------
 ALISVERIS_TIPLERI = ("SATIS", "ALIS", "SATIS_IADE", "ALIS_IADE")
 IADE_TIPLERI = ("SATIS_IADE", "ALIS_IADE")
-FIS_NOTU = "Bilgi amaçlıdır; fatura yerine geçmez."
 
 
 def alisverisler(repo: Repo, cari_id: str) -> tuple[Dokum, list[DokumIslemi]]:
@@ -700,7 +699,7 @@ def fis_html(d: Dokum, i: DokumIslemi) -> str:
         p.append(f"<table class='ozet'><tr><td class='buyuk'>{_e(i.tip_ad)}</td>"
                  f"<td class='s buyuk'>{tl(i.toplam)}</td></tr></table>")
     p.append("</div>")
-    p.append(f"<div class='alt'>{_e(FIS_NOTU)}</div></body></html>")
+    p.append("</body></html>")
     return "".join(p)
 
 
