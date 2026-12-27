@@ -294,7 +294,7 @@ def test_tahsilat_cariye_aktar(at):
     assert at.selectbox(key="tah_sekil_0").options == ["Kredi kartı", "Havale/EFT"]
     at.selectbox(key="tah_sekil_0").set_value("KREDI_KARTI").run()
     oniz = next(h.body for h in at.get("html") if "Tahsilattan sonra" in h.body)
-    assert "Kime" in oniz and "Kredi kartı" in oniz
+    assert "Kime / virman" in oniz and "Kimden" not in oniz and "Kredi kartı" in oniz
     _hatasiz(at)
     _dugme(at, "Tahsilatı kaydet").click().run()
     _hatasiz(at)
