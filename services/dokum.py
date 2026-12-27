@@ -293,7 +293,6 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
                 kaynak = cari_ad.get(str(i["cari_id"]), "") or metin(i.get("gider_kategori"))
                 tip_ad = "Cariden aktarım" if giris else "Cariye aktarım"
                 odeme_sekli = {
-                    "TAHSILAT": f"{kaynak} tahsilatından",
                     "SATIS": f"{kaynak} {'peşinatından' if taksitler else 'satışından'}",
                     "ODEME": f"{kaynak} ödemesi (bizim yerimize)",
                     "GIDER": f"{kaynak} gideri (bizim yerimize)",
@@ -309,6 +308,12 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
                 odeme_sekli = "Cariye aktarıldı → " + karsi_ad
             else:
                 odeme_sekli = f"{karsi_ad} hesabından ödendi"
+            if tip == "TAHSILAT":
+                # İki carinin ekstresinde de aynı: kimden → kime (nasıl ödendi)
+                kimden = cari_ad.get(str(i["cari_id"]), "?")
+                kime = metin(c["ad"]) if gelen else karsi_ad
+                sekil = schema.AKTARIM_ODEME_SEKILLERI.get(metin(i.get("fis_odeme_sekli")), "")
+                odeme_sekli = f"{kimden} → {kime}" + (f" ({sekil})" if sekil else "")
         if tip == "CARI_VIRMAN":
             odeme_sekli = (f"{cari_ad.get(str(i['cari_id']), '?')} hesabından aktarıldı" if gelen
                            else ", ".join(cari_ad.get(x, "?") for x in diger)
@@ -578,12 +583,13 @@ def guncel_bakiye_metni(bakiye: Decimal) -> str:
     return f"{tl(abs(bakiye))} ({durum_metni(bakiye)})" if bakiye else f"{tl(0)} (Kapalı)"
 
 
-_PARA_ISLEMLERI = ("Tahsilat", "Ödeme", "İade")
+_PARA_ISLEMLERI = ("Tahsilat", "Ödeme", "İade", "Cariden aktarım")
 
 
 def satir_aciklamasi(s: "HesapSatiri") -> str:
     """Ekstre "Açıklama" sütunu: satış/alış/iadede fiş numarası ("0012 nolu satış"; ürünler
-    fişte yazar), diğerlerinde açıklama; para hareketinde nereden/nereye önde."""
+    fişte yazar), diğerlerinde açıklama; para hareketinde nereden/nereye önde
+    (cariye aktarılan tahsilatta iki caride de "Suat → Anka Metal (Kredi kartı)")."""
     if s.fis_no:
         return f"{s.fis_no} nolu {s.islem.split(' · ')[-1].lower()}"
     icerik = s.icerik

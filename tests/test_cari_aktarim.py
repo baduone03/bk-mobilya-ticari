@@ -105,6 +105,34 @@ def test_aktarim_iki_carinin_dokumunde_gorunur(repo, durum):
     assert any("Suat" in s.aciklama for s in e.satirlar)
 
 
+def _aciklama(repo, cid, iid):
+    return next(dokum.satir_aciklamasi(x) for x in dokum.hesap_hareketleri(repo, cid).satirlar
+                if x.islem_id == iid)
+
+
+def test_aktarim_ekstrede_kimden_kime_ve_odeme_sekli(repo, durum):
+    suat, anka = durum
+    s = tahsilat.tahsilat(repo, K, cari_id=suat, tutar="3000", odeme_hesabi="CARI",
+                          hedef_cari_id=anka, aktarim_odeme_sekli="KREDI_KARTI",
+                          aciklama="Ekim ödemesi")
+    for c in (suat, anka):
+        assert _aciklama(repo, c, s.islem_id) == "Suat → Anka Metal (Kredi kartı) — Ekim ödemesi"
+    # yalnızca bilgi: kasa ve komisyon yok
+    assert not [h for h in repo.read(schema.KASA_HAREKETLERI) if h["islem_id"] == s.islem_id]
+    assert s.komisyon == 0
+    # ödeme şekli seçilmemiş (eski) kayıtta da kimden kime yazar
+    s2 = tahsilat.tahsilat(repo, K, cari_id=suat, tutar="10", odeme_hesabi="CARI",
+                           hedef_cari_id=anka)
+    for c in (suat, anka):
+        assert _aciklama(repo, c, s2.islem_id) == "Suat → Anka Metal"
+    with pytest.raises(IsKuraliHatasi, match="Geçersiz ödeme şekli"):
+        tahsilat.tahsilat(repo, K, cari_id=suat, tutar="10", odeme_hesabi="CARI",
+                          hedef_cari_id=anka, aktarim_odeme_sekli="CEK")
+    with pytest.raises(IsKuraliHatasi, match="yalnızca cariye aktarımda"):
+        tahsilat.tahsilat(repo, K, cari_id=suat, tutar="10", odeme_hesabi="NAKIT",
+                          aktarim_odeme_sekli="HAVALE")
+
+
 # ---------------------------------------------------------------------------
 # Diğer işlemlerde "Cariye aktar"
 # ---------------------------------------------------------------------------
