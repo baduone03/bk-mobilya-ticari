@@ -559,6 +559,10 @@ def tahsilat_ekrani() -> None:
             help="Müşterinin parayı karşı cariye nasıl ödediği. Yalnızca bilgidir: iki carinin "
                  "ekstresinde yazar; kasa, banka ve komisyon değişmez.")
     t_aciklama = st.text_input("Açıklama", key=f"tah_aciklama_{v}")
+    if t_tutar > 0:
+        with st.expander("🧾 Tahsilat önizlemesi"):   # PDF ile aynı bilgiler (kayıt yazmaz)
+            st.html(fis_pdf.onizleme_html(tmmap[tcid].ad, [], b, bugun(), tip="TAHSILAT",
+                                          tutar=t_tutar))
     hedef_ad = cari_etiket.get(hedef_id, "") if hedef_id else ""
     with alt_cubuk("tahsilat"):
         kayit_dugmesi(

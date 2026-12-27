@@ -285,6 +285,8 @@ def test_tahsilat_cariye_aktar(at):
     at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
     at.selectbox(key="tah_musteri_0").set_value(m).run()
     at.text_input(key=f"tah_tutar_{m}_0").input("1000").run()
+    assert any("Tahsilattan sonra" in h.body for h in at.get("html"))   # önizleme
+    assert cari.bakiye(R, m) == mb                                       # kayıt yazmaz
     at.radio(key="tah_hesap_0").set_value("CARI").run()
     assert _dugme(at, "Tahsilatı kaydet").disabled            # hedef seçilmeden kaydedilmez
     at.selectbox(key=f"tah_hedef_{m}_0").set_value(t).run()

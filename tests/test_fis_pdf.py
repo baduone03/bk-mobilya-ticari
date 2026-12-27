@@ -257,3 +257,23 @@ def test_vade_kutusu_bolunmez(repo, monkeypatch, kalem):
     ilk, son = sayfalar[odeme_kutusu("2026-12-27", 7, "")[3]]
     assert ilk == son
     assert not any("yerine geçmez" in t for t in sayfalar)
+
+
+def test_tahsilat_onizlemesi_pdf_ile_ayni(repo):
+    """Tahsilat önizlemesi kaydedilince çıkacak fişle aynı bakiyeleri yazar."""
+    from datetime import date
+
+    from services import cari, devir, dokum, tahsilat
+    from services.fis_pdf import _bakiye_etiketi, onizleme_html
+    from utils.para import tl
+
+    m = cari.cari_ekle(repo, "t", tip="MUSTERI", ad="Ali <b>")
+    devir.devir(repo, "t", cari_id=m, tutar=1000, bize_borclu=True)
+    for tutar, etiket in ((400, "Tahsilattan sonra borcu"), (900, "Tahsilattan sonra alacağı")):
+        html = onizleme_html("Ali <b>", [], cari.bakiye(repo, m), date(2026, 12, 28),
+                             tip="TAHSILAT", tutar=tutar)
+        iid = tahsilat.tahsilat(repo, "t", cari_id=m, tutar=tutar, odeme_hesabi="NAKIT").islem_id
+        i = dokum.islem_ozeti(repo, m, iid)[1]
+        assert etiket in html and _bakiye_etiketi(i.bakiye, True)[1] in html
+        assert "TAHSİLAT" in html and "Bu tahsilat" in html and tl(tutar) in html
+        assert "<table" not in html and "Ali <b>" not in html and "vade" not in html.lower()
