@@ -85,7 +85,7 @@ def _model(m: ModelStogu, son: int) -> str:
                 for d in ("YETERLI", "SEVIYESIZ", "AZALIYOR", "KRITIK")]
     if m.stok <= 0:
         parcalar = [("KRITIK", 0)]
-    sag = " · ".join(x for x in (durum, f"{len(m.renkler)} renk" if renkli and not (
+    sag = " · ".join(x for x in ("takım" if m.takim else "", durum, f"{len(m.renkler)} renk" if renkli and not (
         durum and "renk" in durum) else "") if x)
     ic = (f"<div class='sg-u'><strong>{_html.escape(m.ad)}</strong><em>{sag}"
           + ("<span class='sg-ok'>▶</span>" if renkli else "")

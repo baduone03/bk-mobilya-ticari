@@ -206,6 +206,9 @@ with tab_yeni:
         alis = tutar_girisi("Alış fiyatı", key=f"yu_alis_{yv}")
     with c4:
         satis = tutar_girisi("Satış fiyatı", key=f"yu_satis_{yv}")
+    if parca.ayak_mi(ad) and parca.takim_mi(ad):
+        st.info("Masa ayağını **takım** olarak girin: 1 masanın ayakları = 1 takım. "
+                "Alış fiyatı da 1 takımın fiyatıdır.")
     renkli = st.toggle("🎨 Renk / adet", key=f"yu_renkli_{yv}",
                        help="Aynı ürünün renkleri tek ürün altında, her biri kendi adediyle "
                             "tutulur (ör. MDF Masa: Mavi 10, Yeşil 10).")
@@ -344,7 +347,7 @@ with tab_duzenle:
             for b in bagli:
                 with st.container(key=f"yurenk_parca_{b.parca_id}"):
                     p1, p2 = st.columns([6, 1], vertical_alignment="center")
-                    p1.markdown(f"**{b.parca_ad}** · 1 üründe {b.adet} adet")
+                    p1.markdown(f"**{b.parca_ad}** · 1 üründe {b.adet} {'takım' if b.takim else 'adet'}")
                     if p2.button("✕", key=f"parca_sil_{b.parca_id}", help="Kaldır"):
                         kaydet("parca_kaldir", lambda b=b: parca.parca_kaldir(R, K, b.parca_id),
                                basari=f"{b.parca_ad} kaldırıldı.")
@@ -375,8 +378,12 @@ with tab_duzenle:
             p_urun = st.selectbox("Parça", list(pmap), index=None, format_func=pmap.get,
                                   key=f"parca_urun_{v.urun_id}_{pv}",
                                   placeholder="Stoktan parça seçin…")
-            p_adet = adet_girisi("1 üründe kaç adet", key=f"parca_adet_{v.urun_id}_{pv}",
-                                 deger=1, en_az=1)
+            if p_urun and parca.takim_mi(pmap[p_urun], v.urun_ad):
+                st.caption("Masa ayağı takım sayılır: 1 masa = 1 takım.")
+                p_adet = 1
+            else:
+                p_adet = adet_girisi("1 üründe kaç adet", key=f"parca_adet_{v.urun_id}_{pv}",
+                                     deger=1, en_az=1)
             if st.button("➕ Parçayı bağla", key=f"parca_ekle_{v.urun_id}", disabled=not p_urun):
                 def _bagla():
                     parca.parca_bagla(R, K, urun_id=v.urun_id, parca_urun_id=p_urun, adet=p_adet)

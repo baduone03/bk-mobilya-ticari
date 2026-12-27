@@ -1143,15 +1143,16 @@ def test_satista_bagli_olmayan_ayak_secilir_onizlemede_gorunmez(at):
     assert kutu.value == "YOK" and not _dugme(at, "Satışı kaydet").disabled   # isteğe bağlı
     assert not any("Ayaklı masa" in o for o in kutu.options)
     kutu.set_value(ayak).run()
-    at.number_input(key=f"sat_padet_{masa}").set_value(2).run()
     _hatasiz(at)
+    assert f"sat_padet_{masa}" not in [n.key for n in at.number_input]   # takım: adet sorulmaz
+    assert any("1 takım ayak" in x.value for x in at.markdown)
     onizleme = [h.proto.body for h in at.get("html") if "Ayaklı masa X" in h.proto.body]
     assert onizleme and not any("Masa ayağı" in h for h in onizleme)
     _dugme(at, "Satışı kaydet").click().run()
     _hatasiz(at)
-    assert stok.stok_adedi(R, masa) == 4 and stok.stok_adedi(R, ayak) == 7
+    assert stok.stok_adedi(R, masa) == 4 and stok.stok_adedi(R, ayak) == 8
     uid = next(v.urun_id for v in stok.varyant_listesi(R) if v.varyant_id == masa)
-    assert [b.adet for b in parca.baglar(R, uid)] == [2]     # sonraki satışta hazır gelir
+    assert [b.adet for b in parca.baglar(R, uid)] == [1]     # sonraki satışta hazır gelir
 
 
 def test_stok_acik_giris(at):

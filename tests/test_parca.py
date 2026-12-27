@@ -89,10 +89,10 @@ def test_parca_maliyeti_kara_girer_iadede_duser(ortam):
 
 def test_bagli_olmayan_ayak_satista_secilir_ve_hatirlanir(ortam):
     repo, s, v, m = ortam
-    masa = stok.urun_ekle_tam(repo, K, ad="Masa", alis_fiyat=3000, acilis_stogu=5)
-    ayak = stok.urun_ekle_tam(repo, K, ad="Masa ayağı", alis_fiyat=100, acilis_stogu=20)
+    masa = stok.urun_ekle_tam(repo, K, ad="Tabure", alis_fiyat=3000, acilis_stogu=5)
+    ayak = stok.urun_ekle_tam(repo, K, ad="Tabure ayağı", alis_fiyat=100, acilis_stogu=20)
     stok.urun_ekle_tam(repo, K, ad="Demir ayaklı masa")
-    assert {o.varyant.urun_ad: o.adet for o in parca.ayaklar(repo)} == {"Bacak": 4, "Masa ayağı": 1}
+    assert {o.varyant.urun_ad: o.adet for o in parca.ayaklar(repo)} == {"Bacak": 4, "Tabure ayağı": 1}
 
     def sat(n):
         return satis.acik_hesap_satis(repo, K, cari_id=m, vade=date(2027, 1, 1), satirlar=[
@@ -108,3 +108,29 @@ def test_bagli_olmayan_ayak_satista_secilir_ve_hatirlanir(ortam):
     assert len(repo.read(schema.URUN_PARCALARI)) == 2
     iptal.iptal_et(repo, K, iid, "")
     assert stok.stok_adedi(repo, ayak) == 12
+
+
+def test_masa_ayagi_takim_sayilir(ortam):
+    """1 masa = 1 takım ayak; sandalye ayağı tane sayılmaya devam eder."""
+    repo, s, v, m = ortam
+    masa = stok.urun_ekle_tam(repo, K, ad="80x130 klb mdf", alis_fiyat=3000, acilis_stogu=9)
+    ayak = stok.urun_ekle_tam(repo, K, ad="Masa ayağı", alis_fiyat=700, acilis_stogu=10)
+    demir = stok.urun_ekle_tam(repo, K, ad="Demir ayak", acilis_stogu=6)
+    assert parca.takim_mi("Yuvarlak masa ayağı") and parca.takim_mi("Demir ayak", "80x130 klb mdf")
+    assert not parca.takim_mi("Sandalye ayağı", "Masa") and not parca.takim_mi("Demir ayak", "Sandalye")
+    u = {x.varyant_id: x.urun_id for x in stok.varyant_listesi(repo)}
+    parca.parca_bagla(repo, K, urun_id=u[masa], parca_urun_id=u[ayak], adet=4)
+    # Takımdan önce 4 yazılmış eski bağ da 1 takım okunur
+    [b] = repo.read(schema.URUN_PARCALARI)[-1:]
+    repo.update(schema.URUN_PARCALARI, b["parca_id"], {"adet": 4})
+    assert [(x.adet, x.takim) for x in parca.baglar(repo, u[masa])] == [(1, True)]
+    iid = _sat(repo, m, masa, 3, ayak)
+    assert stok.stok_adedi(repo, ayak) == 7
+    [satir] = [x for x in repo.read(schema.ISLEM_SATIRLARI) if x["islem_id"] == iid]
+    assert satir["birim_maliyet"] == 3700
+    satis.acik_hesap_satis(repo, K, cari_id=m, vade=date(2027, 1, 1), satirlar=[
+        {"varyant_id": masa, "adet": 2, "birim_fiyat": 9, "parca_id": demir, "parca_adet": 4}])
+    assert stok.stok_adedi(repo, demir) == 4
+    assert {x.ad: x.takim for x in rapor.stok_raporu(repo)} == {
+        "80x130 klb mdf": False, "Masa ayağı": True, "Demir ayak": True, "Bacak": False,
+        "Sandalye": False}

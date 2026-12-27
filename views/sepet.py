@@ -65,10 +65,12 @@ AYAK_NOTU = (
     "Ürün hangi ayakla gidiyorsa **onu seçin**; o ayak stoktan düşer, fişte görünmez.\n\n"
     "Ayağın parası ürünün alış fiyatının içindeyse ayağın **alış fiyatını boş bırakın**; "
     "yoksa maliyeti iki kez sayılır.\n\n"
+    "**Masa ayağı takım** sayılır (1 masa = 1 takım), sandalye ayağı tane sayılır.\n\n"
     "Ayaksız satıyorsanız **\"Ayaksız\"** seçin; hiçbir ayak düşmez.")
 
 
-def _parca_sec(s: dict, onek: str, adet: int, bagli: list, ayaklar: list, iade: bool) -> None:
+def _parca_sec(s: dict, onek: str, urun_ad: str, adet: int, bagli: list, ayaklar: list,
+               iade: bool) -> None:
     """Kartta ürünle birlikte verilen (iadede geri gelen) ayağın seçimi; s["parca_id"]:
     None = henüz seçilmedi, "" = ayaksız. Ürüne daha önce bağlanmış ayaklar listede öndedir
     ve seçim zorunludur; hiç bağlanmamışsa kutu "Ayaksız" gelir."""
@@ -81,9 +83,13 @@ def _parca_sec(s: dict, onek: str, adet: int, bagli: list, ayaklar: list, iade: 
         st.session_state[key] = PARCASIZ if not bagli else sira[0] if len(bagli) == 1 else None
         st.session_state.pop(akey, None)
 
+    def takim(i):
+        return parca.takim_mi(smap[i].varyant.urun_ad, urun_ad)
+
     def ad(i):
-        return ("Ayaksız" if i == PARCASIZ else
-                f"{kisa_ad(smap[i].varyant)} (Stok: {smap[i].varyant.stok})" if i in smap else str(i))
+        return ("Ayaksız" if i == PARCASIZ else str(i) if i not in smap else
+                f"{kisa_ad(smap[i].varyant)} (Stok: {smap[i].varyant.stok}"
+                + (" takım)" if takim(i) else ")"))
 
     sec = st.selectbox("🔗 Ayak" + (" *" if bagli else ""), sira, index=None, key=key,
                        format_func=ad, placeholder="Ayağı seçin…",
@@ -91,12 +97,17 @@ def _parca_sec(s: dict, onek: str, adet: int, bagli: list, ayaklar: list, iade: 
     if sec not in smap:
         s["parca_id"] = "" if sec == PARCASIZ else None
         return
+    duser = "a döner" if iade else "tan düşer"
+    if takim(sec):   # masa ayağı: 1 masa = 1 takım, adet sorulmaz
+        st.markdown(f"**{adet} takım ayak** stok{duser} · :gray[Fişte görünmez]")
+        s["parca_id"], s["parca_adet"] = sec, 1
+        return
     st.session_state.setdefault(akey, smap[sec].adet)
     a1, a2 = st.columns(2, vertical_alignment="bottom")
     with a1:
         n = int(st.number_input("1 üründe kaç ayak", min_value=1, step=1, format="%d", key=akey))
-    a2.markdown(f"**{adet * n} ayak** stok" + ("a döner" if iade else "tan düşer")
-                + "  \n:gray[Fişte görünmez]")
+    a2.markdown(f"**{adet * n} ayak** stok{duser}"
+                "  \n:gray[Fişte görünmez]")
     s["parca_id"], s["parca_adet"] = sec, n
 
 
@@ -208,7 +219,8 @@ def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool,
             s.pop("parca_id", None)
             s.pop("parca_adet", None)
             if v and ayaklar and v.urun_id not in ayak_urunleri:   # ayağın kendisine sorulmaz
-                _parca_sec(s, onek, adet, parcalar.get(v.urun_id, []), ayaklar, parcali == "iade")
+                _parca_sec(s, onek, v.urun_ad, adet, parcalar.get(v.urun_id, []), ayaklar,
+                           parcali == "iade")
     if parcali and not ayaklar:
         st.caption("🔗 Ayak seçebilmek için önce Stok > Yeni ürün'den ayağı ekleyin "
                    "(ör. \"Sandalye ayağı\").")

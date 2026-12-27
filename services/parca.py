@@ -10,6 +10,8 @@ CLAUDE.md §5 BİRLİKTE DÜŞEN PARÇA:
   Bu yüzden fişte, PDF'te, cari ekstresinde ve raporlarda ayrı kalem olarak görünmez.
 - Parçanın maliyeti ürünün `birim_maliyet`ine eklenir (parça alış fiyatı × 1 üründe kaç
   adet); parçanın alış fiyatı 0 ise ürünün alış fiyatı parçayı içeriyor demektir.
+- Masa ayağı TAKIM sayılır (1 masa = 1 takım, adet sorulmaz); sandalye ayağı tane sayılır
+  (`takim_mi`).
 - Parça stoğu yetmezse kayıt ENGELLENMEZ (ekranda uyarı), stok eksiye düşer.
 """
 from __future__ import annotations
@@ -35,13 +37,15 @@ class ParcaBagi:
     urun_id: str
     parca_urun_id: str
     parca_ad: str
-    adet: int          # 1 üründe kaç adet
+    adet: int          # 1 üründe kaç adet (takımsa 1)
+    takim: bool = False
 
 
 @dataclass
 class ParcaSecenegi:
     varyant: stok.VaryantSatiri
-    adet: int          # 1 üründe kaç adet
+    adet: int          # 1 üründe kaç adet (takımsa 1)
+    takim: bool = False
 
     @property
     def maliyet(self) -> Decimal:
@@ -49,14 +53,24 @@ class ParcaSecenegi:
         return yuvarla(self.varyant.alis_fiyat * self.adet)
 
 
+def takim_mi(ayak_ad: str, urun_ad: str = "") -> bool:
+    """Masa ayağı takım sayılır: 1 masanın ayaklarının tamamı = 1 takım. Hangi ürünün ayağı
+    olduğu ayağın adından, anlaşılmıyorsa ("Demir ayak") verildiği üründen bulunur."""
+    grup = stok.urun_grubu(ayak_ad)
+    return (stok.urun_grubu(urun_ad) if grup == "Diğer" else grup) == "Masalar"
+
+
 def baglar(repo: Repo, urun_id: str | None = None) -> list[ParcaBagi]:
     """Geçerli bağlar; parça ürünü silinmişse gösterilmez."""
     adlar = {str(u["urun_id"]): metin(u["ad"]) for u in stok.urunler(repo)}
-    return [ParcaBagi(str(b["parca_id"]), str(b["urun_id"]), str(b["parca_urun_id"]),
-                      adlar[str(b["parca_urun_id"])], tamsayi(b["adet"], "adet"))
-            for b in repo.read(schema.URUN_PARCALARI)
-            if aktif_mi(b["aktif"]) and str(b["parca_urun_id"]) in adlar
-            and (urun_id is None or str(b["urun_id"]) == urun_id)]
+    sonuc = []
+    for b in repo.read(schema.URUN_PARCALARI):
+        uid, puid = str(b["urun_id"]), str(b["parca_urun_id"])
+        if aktif_mi(b["aktif"]) and puid in adlar and urun_id in (None, uid):
+            takim = takim_mi(adlar[puid], adlar.get(uid, ""))
+            sonuc.append(ParcaBagi(str(b["parca_id"]), uid, puid, adlar[puid],
+                                   1 if takim else tamsayi(b["adet"], "adet"), takim))
+    return sonuc
 
 
 def secenekler(repo: Repo) -> dict[str, list[ParcaSecenegi]]:
@@ -67,7 +81,7 @@ def secenekler(repo: Repo) -> dict[str, list[ParcaSecenegi]]:
     sonuc: dict[str, list[ParcaSecenegi]] = {}
     for b in baglar(repo):
         for v in renkler.get(b.parca_urun_id, []):
-            sonuc.setdefault(b.urun_id, []).append(ParcaSecenegi(v, b.adet))
+            sonuc.setdefault(b.urun_id, []).append(ParcaSecenegi(v, b.adet, b.takim))
     return sonuc
 
 
@@ -80,6 +94,8 @@ def parca_bagla(repo: Repo, kullanici: str, *, urun_id: str, parca_urun_id: str,
         raise IsKuraliHatasi("Ürün bulunamadı.")
     if urun_id == parca_urun_id:
         raise IsKuraliHatasi("Ürün kendisine parça olarak bağlanamaz.")
+    if takim_mi(adlar[parca_urun_id], adlar[urun_id]):
+        n = 1
     p = YazmaPaketi()
     mevcut = next((b for b in baglar(repo, urun_id) if b.parca_urun_id == parca_urun_id), None)
     if mevcut:
@@ -112,14 +128,19 @@ def parca_kaldir(repo: Repo, kullanici: str, parca_id: str) -> None:
 _AYAK_ADI = re.compile(r"\b(aya(k|ğı|klar|kları)|baca(k|ğı|klar|kları)|demir(i|ler|leri))\b|\bdemir$")
 
 
+def ayak_mi(ad: str) -> bool:
+    return bool(_AYAK_ADI.search(ad.replace("I", "ı").replace("İ", "i").lower().strip()))
+
+
 def ayaklar(repo: Repo) -> list[ParcaSecenegi]:
     """Satışta ayak olarak seçilebilecek tüm aktif ürünler: bir ürüne bağlı olanlar ve adından
     ayak/bacak/demir olduğu anlaşılanlar. `adet`: başka üründe kayıtlı adet, yoksa 1."""
-    kayitli = {b.parca_urun_id: b.adet for b in baglar(repo)}
-    return [ParcaSecenegi(v, kayitli.get(v.urun_id, 1))
+    kayitli = {b.parca_urun_id: b for b in baglar(repo)}
+    return [ParcaSecenegi(v, kayitli[v.urun_id].adet, kayitli[v.urun_id].takim)
+            if v.urun_id in kayitli else ParcaSecenegi(v, 1, takim_mi(v.urun_ad))
             for v in stok.varyant_listesi(repo, sadece_aktif=True)
             if v.urun_id in kayitli
-            or _AYAK_ADI.search(v.urun_ad.replace("I", "ı").replace("İ", "i").lower().strip())]
+            or ayak_mi(v.urun_ad)]
 
 
 def _secilenler(repo: Repo, girdiler: list[SatirGirdisi]) -> list[ParcaSecenegi | None]:
@@ -138,7 +159,8 @@ def _secilenler(repo: Repo, girdiler: list[SatirGirdisi]) -> list[ParcaSecenegi 
         uid = urun.urun_id if urun else ""
         o = next((x for x in secenek.get(uid, []) if x.varyant.varyant_id == s.parca_id), None)
         if s.parca_adet and v is not None and not v.silindi and v.urun_id != uid:
-            o = ParcaSecenegi(v, s.parca_adet)
+            takim = takim_mi(v.urun_ad, urun.urun_ad if urun else "")
+            o = ParcaSecenegi(v, 1 if takim else s.parca_adet, takim)
         if o is None:
             raise IsKuraliHatasi("Seçilen parça bu ürüne bağlı değil; parçayı yeniden seçin.")
         sonuc.append(o)
