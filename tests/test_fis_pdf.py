@@ -192,7 +192,12 @@ def test_satis_fisinde_odeme_vadesi(repo, monkeypatch):
     assert repo.read("kasa_hareketleri") == []   # ödeme şekli yalnızca bilgi, para girmez
     with pytest.raises(ValueError):
         sat(10, fis_odeme_sekli="CEK")
-    assert "05.01.2027" in fis(vadeli)
+    with pytest.raises(ValueError):
+        sat(10, fis_odeme_sekli="TAKSITLI")   # seçenekten kaldırıldı
+    repo.uygula({}, [("islemler", vadeli, {"fis_odeme_sekli": "TAKSITLI"})])
+    assert "7 gün / Taksitli" in fis(vadeli)   # eski kayıtta adı kalır
+    assert "05.01.2027" in fis(vadeli) and "Lütfen dikkatle okuyunuz." in fis(vadeli)
+    assert "dikkatle" not in fis(eski)
     assert "vade" not in fis(eski).lower()
     tahsilat.tahsilat(repo, "t", cari_id=c, tutar=500, odeme_hesabi="NAKIT",
                       zaman=datetime(2026, 12, 29, 11))

@@ -153,7 +153,9 @@ AYAR_FIS_NO_SIFIRLAMA = {"SATIS": "fis_no_sifirlama", "ALIS": "fis_no_sifirlama_
 # Satış ekranında seçilen, fişte yazan ödeme şekli. Yalnızca bilgi: kasa/banka/kart
 # hareketi yazmaz, satış yine açık hesaptır (para gelince Tahsilat girilir).
 FIS_ODEME_SEKILLERI = {"NAKIT": "Nakit", "HAVALE": "Banka havale/EFT",
-                       "KREDI_KARTI": "Kredi kartı", "TAKSITLI": "Taksitli"}
+                       "KREDI_KARTI": "Kredi kartı"}
+# "Taksitli" seçenekten kaldırıldı (kullanıcı isteği); onunla kaydedilmiş fişte adı kalır
+FIS_ODEME_ADLARI = {**FIS_ODEME_SEKILLERI, "TAKSITLI": "Taksitli"}
 # Satış fişinde yazan ödeme vadesi (gün); 0 = fişte vade yazmaz
 AYAR_SATIS_VADE_GUN = "satis_vade_gun"
 AYAR_VARSAYILANLARI: dict[str, str] = {

@@ -328,7 +328,7 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
             bakiye=yuvarla(bakiye), iptal=iptal, iptal_ref=metin(i.get("iptal_ref")),
             fis_no=fis_nolari.get(iid, "") if urunler_g else "",
             vade_gun=tamsayi(i.get("vade_gun"), "vade") if urunler_g else 0,
-            fis_odeme_sekli=schema.FIS_ODEME_SEKILLERI.get(
+            fis_odeme_sekli=schema.FIS_ODEME_ADLARI.get(
                 metin(i.get("fis_odeme_sekli")), "") if urunler_g else "",
         ))
     son = bakiye if not ilk else devir

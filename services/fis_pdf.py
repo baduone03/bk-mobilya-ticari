@@ -88,6 +88,10 @@ def _bakiye_etiketi(bakiye, musteri: bool) -> tuple[str, str]:
     return ("alacağımız", tl(bakiye)) if bakiye > 0 else ("borcumuz", tl(-bakiye))
 
 
+DIKKAT = "Lütfen dikkatle okuyunuz."   # ödeme kutusunun üstünde kırmızı
+_KIRMIZI = (200, 0, 0)
+
+
 def odeme_kutusu(tarih, vade_gun: int, odeme_sekli: str) -> tuple[str, str, str, str]:
     """Satış fişindeki ödeme kutusu: (başlık, değer, son ödeme tarihi, açıklama).
 
@@ -103,7 +107,7 @@ def odeme_kutusu(tarih, vade_gun: int, odeme_sekli: str) -> tuple[str, str, str,
     if odeme_sekli:
         basliklar.append("Ödeme şekli")
         degerler.append(odeme_sekli)
-    cumleler.append("Ödeme koşulları ve fiyatları işletmemiz ile yaptığınız anlaşma "
+    cumleler.append("Ödeme koşulları ve fiyatlandırma, işletmemiz ile yaptığınız anlaşma "
                     "çerçevesinde uygulanır. Bizi tercih ettiğiniz için teşekkür ederiz.")
     return " / ".join(basliklar), " / ".join(degerler), son, " ".join(cumleler)
 
@@ -209,8 +213,11 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
             # Ödeme kutusu: ince çerçeveli; solda vade / ödeme şekli, sağda son ödeme tarihi,
             # altında açıklama. Kutu sayfaya sığmazsa tümü yeni sayfaya geçer.
             pdf.ln(4)
-            if pdf.will_page_break(32):
+            if pdf.will_page_break(38):
                 pdf.add_page()
+            pdf.set_font("DejaVu", "B", 9.5)
+            pdf.set_text_color(*_KIRMIZI)
+            pdf.cell(genislik, 6, f"  {DIKKAT}", new_x="LMARGIN", new_y="NEXT")
             ust = pdf.get_y()
             k_baslik, k_deger, k_son, k_metin = odeme_kutusu(i.tarih, i.vade_gun,
                                                              i.fis_odeme_sekli)
@@ -297,7 +304,9 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
            + serit(f"{'İadeden' if tip in IADE_TIPLERI else _ayrilma(ad)} sonra {ne2}", t2,
                    f"background:{koyu};color:#fff;font-weight:700;font-size:1rem;"
                    "margin-top:.5rem;"))
-        + (f"<div style='border:1px solid {vurgu};border-radius:4px;margin-top:.7rem;"
+        + ("<div style='color:rgb(%d,%d,%d);font-weight:700;" % _KIRMIZI
+           + f"margin:.7rem 0 .3rem;padding:0 .6rem'>{DIKKAT}</div>"
+           f"<div style='border:1px solid {vurgu};border-radius:4px;"
            "padding:.45rem .6rem'>"
            "<div style='display:flex;justify-content:space-between;gap:.6rem'>"
            f"<div><div style='color:{vurgu};font-size:.75rem'>{k_baslik}</div>"
