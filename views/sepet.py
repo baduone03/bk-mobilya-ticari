@@ -62,10 +62,10 @@ def sepetten_cikar(skey: str, onek: str, vid: str) -> None:
 
 PARCASIZ = "YOK"   # ayak kutusunda "Ayaksız"
 AYAK_NOTU = (
-    "**Alış fiyatına ayak dahil olan eski stok:** \"Ayaksız\" seçin. Ayağın parası ürünün "
-    "fiyatında zaten var; ayak seçerseniz maliyeti iki kez sayılır.\n\n"
-    "**Alış fiyatı ayaksız girilen yeni stok:** Ayağını seçin; ayak stoktan düşer, maliyeti "
-    "eklenir.\n\nAyak iki durumda da fişte görünmez.")
+    "Ürün hangi ayakla gidiyorsa **onu seçin**; o ayak stoktan düşer, fişte görünmez.\n\n"
+    "Ayağın parası ürünün alış fiyatının içindeyse ayağın **alış fiyatını boş bırakın**; "
+    "yoksa maliyeti iki kez sayılır.\n\n"
+    "Ayaksız satıyorsanız **\"Ayaksız\"** seçin; hiçbir ayak düşmez.")
 
 
 def _parca_sec(s: dict, onek: str, adet: int, bagli: list, ayaklar: list, iade: bool) -> None:
