@@ -184,6 +184,14 @@ _STIL = """
   h1 { font-size: 1.55rem !important; padding-bottom: .25rem !important; }
   [data-testid="stMetricValue"] { font-size: 1.35rem !important; }
 }
+/* "?" yardım simgesi: parmakla rahat basılsın (simge biraz büyük, dokunma alanı geniş) */
+[data-testid="stTooltipIcon"] button[aria-label^="Help"] { position: relative; }
+@media (pointer: coarse) {
+  [data-testid="stTooltipIcon"] button[aria-label^="Help"] svg { width: 20px !important; height: 20px !important; }
+  [data-testid="stTooltipIcon"] button[aria-label^="Help"]::after {
+    content: ""; position: absolute; inset: -14px -10px -8px -24px;
+  }
+}
 /* Toplam + Kaydet çubuğu ekranın altına yapışır */
 /* (Streamlit 1.5x+ kabı stLayoutWrapper içine sarar: yapışma sarmalayıcıda olmalı) */
 [class*="st-key-alt_cubuk"]:not([data-testid="stLayoutWrapper"] > *),
@@ -265,6 +273,31 @@ _SECIM_KLAVYESI = """
   document.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && e.target.closest &&
         e.target.closest('[data-testid="stSelectbox"], [data-testid="stMultiSelect"]')) sonra();
+  }, true);
+})();
+</script>
+"""
+
+
+# "?" yardım simgeleri: iPhone'da düğme dokunuşla odak almadığı için açıklama açılmıyor ya da
+# hemen kapanıyordu. Dokununca odak elle verilir (Streamlit açıklamayı odaktayken açık tutar);
+# yeniden ya da başka yere dokununca kapanır. Dokunma alanı stil_yukle'de büyütülür.
+_YARDIM_DOKUNUSU = """
+<script>
+(function () {
+  if (window.__bkYardim) return;
+  window.__bkYardim = true;
+  var SEC = '[data-testid="stTooltipIcon"] button[aria-label^="Help"]', dokunus = false;
+  function dugme(el) { return el && el.closest ? el.closest(SEC) : null; }
+  document.addEventListener("pointerdown", function (e) { dokunus = e.pointerType === "touch"; }, true);
+  document.addEventListener("pointerup", function (e) {
+    if (e.pointerType !== "touch") return;
+    var hedef = dugme(e.target), acik = dugme(document.activeElement);
+    if (acik && !(e.target.closest && e.target.closest('[data-testid="stTooltipContent"]'))) acik.blur();
+    if (hedef && hedef !== acik) hedef.focus({ preventScroll: true });
+  }, true);
+  document.addEventListener("mousedown", function (e) {
+    if (dokunus && dugme(e.target)) e.preventDefault();   // odak yerinde kalsın
   }, true);
 })();
 </script>
@@ -360,6 +393,7 @@ def stil_yukle() -> None:
     st.markdown(_STIL, unsafe_allow_html=True)
     st.html(_RAKAM_KLAVYESI, unsafe_allow_javascript=True)
     st.html(_SECIM_KLAVYESI, unsafe_allow_javascript=True)
+    st.html(_YARDIM_DOKUNUSU, unsafe_allow_javascript=True)
     st.html(_UYGULAMA_KIMLIGI, unsafe_allow_javascript=True)
 
 
