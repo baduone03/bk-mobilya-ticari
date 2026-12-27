@@ -50,3 +50,17 @@ def test_model_cubugu_renk_durumlarina_bolunur(repo):
                        renkler=[("Hazar", 12), ("Ceviz", 5), ("Gri", 3)])
     ozet = grafik_html(rapor.stok_raporu(repo)).split("<summary>")[1].split("</summary>")[0]
     assert [w.split("%")[0] for w in ozet.split("width:")[1:]] == ["60.00", "25.00", "15.00"]
+
+
+@pytest.mark.parametrize("grup, adlar", [
+    ("Masalar", ["80x130 sabit mdf", "90x160 klb mdf", "80x130 klb mdf", "80x130 klb gloss",
+                 "90x160 KLB GLOSS", "Yuvarlak masa"]),
+    ("Zigon sehpa", ["Lüx orta sehpa", "60x60 yuv. orta sehpa", "Zigon sehpa 3lü lüx",
+                     "51x90 orta sehpa eko", "ZİGON 3lü", "60x90 mdf sehpa"]),
+    ("Sandalyeler", ["Klasik sandalye"]),
+    ("Diğer", ["Puf", "Mdf raf", "Halı 80x150"])])
+def test_urun_adindan_grup(repo, grup, adlar):
+    for ad in adlar:
+        stok.urun_ekle_tam(repo, K, ad=ad, acilis_stogu=1)
+    assert {m.ad: m.grup for m in rapor.stok_raporu(repo)} == {ad: grup for ad in adlar}
+    assert f"<h4>{grup}</h4>" in (h := grafik_html(rapor.stok_raporu(repo))) and h.count("<h4>") == 1

@@ -7,6 +7,7 @@ iptalden sonra kendiliğinden doğru kalır.
 from __future__ import annotations
 
 import calendar
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
@@ -619,7 +620,10 @@ def yil_sonu_devri(repo: Repo, yil: int, *, bugun: date | None = None) -> YilSon
 # ---------------------------------------------------------------------------
 # Stok raporu (Stok > Rapor): model model kalan adet, renk dağılımı ve durum
 # ---------------------------------------------------------------------------
-STOK_GRUPLARI = ("Masalar", "Sandalyeler", "Ayaklar", "Diğer")
+STOK_GRUPLARI = ("Masalar", "Sandalyeler", "Zigon sehpa", "Ayaklar", "Diğer")
+# "80x130 klb mdf" gibi adında "masa" yazmayan masalar: ölçü + malzeme
+_MASA_OLCUSU = re.compile(r"\d+\s*[x*×]\s*\d+")
+_MASA_MALZEMESI = re.compile(r"\b(mdf|klb|gloss)\b")
 AZALIYOR_KATI = 2   # stok, kritik seviyenin 2 katına inince "azalıyor"
 
 
@@ -648,6 +652,18 @@ def stok_durumu(adet: int, seviye: int) -> str:
     return "AZALIYOR" if adet <= seviye * AZALIYOR_KATI else "YETERLI"
 
 
+def _stok_grubu(urun_ad: str) -> str:
+    """Modelin adından rapor grubu; anlaşılmazsa "Diğer" (kaybolmasın)."""
+    ad = urun_ad.replace("I", "ı").replace("İ", "i").lower()
+    if "sehpa" in ad or "zigon" in ad:
+        return "Zigon sehpa"
+    if "sandalye" in ad:
+        return "Sandalyeler"
+    if "masa" in ad or (_MASA_OLCUSU.search(ad) and _MASA_MALZEMESI.search(ad)):
+        return "Masalar"
+    return "Diğer"
+
+
 def stok_raporu(repo: Repo) -> list[ModelStogu]:
     """Aktif ürünler; acil olan (kritik, sonra azalan, sonra az kalan) önce."""
     ayaklar = {o.varyant.urun_id for o in parca.ayaklar(repo)}
@@ -656,9 +672,7 @@ def stok_raporu(repo: Repo) -> list[ModelStogu]:
         urunler[v.urun_id].append(v)
     sonuc = []
     for uid, g in urunler.items():
-        ad = g[0].urun_ad.replace("I", "ı").replace("İ", "i").lower()
-        grup = ("Ayaklar" if uid in ayaklar else "Sandalyeler" if "sandalye" in ad
-                else "Masalar" if "masa" in ad else "Diğer")
+        grup = "Ayaklar" if uid in ayaklar else _stok_grubu(g[0].urun_ad)
         renkler = [RenkStogu(" – ".join(x for x in (v.renk, v.ebat) if x) or "Renksiz", v.stok,
                              v.kritik_seviye, stok_durumu(v.stok, v.kritik_seviye)) for v in g]
         renkler.sort(key=lambda r: (-r.stok, r.ad))
