@@ -24,7 +24,7 @@ def test_stok_raporu_gruplar_durum_ve_siralama(repo):
         "Puf": ("Diğer", 0, "KRITIK")}
     assert [(r.ad, r.stok, r.durum) for r in m["70x110 mdf masa"].renkler] == [
         ("Hazar", 12, "YETERLI"), ("Beyaz", 5, "AZALIYOR"), ("Ceviz", 2, "KRITIK")]
-    assert [x.ad for x in rapor.stok_raporu(repo)][:3] == ["Puf", "70x110 mdf masa", "80x130 klb masa"]
+    assert [x.ad for x in rapor.stok_raporu(repo)][:3] == ["70x110 mdf masa", "80x130 klb masa", "Puf"]
     assert bitti
 
 
@@ -64,3 +64,13 @@ def test_urun_adindan_grup(repo, grup, adlar):
         stok.urun_ekle_tam(repo, K, ad=ad, acilis_stogu=1)
     assert {m.ad: m.grup for m in rapor.stok_raporu(repo)} == {ad: grup for ad in adlar}
     assert f"<h4>{grup}</h4>" in (h := grafik_html(rapor.stok_raporu(repo))) and h.count("<h4>") == 1
+
+
+def test_olculu_modeller_kucukten_buyuge(repo):
+    for ad in ("100x200 klb mdf", "80x130 klb mdf", "80x130 klb gloss", "70x110 klb masa mdf", "80x100 mdf",
+               "70x70 sabit mdf", "70 X 80 sabit masa mdf"):
+        stok.urun_ekle_tam(repo, K, ad=ad, acilis_stogu=3)
+    stok.urun_ekle_tam(repo, K, ad="Yuvarlak masa")            # bitti ama ölçüsüz: en sonda
+    assert [x.ad for x in rapor.stok_raporu(repo)] == [
+        "70x70 sabit mdf", "70 X 80 sabit masa mdf", "70x110 klb masa mdf", "80x100 mdf", "80x130 klb gloss",
+        "80x130 klb mdf", "100x200 klb mdf", "Yuvarlak masa"]

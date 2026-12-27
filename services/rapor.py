@@ -650,7 +650,8 @@ def stok_durumu(adet: int, seviye: int) -> str:
 
 
 def stok_raporu(repo: Repo) -> list[ModelStogu]:
-    """Aktif ürünler; acil olan (kritik, sonra azalan, sonra az kalan) önce."""
+    """Aktif ürünler; adında ölçü olanlar küçükten büyüğe (70x70, 70x80, 80x130…), sonra
+    ölçüsüzler: acil olan (kritik, sonra azalan, sonra az kalan) önce."""
     ayaklar = {o.varyant.urun_id: o.takim for o in parca.ayaklar(repo)}
     urunler: dict[str, list] = defaultdict(list)
     for v in stok.varyant_listesi(repo, sadece_aktif=True):
@@ -670,4 +671,7 @@ def stok_raporu(repo: Repo) -> list[ModelStogu]:
         sonuc.append(ModelStogu(" – ".join(x for x in (g[0].urun_ad, ebat) if x), grup, toplam,
                                 durum, renkler, ayaklar.get(uid, False)))
     sira = {"KRITIK": 0, "AZALIYOR": 1, "YETERLI": 2, "SEVIYESIZ": 2}
-    return sorted(sonuc, key=lambda m: (sira[m.durum], m.stok, m.ad.casefold()))
+    def anahtar(m: ModelStogu):
+        o = stok.olcu(m.ad)
+        return (0, *o, m.ad.casefold()) if o else (1, sira[m.durum], m.stok, m.ad.casefold())
+    return sorted(sonuc, key=anahtar)
