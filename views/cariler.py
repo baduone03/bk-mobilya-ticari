@@ -259,7 +259,7 @@ with tab_ekstre:
             st.info("Bu cariyle henüz alışveriş yok.")
         else:
             st.caption("Bu cariyle yapılan en son alışveriş. Tüm geçmiş: Liste sekmesinde "
-                       "cariye dokunun. Fatura yerine geçmez.")
+                       "cariye dokunun.")
             fis_goster(sd, son, f"son_fis_{son.islem_id}")
 
 # ---------------------------------------------------------------------------

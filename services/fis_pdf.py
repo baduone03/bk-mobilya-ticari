@@ -15,7 +15,6 @@ from core import schema
 from services.dokum import (
     _ASCII,
     FIS_BASLIKLARI,
-    UYARI,
     Dokum,
     DokumIslemi,
     HesapHareketleri,
@@ -425,7 +424,6 @@ def ekstre_pdf(e: HesapHareketleri, baslangic: date | None = None, bitis: date |
     pdf.ln(8)
     pdf.set_font("DejaVu", "", 7.5)
     pdf.set_text_color(120, 120, 120)
-    pdf.multi_cell(0, 4, UYARI, align="C", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 4, f"Sayfa {pdf.page_no()}/{{nb}}", align="C")
     return bytes(pdf.output())
 

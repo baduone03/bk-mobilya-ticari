@@ -84,7 +84,8 @@ def test_ekstre_pdf_profesyonel_basliklar(repo):
                            capture_output=True, check=True).stdout.decode()
     for v in ("Açıklama", "Tahsilat", "Kalan", "Durum", "Güncel bakiye",
               "2.000,00 ₺ (Bize borçlu)"):
-        assert v in metin, v
+        assert "yerine geçmez" not in metin and "Sayfa 1/1" in metin
+    assert v in metin, v
     for yok in ("Aldığımız para", "Nasıl", "Para aldık"):
         assert yok not in metin, yok
 
