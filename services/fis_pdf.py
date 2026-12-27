@@ -242,14 +242,15 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
 
 def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
                   tip: str = "SATIS", pesin: bool = False, fis_no: str = "",
-                  vade_gun: int = 0, odeme_sekli: str = "") -> str:
-    """Kaydedilmemiş satış / alış / iadenin fiş önizlemesi: PDF fişiyle aynı düzen ve aynı
+                  vade_gun: int = 0, odeme_sekli: str = "", tutar=None) -> str:
+    """Kaydedilmemiş satış / alış / iade / tahsilatın fiş önizlemesi: PDF fişiyle aynı düzen ve aynı
     bilgiler. Hiçbir kayıt yazmaz; `onceki` carinin şu anki bakiyesidir. Peşin alışta
-    hesap değişmediği için PDF'teki gibi hesap durumu yazılmaz."""
-    musteri = tip in ("SATIS", "SATIS_IADE")
+    hesap değişmediği için PDF'teki gibi hesap durumu yazılmaz. Tahsilatta ürün yoktur,
+    `tutar` verilir."""
+    musteri = tip in ("SATIS", "SATIS_IADE", "TAHSILAT")
     borc_yazar = tip in ("SATIS", "ALIS_IADE")   # cari borç; diğerleri cari alacak
     ad = schema.ISLEM_TIP_ADLARI[tip]
-    toplam = sum((u.tutar for u in urunler), Decimal(0))
+    toplam = sum((u.tutar for u in urunler), Decimal(0)) if tutar is None else Decimal(tutar)
     ne1, t1 = _bakiye_etiketi(onceki, musteri)
     sonra = onceki + (toplam if borc_yazar else -toplam)
     ne2, t2 = _bakiye_etiketi(sonra, musteri)
@@ -280,15 +281,16 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
         f"<div style='display:flex;justify-content:space-between;align-items:center;"
         f"border-bottom:2px solid {vurgu};padding-bottom:.4rem'>"
         + marka_html() +
-        f"<b style='color:{vurgu}'>{_buyuk(FIS_BASLIKLARI[tip])}</b></div>"
+        f"<b style='color:{vurgu}'>{_buyuk(FIS_BASLIKLARI.get(tip, ad))}</b></div>"
         "<div style='display:flex;justify-content:space-between;gap:.5rem;margin:.6rem 0'>"
         f"<div><b style='overflow-wrap:anywhere'>{escape(cari_ad)}</b></div>"
         f"<div style='text-align:right;white-space:nowrap'>{gosterim(tarih)}"
         + (f"<div style='color:{vurgu};font-weight:700;font-size:.8rem'>Fiş No: {escape(fis_no)}"
            "</div>" if fis_no else "") + "</div></div>"
-        "<table style='width:100%;border-collapse:collapse;font-size:.8rem;margin:0 0 .5rem 0'>"
-        f"<tr style='background:{acik}'>{basliklar}</tr>{satirlar}</table>"
-        + serit("Toplam", tl(toplam),
+        + ("<table style='width:100%;border-collapse:collapse;font-size:.8rem;"
+           f"margin:0 0 .5rem 0'><tr style='background:{acik}'>{basliklar}</tr>{satirlar}</table>"
+           if urunler else "")
+        + serit("Toplam" if urunler else ad, tl(toplam),
                 f"background:{acik};color:{vurgu};font-weight:700;font-size:1rem;"
                 "margin-bottom:.5rem;")
         + ("" if pesin else
