@@ -800,8 +800,14 @@ def urun_ekstresi(repo: Repo, varyant_id: str, baslangic=None, bitis=None) -> Ur
 
 
 # "80x130 klb mdf" gibi adında "masa" yazmayan masalar: ölçü + malzeme
-_MASA_OLCUSU = re.compile(r"\d+\s*[x*×]\s*\d+")
+_MASA_OLCUSU = re.compile(r"(\d+)\s*[x*×]\s*(\d+)")
 _MASA_MALZEMESI = re.compile(r"\b(mdf|klb|gloss)\b")
+
+
+def olcu(ad: str) -> tuple[int, int] | None:
+    """Addaki ölçü: "70x110 klb masa" → (70, 110); yoksa None."""
+    m = _MASA_OLCUSU.search(ad.lower())
+    return (int(m[1]), int(m[2])) if m else None
 
 
 def urun_grubu(urun_ad: str) -> str:

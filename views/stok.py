@@ -190,7 +190,7 @@ with tab_rapor:
         gruplar_ = [g for g in rapor.STOK_GRUPLARI if any(m.grup == g for m in modeller)]
         sec = st.pills("Grup", gruplar_, key="stok_rapor_grup", label_visibility="collapsed") \
             if len(gruplar_) > 1 else None
-        st.caption("👆 Modele dokunun: hangi renkten kaç tane kaldığı açılır. Az kalanlar üsttedir.")
+        st.caption("👆 Modele dokunun: hangi renkten kaç tane kaldığı açılır.")
         st.html(grafik_html([m for m in modeller if not sec or m.grup == sec]))
 
 # ---------------------------------------------------------------------------
