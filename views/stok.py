@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from services import ayarlar, dokum, parca, stok
+from services import ayarlar, dokum, parca, rapor, stok
 from services.ortak import IsKuraliHatasi
 from utils.para import tl
 from utils.tarih import gosterim
@@ -11,6 +11,7 @@ from views.ortak import (
     tutar_girisi, kalici_temizle, kayit_dugmesi, kayit_sonucu_goster,
 )
 from views.sepet import kart_sepeti
+from views.stok_grafik import grafik_html
 
 bekleyen_bildirimi_goster()
 R, K = repo(), kullanici()
@@ -23,7 +24,7 @@ kalemler = [v for v in stok.varyant_listesi(R) if not v.silindi]
 kalem = {v.varyant_id: v for v in kalemler}
 urun_kayitlari = {str(u["urun_id"]): u for u in stok.urunler(R)}
 
-SEKMELER = ["Liste", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre", "Açıktan"]
+SEKMELER = ["Liste", "Rapor", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre", "Açıktan"]
 
 
 def ad_yaz(v) -> str:
@@ -62,7 +63,12 @@ def urun_sil_penceresi(vidler: list[str]) -> None:
         st.rerun()
 
 
-tab_liste, tab_yeni, tab_duzenle, tab_hareket, tab_ekstre, tab_acik = st.tabs(
+# 7 sekme telefonda tek satıra sığsın
+st.html("""<style>@media (max-width:640px){
+.st-key-stok_sekme [role="tablist"]{gap:.6rem!important}
+.st-key-stok_sekme [role="tab"]{padding-left:0!important;padding-right:0!important;min-width:0!important}
+.st-key-stok_sekme [role="tab"] p{font-size:12.5px!important}}</style>""")
+tab_liste, tab_rapor, tab_yeni, tab_duzenle, tab_hareket, tab_ekstre, tab_acik = st.tabs(
     SEKMELER, key="stok_sekme", on_change="rerun")
 
 # ---------------------------------------------------------------------------
@@ -147,10 +153,10 @@ with tab_liste:
                     d1, d2 = st.columns(2)
                     d1.button("✏️ Düzenle", key="stok_kutu_duzenle", width="stretch",
                               help="Ad, renk, ebat, fiyat, kritik seviye",
-                              on_click=sekmeye_git, args=(SEKMELER[2], {
+                              on_click=sekmeye_git, args=("Düzenle", {
                                   "urun_duzenle_sec": v0.varyant_id}))
                     d2.button("📜 Hareketler", key="stok_kutu_hareket", width="stretch",
-                              on_click=sekmeye_git, args=(SEKMELER[3], {
+                              on_click=sekmeye_git, args=("Hareketler", {
                                   "hareket_varyant": v0.varyant_id}))
                 aktifler_ = [v for v in secilen if v.aktif]
                 d3, d4 = st.columns(2)
@@ -172,6 +178,20 @@ with tab_liste:
                         kaydet("urun_aktif", aktif, basari=f"{len(secilen)} ürün aktifleştirildi.")
                 if d4.button("🗑 Sil", type="primary", key="stok_kutu_sil", width="stretch"):
                     urun_sil_penceresi([v.varyant_id for v in secilen])
+
+# ---------------------------------------------------------------------------
+# Rapor: model model kalan stok grafiği; modele dokununca renkleri açılır
+# ---------------------------------------------------------------------------
+with tab_rapor:
+    modeller = rapor.stok_raporu(R)
+    if not modeller:
+        st.info("Aktif ürün yok. Eklemek için 'Yeni ürün' sekmesini kullanın.")
+    else:
+        gruplar_ = [g for g in rapor.STOK_GRUPLARI if any(m.grup == g for m in modeller)]
+        sec = st.pills("Grup", gruplar_, key="stok_rapor_grup", label_visibility="collapsed") \
+            if len(gruplar_) > 1 else None
+        st.caption("👆 Modele dokunun: hangi renkten kaç tane kaldığı açılır. Az kalanlar üsttedir.")
+        st.html(grafik_html([m for m in modeller if not sec or m.grup == sec]))
 
 # ---------------------------------------------------------------------------
 # Yeni ürün: ad + fiyatlar + açılış stoğu → satışa hazır

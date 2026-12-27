@@ -1,0 +1,52 @@
+"""Stok > Rapor: model model kalan stok, renk dağılımı, durum ve grafik."""
+import pytest
+
+from services import ayarlar, rapor, stok
+from tests.yardimci import K
+from views.stok_grafik import eksen, grafik_html
+
+
+def test_stok_raporu_gruplar_durum_ve_siralama(repo):
+    stok.urun_ekle_tam(repo, K, ad="70x110 mdf masa", kritik_seviye=3,
+                       renkler=[("Hazar", 12), ("Beyaz", 5), ("Ceviz", 2)])
+    stok.urun_ekle_tam(repo, K, ad="80x130 klb masa", kritik_seviye=5, acilis_stogu=9)
+    stok.urun_ekle_tam(repo, K, ad="Sandalye A", kritik_seviye=2, acilis_stogu=40)
+    stok.urun_ekle_tam(repo, K, ad="Sandalye ayağı", renkler=[("Siyah", 200), ("Krom", 0)])
+    bitti = stok.urun_ekle_tam(repo, K, ad="Puf")
+    pasif = stok.urun_ekle_tam(repo, K, ad="Eski masa", acilis_stogu=4)
+    stok.kalem_aktiflik(repo, K, pasif, False)
+    m = {x.ad: x for x in rapor.stok_raporu(repo)}
+    assert {a: (x.grup, x.stok, x.durum) for a, x in m.items()} == {
+        "70x110 mdf masa": ("Masalar", 19, "KRITIK"),          # Ceviz kritik
+        "80x130 klb masa": ("Masalar", 9, "AZALIYOR"),         # 9 <= 2 x 5
+        "Sandalye A": ("Sandalyeler", 40, "YETERLI"),
+        "Sandalye ayağı": ("Ayaklar", 200, "SEVIYESIZ"),
+        "Puf": ("Diğer", 0, "KRITIK")}
+    assert [(r.ad, r.stok, r.durum) for r in m["70x110 mdf masa"].renkler] == [
+        ("Hazar", 12, "YETERLI"), ("Beyaz", 5, "AZALIYOR"), ("Ceviz", 2, "KRITIK")]
+    assert [x.ad for x in rapor.stok_raporu(repo)][:3] == ["Puf", "70x110 mdf masa", "80x130 klb masa"]
+    assert bitti
+
+
+def test_grafik_metni_kacislanir_ve_eksi_stok_bozmaz(repo):
+    v = stok.urun_ekle_tam(repo, K, ad="<b>Masa</b>", renkler=[("<i>Mavi", 3), ("Gri", 1)])
+    ayarlar.eksi_stok_izni_ayarla(repo, K, True)
+    stok.depodan_cikis(repo, K, sebep=stok.ACIK_CIKIS,
+                       satirlar=[{"varyant_id": v, "adet": 9}])
+    html = grafik_html(rapor.stok_raporu(repo))
+    assert "&lt;b&gt;Masa" in html and "<b>Masa" not in html and "&lt;i&gt;Mavi" in html
+    assert "width:-" not in html and "<b>-6</b>" in html
+
+
+@pytest.mark.parametrize("en_cok, beklenen", [
+    (0, (1, 1)), (-3, (1, 1)), (4, (4, 1)), (9, (10, 2)), (19, (20, 5)), (47, (50, 10)),
+    (240, (250, 50)), (1100, (1500, 500))])
+def test_eksen(en_cok, beklenen):
+    assert eksen(en_cok) == beklenen
+
+
+def test_model_cubugu_renk_durumlarina_bolunur(repo):
+    stok.urun_ekle_tam(repo, K, ad="Masa", kritik_seviye=3,
+                       renkler=[("Hazar", 12), ("Ceviz", 5), ("Gri", 3)])
+    ozet = grafik_html(rapor.stok_raporu(repo)).split("<summary>")[1].split("</summary>")[0]
+    assert [w.split("%")[0] for w in ozet.split("width:")[1:]] == ["60.00", "25.00", "15.00"]
