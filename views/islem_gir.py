@@ -562,7 +562,10 @@ def tahsilat_ekrani() -> None:
     if t_tutar > 0:
         with st.expander("🧾 Tahsilat önizlemesi"):   # PDF ile aynı bilgiler (kayıt yazmaz)
             st.html(fis_pdf.onizleme_html(tmmap[tcid].ad, [], b, bugun(), tip="TAHSILAT",
-                                          tutar=t_tutar))
+                                          tutar=t_tutar, aktarim=dokum.aktarim_bilgisi(
+                                              tmmap[tcid].ad, cari_etiket.get(hedef_id, ""),
+                                              schema.AKTARIM_ODEME_SEKILLERI.get(t_sekil, ""))
+                                          if hedef_id else []))
     hedef_ad = cari_etiket.get(hedef_id, "") if hedef_id else ""
     with alt_cubuk("tahsilat"):
         kayit_dugmesi(
