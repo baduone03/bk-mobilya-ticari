@@ -14,7 +14,7 @@ from decimal import Decimal
 
 from core import schema
 from core.repo import Repo
-from services import kart
+from services import kart, parca, stok
 from services.ortak import SIFIR, IsKuraliHatasi, aktif_mi, metin
 from utils.para import yuvarla
 from utils.tarih import bugun as bugun_, tarih_coz
@@ -614,3 +614,61 @@ def yil_sonu_devri(repo: Repo, yil: int, *, bugun: date | None = None) -> YilSon
         biz_borcluyuz=yuvarla(sum((-c.bakiye for c in cariler if c.bakiye < 0), SIFIR)),
         stok_adet=stok_adet, stok_degeri=stok_degeri,
     )
+
+
+# ---------------------------------------------------------------------------
+# Stok raporu (Stok > Rapor): model model kalan adet, renk dağılımı ve durum
+# ---------------------------------------------------------------------------
+STOK_GRUPLARI = ("Masalar", "Sandalyeler", "Ayaklar", "Diğer")
+AZALIYOR_KATI = 2   # stok, kritik seviyenin 2 katına inince "azalıyor"
+
+
+@dataclass
+class RenkStogu:
+    ad: str
+    stok: int
+    kritik_seviye: int
+    durum: str          # KRITIK / AZALIYOR / YETERLI / SEVIYESIZ (kritik seviye girilmemiş)
+
+
+@dataclass
+class ModelStogu:
+    ad: str
+    grup: str
+    stok: int           # renklerin toplamı
+    durum: str          # en kötü rengin durumu
+    renkler: list[RenkStogu]
+
+
+def stok_durumu(adet: int, seviye: int) -> str:
+    if stok.kritik_mi(adet, seviye) or adet <= 0:
+        return "KRITIK"
+    if seviye <= 0:
+        return "SEVIYESIZ"
+    return "AZALIYOR" if adet <= seviye * AZALIYOR_KATI else "YETERLI"
+
+
+def stok_raporu(repo: Repo) -> list[ModelStogu]:
+    """Aktif ürünler; acil olan (kritik, sonra azalan, sonra az kalan) önce."""
+    ayaklar = {o.varyant.urun_id for o in parca.ayaklar(repo)}
+    urunler: dict[str, list] = defaultdict(list)
+    for v in stok.varyant_listesi(repo, sadece_aktif=True):
+        urunler[v.urun_id].append(v)
+    sonuc = []
+    for uid, g in urunler.items():
+        ad = g[0].urun_ad.replace("I", "ı").replace("İ", "i").lower()
+        grup = ("Ayaklar" if uid in ayaklar else "Sandalyeler" if "sandalye" in ad
+                else "Masalar" if "masa" in ad else "Diğer")
+        renkler = [RenkStogu(" – ".join(x for x in (v.renk, v.ebat) if x) or "Renksiz", v.stok,
+                             v.kritik_seviye, stok_durumu(v.stok, v.kritik_seviye)) for v in g]
+        renkler.sort(key=lambda r: (-r.stok, r.ad))
+        toplam = sum(r.stok for r in renkler)
+        # Seviyesi girilmemiş bir rengin bitmesi modeli kritik yapmaz (toplam bittiyse yapar)
+        durumlar = {r.durum for r in renkler if r.kritik_seviye > 0}
+        durum = "KRITIK" if toplam <= 0 else next(
+            (d for d in ("KRITIK", "AZALIYOR", "YETERLI") if d in durumlar), "SEVIYESIZ")
+        ebat = g[0].ebat if len({v.ebat for v in g}) == 1 else ""
+        sonuc.append(ModelStogu(" – ".join(x for x in (g[0].urun_ad, ebat) if x), grup, toplam,
+                                durum, renkler))
+    sira = {"KRITIK": 0, "AZALIYOR": 1, "YETERLI": 2, "SEVIYESIZ": 2}
+    return sorted(sonuc, key=lambda m: (sira[m.durum], m.stok, m.ad.casefold()))
