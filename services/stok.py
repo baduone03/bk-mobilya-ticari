@@ -4,6 +4,7 @@ Stok adedi SAKLANMAZ: stok_hareketleri.miktar toplamından hesaplanır.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
@@ -796,3 +797,20 @@ def urun_ekstresi(repo: Repo, varyant_id: str, baslangic=None, bitis=None) -> Ur
         varyant_id=vid, urun=" – ".join([v.urun_ad] + [x for x in (v.renk, v.ebat) if x]),
         alis_fiyat=v.alis_fiyat, devir=devir, satirlar=satirlar,
         donem_var=bool(baslangic))
+
+
+# "80x130 klb mdf" gibi adında "masa" yazmayan masalar: ölçü + malzeme
+_MASA_OLCUSU = re.compile(r"\d+\s*[x*×]\s*\d+")
+_MASA_MALZEMESI = re.compile(r"\b(mdf|klb|gloss)\b")
+
+
+def urun_grubu(urun_ad: str) -> str:
+    """Modelin adından rapor grubu; anlaşılmazsa "Diğer" (kaybolmasın)."""
+    ad = urun_ad.replace("I", "ı").replace("İ", "i").lower()
+    if "sehpa" in ad or "zigon" in ad:
+        return "Zigon sehpa"
+    if "sandalye" in ad:
+        return "Sandalyeler"
+    if "masa" in ad or (_MASA_OLCUSU.search(ad) and _MASA_MALZEMESI.search(ad)):
+        return "Masalar"
+    return "Diğer"

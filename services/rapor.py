@@ -7,7 +7,6 @@ iptalden sonra kendiliğinden doğru kalır.
 from __future__ import annotations
 
 import calendar
-import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
@@ -621,9 +620,6 @@ def yil_sonu_devri(repo: Repo, yil: int, *, bugun: date | None = None) -> YilSon
 # Stok raporu (Stok > Rapor): model model kalan adet, renk dağılımı ve durum
 # ---------------------------------------------------------------------------
 STOK_GRUPLARI = ("Masalar", "Sandalyeler", "Zigon sehpa", "Ayaklar", "Diğer")
-# "80x130 klb mdf" gibi adında "masa" yazmayan masalar: ölçü + malzeme
-_MASA_OLCUSU = re.compile(r"\d+\s*[x*×]\s*\d+")
-_MASA_MALZEMESI = re.compile(r"\b(mdf|klb|gloss)\b")
 AZALIYOR_KATI = 2   # stok, kritik seviyenin 2 katına inince "azalıyor"
 
 
@@ -642,6 +638,7 @@ class ModelStogu:
     stok: int           # renklerin toplamı
     durum: str          # en kötü rengin durumu
     renkler: list[RenkStogu]
+    takim: bool = False  # masa ayağı: stok takım sayılır
 
 
 def stok_durumu(adet: int, seviye: int) -> str:
@@ -652,27 +649,15 @@ def stok_durumu(adet: int, seviye: int) -> str:
     return "AZALIYOR" if adet <= seviye * AZALIYOR_KATI else "YETERLI"
 
 
-def _stok_grubu(urun_ad: str) -> str:
-    """Modelin adından rapor grubu; anlaşılmazsa "Diğer" (kaybolmasın)."""
-    ad = urun_ad.replace("I", "ı").replace("İ", "i").lower()
-    if "sehpa" in ad or "zigon" in ad:
-        return "Zigon sehpa"
-    if "sandalye" in ad:
-        return "Sandalyeler"
-    if "masa" in ad or (_MASA_OLCUSU.search(ad) and _MASA_MALZEMESI.search(ad)):
-        return "Masalar"
-    return "Diğer"
-
-
 def stok_raporu(repo: Repo) -> list[ModelStogu]:
     """Aktif ürünler; acil olan (kritik, sonra azalan, sonra az kalan) önce."""
-    ayaklar = {o.varyant.urun_id for o in parca.ayaklar(repo)}
+    ayaklar = {o.varyant.urun_id: o.takim for o in parca.ayaklar(repo)}
     urunler: dict[str, list] = defaultdict(list)
     for v in stok.varyant_listesi(repo, sadece_aktif=True):
         urunler[v.urun_id].append(v)
     sonuc = []
     for uid, g in urunler.items():
-        grup = "Ayaklar" if uid in ayaklar else _stok_grubu(g[0].urun_ad)
+        grup = "Ayaklar" if uid in ayaklar else stok.urun_grubu(g[0].urun_ad)
         renkler = [RenkStogu(" – ".join(x for x in (v.renk, v.ebat) if x) or "Renksiz", v.stok,
                              v.kritik_seviye, stok_durumu(v.stok, v.kritik_seviye)) for v in g]
         renkler.sort(key=lambda r: (-r.stok, r.ad))
@@ -683,6 +668,6 @@ def stok_raporu(repo: Repo) -> list[ModelStogu]:
             (d for d in ("KRITIK", "AZALIYOR", "YETERLI") if d in durumlar), "SEVIYESIZ")
         ebat = g[0].ebat if len({v.ebat for v in g}) == 1 else ""
         sonuc.append(ModelStogu(" – ".join(x for x in (g[0].urun_ad, ebat) if x), grup, toplam,
-                                durum, renkler))
+                                durum, renkler, ayaklar.get(uid, False)))
     sira = {"KRITIK": 0, "AZALIYOR": 1, "YETERLI": 2, "SEVIYESIZ": 2}
     return sorted(sonuc, key=lambda m: (sira[m.durum], m.stok, m.ad.casefold()))
