@@ -15,8 +15,6 @@ from core import schema
 from services.dokum import (
     _ASCII,
     FIS_BASLIKLARI,
-    FIS_NOTU,
-    UYARI,
     Dokum,
     DokumIslemi,
     HesapHareketleri,
@@ -92,24 +90,24 @@ DIKKAT = "Lütfen dikkatle okuyunuz."   # ödeme kutusunun üstünde kırmızı
 _KIRMIZI = (200, 0, 0)
 
 
+ODEME_METNI = ("Ödeme koşulları yukarıda belirtildiği gibidir. Anlayışınız için teşekkür eder, "
+               "hayırlı işler dileriz.")
+
+
 def odeme_kutusu(tarih, vade_gun: int, odeme_sekli: str) -> tuple[str, str, str, str]:
     """Satış fişindeki ödeme kutusu: (başlık, değer, son ödeme tarihi, açıklama).
 
     ("Ödeme vadesi / Ödeme şekli", "7 gün / Nakit", "03.01.2027", …); vade ya da şekil
     yoksa yalnızca olan yazar."""
-    basliklar, degerler, cumleler, son = [], [], [], ""
+    basliklar, degerler, son = [], [], ""
     if vade_gun:
         basliklar.append("Ödeme vadesi")
         degerler.append(f"{vade_gun} gün")
         son = gosterim(tarih_coz(tarih) + timedelta(days=vade_gun))
-        cumleler.append(f"Fiş bedelinin, satış tarihinden itibaren {vade_gun} gün içerisinde "
-                        "ödenmesi gerekmektedir.")
     if odeme_sekli:
         basliklar.append("Ödeme şekli")
         degerler.append(odeme_sekli)
-    cumleler.append("Ödeme koşulları ve fiyatlandırma, işletmemiz ile yaptığınız anlaşma "
-                    "çerçevesinde uygulanır. Bizi tercih ettiğiniz için teşekkür ederiz.")
-    return " / ".join(basliklar), " / ".join(degerler), son, " ".join(cumleler)
+    return " / ".join(basliklar), " / ".join(degerler), son, ODEME_METNI
 
 
 def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
@@ -238,12 +236,6 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
             pdf.ln(1.5)
             pdf.set_draw_color(*_VURGU)
             pdf.rect(pdf.l_margin, ust, genislik, pdf.get_y() - ust)
-
-    # Sayfa dolmak üzereyse boşluk daralır; not tek başına yeni sayfaya geçmesin
-    pdf.ln(2 if pdf.will_page_break(14) else 10)
-    pdf.set_font("DejaVu", "", 7.5)
-    pdf.set_text_color(120, 120, 120)
-    pdf.multi_cell(0, 4, FIS_NOTU, align="C")
     return bytes(pdf.output())
 
 
@@ -317,8 +309,7 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
            f"<div style='color:#464646;font-size:.75rem;margin-top:.4rem'>"
            f"{escape(k_metin)}</div></div>"
            if (vade_gun or odeme_sekli) and tip == "SATIS" and sonra > 0 else "")
-        + f"<div style='text-align:center;color:#787878;font-size:.72rem;margin-top:.7rem'>"
-          f"{escape(FIS_NOTU)}</div></div>")
+        + "</div>")
 
 
 def fis_pdf_adi(d: Dokum, i: DokumIslemi) -> str:
@@ -433,7 +424,6 @@ def ekstre_pdf(e: HesapHareketleri, baslangic: date | None = None, bitis: date |
     pdf.ln(8)
     pdf.set_font("DejaVu", "", 7.5)
     pdf.set_text_color(120, 120, 120)
-    pdf.multi_cell(0, 4, UYARI, align="C", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 4, f"Sayfa {pdf.page_no()}/{{nb}}", align="C")
     return bytes(pdf.output())
 

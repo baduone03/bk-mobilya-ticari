@@ -84,7 +84,8 @@ def test_ekstre_pdf_profesyonel_basliklar(repo):
                            capture_output=True, check=True).stdout.decode()
     for v in ("Açıklama", "Tahsilat", "Kalan", "Durum", "Güncel bakiye",
               "2.000,00 ₺ (Bize borçlu)"):
-        assert v in metin, v
+        assert "yerine geçmez" not in metin and "Sayfa 1/1" in metin
+    assert v in metin, v
     for yok in ("Aldığımız para", "Nasıl", "Para aldık"):
         assert yok not in metin, yok
 
@@ -196,6 +197,9 @@ def test_satis_fisinde_odeme_vadesi(repo, monkeypatch):
         sat(10, fis_odeme_sekli="TAKSITLI")   # seçenekten kaldırıldı
     repo.uygula({}, [("islemler", vadeli, {"fis_odeme_sekli": "TAKSITLI"})])
     assert "7 gün / Taksitli" in fis(vadeli)   # eski kayıtta adı kalır
+    repo.uygula({}, [("islemler", vadeli, {"fis_odeme_sekli": "KREDI_KARTI"})])
+    assert "7 gün / Kredi kartı" in fis(vadeli)
+    assert "7 gün / K.K/Taksitli" in fis(sat(10, vade_gun=7, fis_odeme_sekli="KK_TAKSITLI"))
     assert "05.01.2027" in fis(vadeli) and "Lütfen dikkatle okuyunuz." in fis(vadeli)
     assert "dikkatle" not in fis(eski)
     assert "vade" not in fis(eski).lower()
@@ -206,7 +210,8 @@ def test_satis_fisinde_odeme_vadesi(repo, monkeypatch):
     satir = [dokum.UrunSatiri("Masa", 1, 100)]
     g = date(2026, 12, 29)
     html = onizleme_html("Örnek", satir, 0, g, vade_gun=7)
-    assert "satış tarihinden itibaren 7 gün içerisinde" in html and "05.01.2027" in html
+    assert "Ödeme koşulları yukarıda belirtildiği gibidir." in html and "05.01.2027" in html
+    assert "7 gün" in html and "yerine geçmez" not in html
     html = onizleme_html("Örnek", satir, 0, g, odeme_sekli="Nakit")   # vade kapalı
     assert "Ödeme şekli" in html and "vade" not in html.lower() and "Son ödeme" not in html
     for kw in ({"vade_gun": 0}, {"vade_gun": 7, "tip": "ALIS"}, {"vade_gun": 7, "tip": "SATIS_IADE"}):
@@ -224,13 +229,13 @@ def test_gecersiz_vade_ayari(repo, gun):
 
 
 @pytest.mark.parametrize("kalem", range(5, 13))
-def test_vade_kutusu_bolunmez_not_tek_basina_kalmaz(repo, monkeypatch, kalem):
+def test_vade_kutusu_bolunmez(repo, monkeypatch, kalem):
     from datetime import date
 
     from fpdf import FPDF
 
     from services import cari, dokum, satis, stok
-    from services.fis_pdf import FIS_NOTU, fis_pdf, odeme_kutusu
+    from services.fis_pdf import fis_pdf, odeme_kutusu
 
     sayfalar = {}
     asil = FPDF.multi_cell
@@ -249,4 +254,5 @@ def test_vade_kutusu_bolunmez_not_tek_basina_kalmaz(repo, monkeypatch, kalem):
                                  satirlar=satirlar)
     fis_pdf(*dokum.islem_ozeti(repo, c, iid))
     ilk, son = sayfalar[odeme_kutusu("2026-12-27", 7, "")[3]]
-    assert ilk == son == sayfalar[FIS_NOTU][1]
+    assert ilk == son
+    assert not any("yerine geçmez" in t for t in sayfalar)

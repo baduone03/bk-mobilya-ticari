@@ -1097,6 +1097,32 @@ def test_onizleme_kullanici_metnini_kacisler():
     assert html.count("<img") == 1 and "&lt;b&gt;Ali" in html
 
 
+@pytest.mark.parametrize("tur, ad, key, onek, tip", [
+    ("SATIS", "satis", "sat_musteri", "sat_", "MUSTERI"),
+    ("ALIS", "alis", "alis_tedarikci_0", "alis_k_", "TEDARIKCI")])
+def test_faturada_cari_carpiyla_kaldirilir_sepet_durur(at, tur, ad, key, onek, tip):
+    R = at.session_state["repo"]
+    at.switch_page("views/islem_gir.py").run()
+    if tur == "ALIS":
+        at.segmented_control(key="fatura_tur").set_value("Alış").run()
+    c = [str(x["cari_id"]) for x in R.read(schema.CARILER) if x["tip"] == tip]
+    at.selectbox(key=key).set_value(c[0]).run()
+    vid = next(v.varyant_id for v in stok.varyant_listesi(R, sadece_aktif=True) if v.stok >= 2)
+    _urun_sec(at, onek, vid)
+    at.number_input(key=f"{onek}adet_{vid}").set_value(2).run()
+    at.text_input(key=f"{onek}fiyat_{vid}").input("1.250").run()
+    at.button(key=f"cari_kaldir_{ad}").click().run()
+    _hatasiz(at)
+    assert at.selectbox(key=key).value is None
+    assert any("1 ürün duruyor" in x.value for x in at.caption)
+    assert not [b for b in at.button if "kaydet" in b.label]        # carisiz kaydedilmez
+    at.selectbox(key=key).set_value(c[-1]).run()
+    _hatasiz(at)
+    assert at.session_state[f"{key}_secili"] == c[-1]
+    assert at.number_input(key=f"{onek}adet_{vid}").value == 2
+    assert at.text_input(key=f"{onek}fiyat_{vid}").value == "1.250,00"
+
+
 def test_satista_birlikte_dusen_parca(at):
     from services import parca
     from tests.yardimci import K
