@@ -17,7 +17,8 @@ CARİYE AKTARIM (odeme_hesabi = "CARI"): müşterinin parası kasaya girmeden ba
 cariye gider (ör. Suat'ın ödemesi doğrudan tedarikçi Anka Metal'e). Kasa hareketi
 YAZILMAZ; müşteriye cari alacak + tutar (taksit dağıtımı aynen), hedef cariye
 cari borç + tutar (tedarikçiye borcumuz azalır). Tek işlemdir: iptal edilince iki
-cari hareketi de birlikte geri alınır.
+cari hareketi de birlikte geri alınır. `aktarim_odeme_sekli` (Kredi kartı / Havale/EFT)
+yalnızca bilgidir: iki carinin ekstresinde "Suat → Anka Metal (Kredi kartı)" yazar.
 
 POS KOMİSYONU (yalnızca odeme_hesabi = POS): komisyon_orani > 0 ise müşterinin
 hesabından tutarın TAMAMI düşer (cari alacak + tutar, kasa POS + tutar) ve
@@ -204,7 +205,7 @@ def _mevcut_tahsilat(repo: Repo, islem: dict) -> TahsilatSonucu:
 def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: str,
              taksit_id: str | None = None, aciklama: str = "", hedef_cari_id: str | None = None,
              komisyon_orani=0, pos_taksit: int = 0, pos_aktarim_cari_id: str | None = None,
-             banka_id: str = "", zaman: datetime | None = None,
+             banka_id: str = "", aktarim_odeme_sekli: str = "", zaman: datetime | None = None,
              islem_id: str) -> TahsilatSonucu:
     """Kilit altında çalışır: açık taksitler güncel okunur, dağıtılır ve kasa, cari,
     dağılım ve taksit güncellemeleri TEK atomik yazımda kaydedilir."""
@@ -216,6 +217,12 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
     else:
         hesap = kasa_hesabi(odeme_hesabi)
         hedef = None
+    sekil = metin(aktarim_odeme_sekli)
+    if sekil and hedef is None:
+        raise IsKuraliHatasi("Ödeme şekli yalnızca cariye aktarımda seçilir.")
+    if sekil and sekil not in schema.AKTARIM_ODEME_SEKILLERI:
+        raise IsKuraliHatasi("Geçersiz ödeme şekli.")
+    sekil_ek = f" ({schema.AKTARIM_ODEME_SEKILLERI[sekil]})" if sekil else ""
     komisyon = komisyon_hesapla(miktar, komisyon_orani)
     if komisyon > 0 and hesap != "POS":
         raise IsKuraliHatasi("Komisyon yalnızca POS ile tahsilatta girilir.")
@@ -249,6 +256,7 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
         "cari_id": musteri["cari_id"], "ara_toplam": miktar, "indirim": 0,
         "toplam": miktar, "pesinat": 0, "odeme_hesabi": hesap,
         "aciklama": metin(aciklama), "kullanici": kullanici, "iptal": 0,
+        "fis_odeme_sekli": sekil,
     })
     if hedef is None:
         p.ekle(schema.KASA_HAREKETLERI, {
@@ -261,14 +269,14 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
         "hareket_id": yeni_id("cari_hareket"), "tarih": tarih,
         "cari_id": musteri["cari_id"], "borc": 0, "alacak": miktar,
         "islem_id": islem_id,
-        "aciklama": "Tahsilat" if hedef is None else f"Tahsilat → {metin(hedef['ad'])} hesabına aktarıldı",
+        "aciklama": "Tahsilat" if hedef is None else f"Tahsilat → {metin(hedef['ad'])} hesabına aktarıldı{sekil_ek}",
     })
     if hedef is not None:
         p.ekle(schema.CARI_HAREKETLERI, {
             "hareket_id": yeni_id("cari_hareket"), "tarih": tarih,
             "cari_id": hedef["cari_id"], "borc": miktar, "alacak": 0,
             "islem_id": islem_id,
-            "aciklama": f"Cariden aktarım: {metin(musteri['ad'])} tahsilatı",
+            "aciklama": f"Cariden aktarım: {metin(musteri['ad'])} tahsilatı{sekil_ek}",
         })
     for u in dagitim.uygulamalar:
         p.ekle(schema.TAHSILAT_DAGITIMLARI, {
@@ -315,7 +323,7 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
         })
         p.ekle(schema.LOG, log_satiri(kullanici, "ODEME", oid,
                                       f"{tl(miktar)} (POS → {hedef_ad}, tahsilat {islem_id})"))
-    yer = f"→ {metin(hedef['ad'])} hesabına" if hedef is not None else f"({hesap})"
+    yer = f"→ {metin(hedef['ad'])} hesabına{sekil_ek}" if hedef is not None else f"({hesap})"
     if banka_ad:
         yer = f"({hesap} → {banka_ad})" if kasa_h != hesap else f"(Banka: {banka_ad})"
     detay = f"{tl(miktar)} {yer}, {len(dagitim.uygulamalar)} taksite dağıtıldı"

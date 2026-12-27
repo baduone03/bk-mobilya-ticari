@@ -288,6 +288,9 @@ def test_tahsilat_cariye_aktar(at):
     at.radio(key="tah_hesap_0").set_value("CARI").run()
     assert _dugme(at, "Tahsilatı kaydet").disabled            # hedef seçilmeden kaydedilmez
     at.selectbox(key=f"tah_hedef_{m}_0").set_value(t).run()
+    assert _dugme(at, "Tahsilatı kaydet").disabled            # ödeme şekli de zorunlu
+    assert at.selectbox(key="tah_sekil_0").options == ["Kredi kartı", "Havale/EFT"]
+    at.selectbox(key="tah_sekil_0").set_value("KREDI_KARTI").run()
     _hatasiz(at)
     _dugme(at, "Tahsilatı kaydet").click().run()
     _hatasiz(at)

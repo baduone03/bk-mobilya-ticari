@@ -488,7 +488,7 @@ def tahsilat_ekrani() -> None:
                        help="Cariye aktar: para kasaya girmeden başka bir cariye gitti "
                             "(ör. müşterinin ödemesi doğrudan tedarikçiye yapıldı). "
                             "Kasa değişmez; müşterinin borcu ve tedarikçiye borcumuz azalır.")
-    hedef_id = None
+    hedef_id = t_sekil = None
     t_banka: str | None = ""
     if t_hesap == "BANKA":
         t_banka = banka_sec(f"tah_banka_{v}")
@@ -552,6 +552,12 @@ def tahsilat_ekrani() -> None:
                 else:
                     st.caption(f"{hmap[hedef_id].ad} müşteridir: bu tutar onun hesabına "
                                "borç olarak yazılır.")
+        t_sekil = st.selectbox(
+            "Ödeme şekli *", list(schema.AKTARIM_ODEME_SEKILLERI), index=None,
+            key=f"tah_sekil_{v}", placeholder="Ödeme şeklini seçin…",
+            format_func=schema.AKTARIM_ODEME_SEKILLERI.get,
+            help="Müşterinin parayı karşı cariye nasıl ödediği. Yalnızca bilgidir: iki carinin "
+                 "ekstresinde yazar; kasa, banka ve komisyon değişmez.")
     t_aciklama = st.text_input("Açıklama", key=f"tah_aciklama_{v}")
     hedef_ad = cari_etiket.get(hedef_id, "") if hedef_id else ""
     with alt_cubuk("tahsilat"):
@@ -562,10 +568,11 @@ def tahsilat_ekrani() -> None:
                                              komisyon_orani=komisyon_orani,
                                              pos_taksit=pos_taksit,
                                              banka_id=t_banka or "",
+                                             aktarim_odeme_sekli=t_sekil or "",
                                              islem_id=kimlik),
             tur="TAHSILAT",
             hazir=(t_tutar > 0 and not oran_hatali
-                   and (t_hesap != schema.CARI_AKTARIM or bool(hedef_id))
+                   and (t_hesap != schema.CARI_AKTARIM or bool(hedef_id and t_sekil))
                    and t_banka is not None),
             basari=lambda s: (f"Tahsilat kaydedildi — İşlem no: {s.islem_id} — {tmmap[tcid].ad} "
                               f"{tl(t_tutar)} "

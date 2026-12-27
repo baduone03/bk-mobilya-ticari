@@ -39,7 +39,7 @@ SEKMELER: dict[str, list[str]] = {
         "pesinat", "odeme_hesabi", "gider_kategori", "aciklama", "kullanici",
         "iptal", "iptal_ref",
         "vade_gun",  # fişte yazan ödeme vadesi (gün); sonradan eklendi, eskilerde boş
-        "fis_odeme_sekli",  # satışta anlaşılan ödeme şekli (FIS_ODEME_SEKILLERI); bilgi amaçlı
+        "fis_odeme_sekli",  # satışta FIS_ODEME_SEKILLERI, cariye aktarımlı tahsilatta AKTARIM_ODEME_SEKILLERI; bilgi
     ],
     ISLEM_SATIRLARI: [
         "satir_id", "islem_id", "varyant_id", "adet", "birim_fiyat", "birim_maliyet",
@@ -158,6 +158,9 @@ FIS_ODEME_SEKILLERI = {"NAKIT": "Nakit", "HAVALE": "Banka havale/EFT",
 # "Kredi kartı" ve "Taksitli" seçenekten kaldırıldı (kullanıcı isteği); onlarla kaydedilmiş
 # fişte adları kalır
 FIS_ODEME_ADLARI = {**FIS_ODEME_SEKILLERI, "KREDI_KARTI": "Kredi kartı", "TAKSITLI": "Taksitli"}
+# Tahsilatta "Cariye aktar": müşteri karşı cariye nasıl ödedi. Yalnızca bilgi (ekstrede
+# yazar; kasa/banka/kart hareketi ve komisyon yok), `fis_odeme_sekli` kolonunda durur.
+AKTARIM_ODEME_SEKILLERI = {"KREDI_KARTI": "Kredi kartı", "HAVALE": "Havale/EFT"}
 # Satış fişinde yazan ödeme vadesi (gün); 0 = fişte vade yazmaz
 AYAR_SATIS_VADE_GUN = "satis_vade_gun"
 AYAR_VARSAYILANLARI: dict[str, str] = {
