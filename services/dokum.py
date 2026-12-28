@@ -738,10 +738,12 @@ def fis_html(d: Dokum, i: DokumIslemi) -> str:
 
 
 def fis_dosya_adi(d: Dokum, i: DokumIslemi) -> str:
+    """İşlem türüyle başlar: satis-fis-…, tahsilat-fis-…, alis-iade-fis-…"""
+    tur = i.tip.lower().replace("_", "-")
     ad = d.cari_ad.translate(_ASCII)
     guvenli = "-".join("".join(ch if ch.isascii() and ch.isalnum() else " " for ch in ad).split())
     tarih = str(i.tarih)[:10].replace(":", "-")
-    return f"fis-{guvenli[:40].strip('-') or 'cari'}-{tarih}.html"
+    return f"{tur}-fis-{guvenli[:40].strip('-') or 'cari'}-{tarih}.html"
 
 
 _DURUM_AD = {"BEKLIYOR": "Bekliyor", "KISMI": "Kısmi ödendi", "ODENDI": "Ödendi", "IPTAL": "İptal"}

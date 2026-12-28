@@ -333,7 +333,7 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
 
 
 def fis_pdf_adi(d: Dokum, i: DokumIslemi) -> str:
-    """ASCII dosya adı (fis-Ad-Soyad-2026-12-13.pdf)."""
+    """ASCII dosya adı (satis-fis-Ad-Soyad-2026-12-13.pdf)."""
     return fis_dosya_adi(d, i).removesuffix(".html") + ".pdf"
 
 
