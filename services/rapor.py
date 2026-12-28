@@ -16,7 +16,8 @@ from core import schema
 from core.repo import Repo
 from services import kart, parca, stok
 from services.ortak import SIFIR, IsKuraliHatasi, aktif_mi, metin
-from utils.para import yuvarla
+from services.tahsilat import komisyon_gider_id
+from utils.para import tl, yuvarla
 from utils.tarih import bugun as bugun_, tarih_coz
 
 ISLEM_TIP_AD = schema.ISLEM_TIP_ADLARI
@@ -26,10 +27,12 @@ ISLEM_TIP_AD = schema.ISLEM_TIP_ADLARI
 # Kasa
 # ---------------------------------------------------------------------------
 def kasa_bakiyeleri(repo: Repo, *, tarihe_kadar: date | None = None) -> dict[str, Decimal]:
-    """Hesap -> bakiye (NAKIT/BANKA/POS her zaman döner). tarihe_kadar dahil."""
+    """Hesap -> bakiye (NAKIT/BANKA/POS her zaman döner). tarihe_kadar dahil (varsayılan
+    bugün: bankaya henüz geçmemiş QNBpay parası sayılmaz)."""
+    tarihe_kadar = tarihe_kadar or bugun_()
     b = {h: SIFIR for h in schema.KASA_HESAPLARI}
     for k in repo.read(schema.KASA_HAREKETLERI):
-        if tarihe_kadar and tarih_coz(k["tarih"]) > tarihe_kadar:
+        if tarih_coz(k["tarih"]) > tarihe_kadar:
             continue
         hesap = metin(k["hesap"])
         b[hesap] = b.get(hesap, SIFIR) + yuvarla(k["tutar"])
@@ -69,7 +72,7 @@ class KasaDokumu:
 
 def kasa_dokumu(repo: Repo, *, hesap: str | None = None, baslangic: date | None = None,
                 bitis: date | None = None, iptaller: bool = True,
-                banka: str | None = None) -> KasaDokumu:
+                banka: str | None = None, qnbpay_net: bool = False) -> KasaDokumu:
     """Tarih aralığındaki kasa hareketleri; aralıktan öncekiler devir olur.
 
     hesap verilirse her satırda yürüyen bakiye hesaplanır. Hesap verilmezse virman
@@ -78,9 +81,13 @@ def kasa_dokumu(repo: Repo, *, hesap: str | None = None, baslangic: date | None 
     giriş/çıkışa katılmaz. Tutarları devire eklenir; böylece dönem sonu bakiyesi değişmez
     (ikisi aralıktaysa birbirini sıfırlar).
     banka verilirse yalnızca o bankanın hareketleri ("" = banka seçilmemiş eski kayıtlar).
+    qnbpay_net=True: QNBpay tahsilatı ile komisyon kesintisi, bankanın yatırdığı gibi tek
+    satırda net tutarla gösterilir (yalnızca görünüm; kayıtlar ve bakiye aynı).
+    Bugünden sonraki günlere yazılmış hareketler (yoldaki QNBpay parası) listelenmez.
     """
     if baslangic and bitis and baslangic > bitis:
         raise IsKuraliHatasi("Başlangıç tarihi bitiş tarihinden sonra olamaz.")
+    bitis = min(bitis or bugun_(), bugun_())
     islemler = {str(i["islem_id"]): i for i in repo.read(schema.ISLEMLER)}
     cariler = {str(c["cari_id"]): metin(c["ad"]) for c in repo.read(schema.CARILER)}
     banka_ad = {str(b["banka_id"]): metin(b["ad"]) for b in repo.read(schema.BANKALAR)}
@@ -99,7 +106,7 @@ def kasa_dokumu(repo: Repo, *, hesap: str | None = None, baslangic: date | None 
         if baslangic and gun < baslangic:
             devir += tutar
             continue
-        if bitis and gun > bitis:
+        if gun > bitis:
             continue
         i = islemler.get(str(k["islem_id"]), {})
         if not iptaller and aktif_mi(i.get("iptal", 0)):
@@ -122,6 +129,17 @@ def kasa_dokumu(repo: Repo, *, hesap: str | None = None, baslangic: date | None 
             giris += tutar
         else:
             cikis += tutar
+    if qnbpay_net:
+        kesinti = {h.islem_id: h for h in hareketler}
+        for h in list(hareketler):
+            k = kesinti.get(komisyon_gider_id(h.islem_id)) if h.tutar > 0 else None
+            if k is None or k.banka_id != h.banka_id:
+                continue
+            h.aciklama = _net_aciklama(h.tutar, -k.tutar, islemler.get(k.islem_id, {}))
+            h.tutar = yuvarla(h.tutar + k.tutar)
+            giris += k.tutar
+            cikis -= k.tutar
+            hareketler.remove(k)
     if hesap:
         b = devir
         for h in hareketler:
@@ -129,6 +147,51 @@ def kasa_dokumu(repo: Repo, *, hesap: str | None = None, baslangic: date | None 
             h.bakiye = yuvarla(b)
     return KasaDokumu(devir=yuvarla(devir), hareketler=hareketler,
                       giris=yuvarla(giris), cikis=yuvarla(cikis))
+
+
+def _net_aciklama(brut: Decimal, komisyon: Decimal, gider: dict) -> str:
+    """"QNBpay 18.500,00 ₺ − komisyon 2.166,35 ₺ (5 taksit %11,71)"."""
+    oran = metin(gider.get("aciklama")).split(" POS komisyonu")[0]
+    return f"QNBpay {tl(brut)} − komisyon {tl(komisyon)}" + (f" ({oran})" if oran else "")
+
+
+@dataclass
+class YoldakiPara:
+    islem_id: str
+    gun: date            # bankaya geçeceği gün
+    cari_ad: str
+    banka_id: str
+    banka_ad: str
+    net: Decimal
+    aciklama: str
+
+
+def yoldaki_para(repo: Repo) -> list[YoldakiPara]:
+    """Bankaya henüz geçmemiş QNBpay tahsilatları (komisyon düşülmüş), en yakın gün önce."""
+    son = bugun_()
+    bekleyen = [k for k in repo.read(schema.KASA_HAREKETLERI)
+                if metin(k["hesap"]) == "BANKA" and tarih_coz(k["tarih"]) > son]
+    if not bekleyen:
+        return []
+    islemler = {str(i["islem_id"]): i for i in repo.read(schema.ISLEMLER)}
+    cariler = {str(c["cari_id"]): metin(c["ad"]) for c in repo.read(schema.CARILER)}
+    banka_ad = {str(b["banka_id"]): metin(b["ad"]) for b in repo.read(schema.BANKALAR)}
+    sonuc = []
+    for k in bekleyen:
+        i = islemler.get(str(k["islem_id"]), {})
+        if metin(i.get("tip")) != "TAHSILAT" or aktif_mi(i.get("iptal", 0)):
+            continue
+        g = islemler.get(komisyon_gider_id(str(k["islem_id"])), {})
+        brut = yuvarla(k["tutar"])
+        kom = yuvarla(g["toplam"]) if g and not aktif_mi(g["iptal"]) else SIFIR
+        bid = metin(k.get("banka_id", ""))
+        sonuc.append(YoldakiPara(
+            islem_id=str(k["islem_id"]), gun=tarih_coz(k["tarih"]),
+            cari_ad=cariler.get(str(i["cari_id"]), ""), banka_id=bid,
+            banka_ad=banka_ad.get(bid, ""), net=yuvarla(brut - kom),
+            aciklama=_net_aciklama(brut, kom, g) if kom else f"QNBpay {tl(brut)}"))
+    sonuc.sort(key=lambda y: y.gun)
+    return sonuc
 
 
 @dataclass
@@ -202,7 +265,11 @@ def gunluk_ozet(repo: Repo, gun: date | None = None) -> GunlukOzet:
 # Satış / kâr raporları (Faz 5)
 # ---------------------------------------------------------------------------
 def _gecerli_islemler(repo: Repo, tip: str, baslangic: date | None, bitis: date | None) -> list[dict]:
-    """İptal edilmemiş, verilen tipteki ve tarih aralığındaki işlemler."""
+    """İptal edilmemiş, verilen tipteki ve tarih aralığındaki işlemler.
+
+    Gideri ileri günde olan QNBpay komisyonu, o gün gelene kadar sayılmaz."""
+    if tip == "GIDER":
+        bitis = min(bitis or bugun_(), bugun_())
     sonuc = []
     for i in repo.read(schema.ISLEMLER):
         if metin(i["tip"]) != tip or aktif_mi(i["iptal"]):

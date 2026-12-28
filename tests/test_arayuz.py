@@ -12,7 +12,7 @@ import pytest
 
 from core import schema
 from core.repo import BelirsizKayitHatasi
-from services import cari, gider, iptal, stok
+from services import cari, gider, iptal, rapor, stok
 
 st_testing = pytest.importorskip("streamlit.testing.v1")
 UYGULAMA = Path(__file__).resolve().parent.parent / "app.py"
@@ -330,7 +330,9 @@ def test_tahsilat_pos_komisyonu(at):
     _hatasiz(at)
     assert cari.bakiye(R, m) == mb - 1000
     assert kasa_bakiye(R).get("POS", 0) == pos                     # QNBpay parası bankada
-    assert banka.banka_bakiyeleri(R)[z] == Decimal("920.20")
+    # 1 iş günü sonra bankaya geçer: bugün bakiyede yok, "yolda" görünür
+    assert z not in banka.banka_bakiyeleri(R)
+    assert [(y.banka_id, y.net) for y in rapor.yoldaki_para(R)] == [(z, Decimal("920.20"))]
     assert any("POS komisyonu 79,80" in s.value for s in at.success)
     gid = [i for i in R.read(schema.ISLEMLER) if i["gider_kategori"] == "POS komisyonu"][-1]
     assert gid["aciklama"].startswith("3 taksit %7,98 POS komisyonu")
@@ -624,7 +626,7 @@ def test_ekstre_ve_fiste_pdf_whatsapp_gonderme(at):
 
 def test_qnbpay_tahsilatini_bankaya_aktar(at):
     """QNBpay: "Parayı cariye aktar" yok; "Bankaya aktar" ile banka dokunarak seçilir,
-    mavi bilgi "… bankasına geçen gelir" olur; para ve komisyon o bankada görünür."""
+    mavi bilgi "… bankasına geçecek gelir" olur; para ve komisyon o bankada görünür."""
     R = at.session_state["repo"]
     from services import banka
     from tests.yardimci import kasa as kasa_bakiye
@@ -639,17 +641,21 @@ def test_qnbpay_tahsilatini_bankaya_aktar(at):
     at.radio(key="tah_hesap_0").set_value("POS").run()
     _hatasiz(at)
     assert not [x for x in at.toggle if x.key == "tah_pos_aktar_0"]   # cariye aktar kalktı
-    assert not any("geçen" in x.value for x in at.info)               # banka seçilmeden
+    assert not any("geçecek" in x.value for x in at.info)               # banka seçilmeden
     assert _dugme(at, "Tahsilatı kaydet").disabled                     # banka zorunlu
     at.segmented_control(key="tah_pos_banka_0").set_value(z).run()
     _hatasiz(at)
-    assert any("**Ziraat** bankasına geçen **gelir**: 970,10" in x.value for x in at.info)
+    assert any("**Ziraat** bankasına geçecek **gelir**: 970,10" in x.value for x in at.info)
     _dugme(at, "Tahsilatı kaydet").click().run()
     _hatasiz(at)
     assert cari.bakiye(R, m) == mb - 1000
     assert kasa_bakiye(R).get("POS", 0) == pos
-    assert banka.banka_bakiyeleri(R)[z] == Decimal("970.10")
+    assert z not in banka.banka_bakiyeleri(R)                          # 1 iş günü sonra
+    assert any("günü bankaya geçer" in s.value for s in at.success)
     assert any("QNBpay → Ziraat" in s.value for s in at.success)
+    at.switch_page("views/banka.py").run()
+    _hatasiz(at)
+    assert any("Yolda: 970,10" in x.value and "Ziraat" in x.value for x in at.info)
 
 
 def test_tahsilatta_banka_secilir(at):

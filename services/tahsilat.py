@@ -37,7 +37,7 @@ iptal edilir; ödeme tek başına da iptal edilebilir.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from core import schema
@@ -89,7 +89,7 @@ def oran_metni(oran) -> str:
 def komisyon_hesapla(miktar, oran) -> Decimal:
     """Komisyon tutarı = tutar × oran / 100 (2 hane, ROUND_HALF_UP)."""
     return yuvarla(yuvarla(miktar) * komisyon_orani_coz(oran) / 100)
-from utils.tarih import iso_tarih, iso_zaman, simdi
+from utils.tarih import iso_tarih, iso_zaman, simdi, sonraki_is_gunu, tarih_coz
 
 
 @dataclass
@@ -183,6 +183,7 @@ class TahsilatSonucu:
     aktarilan: Decimal = SIFIR   # POS tahsilatından cariye aktarılan (bağlı ÖDEME)
     aktarim_cari_ad: str = ""
     banka_ad: str = ""           # para hangi bankaya geçti (Banka ya da QNBpay → banka)
+    banka_gunu: date | None = None  # QNBpay parasının bankaya geçeceği gün (1 iş günü sonra)
     zaten_kayitli: bool = False  # aynı kimlikle önceki deneme yazılmıştı
 
 
@@ -191,14 +192,17 @@ def _mevcut_tahsilat(repo: Repo, islem: dict) -> TahsilatSonucu:
     kom = repo.find(schema.ISLEMLER, komisyon_gider_id(iid))
     akt = repo.find(schema.ISLEMLER, pos_aktarim_id(iid))
     hedef = repo.find(schema.CARILER, str(akt["cari_id"])) if akt else None
-    bid = next((metin(k.get("banka_id", "")) for k in repo.read(schema.KASA_HAREKETLERI)
-                if str(k["islem_id"]) == iid and metin(k.get("banka_id", ""))), "")
+    kasa_h = next((k for k in repo.read(schema.KASA_HAREKETLERI)
+                   if str(k["islem_id"]) == iid and metin(k.get("banka_id", ""))), {})
+    bid = metin(kasa_h.get("banka_id", ""))
+    qnbpay = bool(bid) and metin(islem["odeme_hesabi"]) == "POS"
     return TahsilatSonucu(islem_id=iid, dagitim=Dagitim(), zaten_kayitli=True,
                           taksit_sayisi=len(dagitimlar(repo, iid)),
                           komisyon=yuvarla(kom["toplam"]) if kom else SIFIR,
                           aktarilan=yuvarla(akt["toplam"]) if akt else SIFIR,
                           aktarim_cari_ad=metin(hedef["ad"]) if hedef else "",
-                          banka_ad=banka_srv.banka_adi(repo, bid) if bid else "")
+                          banka_ad=banka_srv.banka_adi(repo, bid) if bid else "",
+                          banka_gunu=tarih_coz(kasa_h["tarih"]) if qnbpay else None)
 
 
 @islem_servisi("TAHSILAT", mevcut=_mevcut_tahsilat)
@@ -249,6 +253,11 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
                               miktar, taksit_id or None)
     an = zaman or simdi()
     tarih = iso_zaman(an)
+    # QNBpay parası bankaya 1 iş günü sonra geçer: banka hareketi ve komisyon gideri o güne
+    # yazılır (o gün gelene kadar bakiyede ve giderlerde görünmez, bkz. rapor). Müşterinin
+    # borcu tahsilat günü düşer.
+    banka_gunu = sonraki_is_gunu(an.date()) if hesap == "POS" and kasa_h == "BANKA" else None
+    kasa_tarih = f"{iso_tarih(banka_gunu)} 00:00:00" if banka_gunu else tarih
 
     p = YazmaPaketi()
     p.ekle(schema.ISLEMLER, {
@@ -260,7 +269,7 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
     })
     if hedef is None:
         p.ekle(schema.KASA_HAREKETLERI, {
-            "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": kasa_h,
+            "hareket_id": yeni_id("kasa_hareket"), "tarih": kasa_tarih, "hesap": kasa_h,
             "tutar": miktar, "islem_id": islem_id,
             "aciklama": "Tahsilat (QNBpay)" if kasa_h != hesap else "Tahsilat",
             "banka_id": bid,
@@ -289,14 +298,14 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
         if pos_taksit:  # ör. "3 taksit %7,98"
             om = ("Tek çekim " if int(pos_taksit) == 1 else f"{int(pos_taksit)} taksit ") + om
         p.ekle(schema.ISLEMLER, {
-            "islem_id": gid, "tarih": tarih, "tip": "GIDER", "cari_id": "",
+            "islem_id": gid, "tarih": kasa_tarih, "tip": "GIDER", "cari_id": "",
             "ara_toplam": komisyon, "indirim": 0, "toplam": komisyon, "pesinat": 0,
             "odeme_hesabi": hesap, "gider_kategori": POS_KOMISYON_KATEGORI,
             "aciklama": f"{om} POS komisyonu ({metin(musteri['ad'])} tahsilatı {islem_id})",
             "kullanici": kullanici, "iptal": 0,
         })
         p.ekle(schema.KASA_HAREKETLERI, {
-            "hareket_id": yeni_id("kasa_hareket"), "tarih": tarih, "hesap": kasa_h,
+            "hareket_id": yeni_id("kasa_hareket"), "tarih": kasa_tarih, "hesap": kasa_h,
             "tutar": -komisyon, "islem_id": gid, "aciklama": f"Gider: {POS_KOMISYON_KATEGORI}",
             "banka_id": bid,
         })
@@ -344,7 +353,7 @@ def tahsilat(repo: Repo, kullanici: str, *, cari_id: str, tutar, odeme_hesabi: s
                           taksit_sayisi=len(dagitim.uygulamalar), komisyon=komisyon,
                           aktarilan=miktar if pos_hedef is not None else SIFIR,
                           aktarim_cari_ad=metin(pos_hedef["ad"]) if pos_hedef is not None else "",
-                          banka_ad=banka_ad)
+                          banka_ad=banka_ad, banka_gunu=banka_gunu)
 
 
 def aktarim_hedefi(repo: Repo, islem: dict) -> dict | None:
