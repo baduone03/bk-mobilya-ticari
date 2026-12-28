@@ -14,7 +14,7 @@ from services import banka, dokum, kasa, rapor
 from services.ortak import aktif_mi
 from services import kart as kart_srv
 from utils.para import tl
-from utils.tarih import bugun, gosterim
+from utils.tarih import bugun, gosterim, gunlu
 from views.ortak import (
     bekleyen_bildirimi_goster, kaydet, kayit_dugmesi, kayit_sonucu_goster, kullanici, repo,
     silinebilir_tablo, tutar_girisi,
@@ -88,13 +88,19 @@ with tab_hareket:
                    "aktar sekmesinden o bankaya aktarın; yanlış girilen kaydı silin.")
     else:
         d = rapor.kasa_dokumu(R, hesap="BANKA", baslangic=bas, bitis=bit, iptaller=False,
-                              banka=filtre)
+                              banka=filtre, qnbpay_net=True)
         bakiye = (rapor.kasa_bakiyeleri(R)["BANKA"] if filtre is None
                   else bakiyeler.get(filtre, 0))
     m1, m2, m3 = st.columns(3)
     m1.metric("Banka bakiyesi" if filtre is None else f"{secenek[filtre]} bakiyesi", tl(bakiye))
     m2.metric("Giriş", tl(d.giris))
     m3.metric("Çıkış", tl(-d.cikis))
+    yolda = [] if filtre == ESKI_POS else [y for y in rapor.yoldaki_para(R)
+                                           if filtre is None or y.banka_id == filtre]
+    if yolda:   # QNBpay parası 1 iş günü sonra geçer
+        st.info(f"⏳ **Yolda: {tl(sum(y.net for y in yolda))}** (bakiyeye henüz girmedi)  \n"
+                + "  \n".join(f"{gunlu(y.gun)} → {y.banka_ad}: {tl(y.net)} · "
+                             f"{y.cari_ad}" for y in yolda))
     if bas:
         st.caption(f"Devreden {tl(d.devir)} · dönem sonu {tl(d.kapanis)}")
     if filtre is None and len(secenek) > 2:
@@ -109,7 +115,7 @@ with tab_hareket:
                    "altında ne yapılacağını seçeceğiniz kutu açılır.")
         satirlar = []
         for h in sirali:
-            s = {"Tarih": gosterim(h.tarih), "Saat": h.tarih[11:16]}
+            s = {"Tarih": gosterim(h.tarih), "Saat": "" if h.tarih.endswith("00:00:00") else h.tarih[11:16]}
             if filtre is None and bankalar:
                 s["Banka"] = h.banka_ad
             s.update({

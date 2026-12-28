@@ -17,7 +17,7 @@ from services.ortak import (
     SIFIR, IsKuraliHatasi, YazmaPaketi, aktif_mi, kilitli, log_satiri, metin, zorunlu,
 )
 from utils.para import yuvarla
-from utils.tarih import iso_zaman
+from utils.tarih import bugun, iso_zaman, tarih_coz
 
 SECILMEMIS_AD = "Banka (seçilmemiş)"
 
@@ -42,8 +42,9 @@ def banka_bakiyeleri(repo: Repo) -> dict[str, Decimal]:
     b: dict[str, Decimal] = {}
     secilmemis_gecerli = False
     iptal = None
+    son = bugun()   # bankaya henüz geçmemiş QNBpay parası bakiyeye girmez
     for k in repo.read(schema.KASA_HAREKETLERI):
-        if metin(k["hesap"]) != "BANKA":
+        if metin(k["hesap"]) != "BANKA" or tarih_coz(k["tarih"]) > son:
             continue
         bid = metin(k.get("banka_id", ""))
         b[bid] = b.get(bid, SIFIR) + yuvarla(k["tutar"])

@@ -1,5 +1,5 @@
 """Banka hesapları: tanım, bankaya göre kasa hareketleri, QNBpay → banka, iptal."""
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -10,8 +10,10 @@ from services import (
 )
 from services.ortak import IsKuraliHatasi
 from tests.yardimci import K, kasa, katalog, musteri, tedarikci
+from utils.tarih import bugun, sonraki_is_gunu
 
 D = Decimal
+GECEN = datetime(2026, 1, 5, 10, 0)   # Pazartesi: QNBpay parası bankaya çoktan geçmiş
 
 
 @pytest.fixture
@@ -75,7 +77,7 @@ def test_pasif_bankaya_kayit_yapilamaz(repo, ortam):
 def test_qnbpay_bankaya_aktarilir(repo, ortam):
     m, z = ortam["m"], ortam["z"]
     s = tahsilat.tahsilat(repo, K, cari_id=m, tutar=1000, odeme_hesabi="POS",
-                          komisyon_orani="2,99", pos_taksit=1, banka_id=z)
+                          komisyon_orani="2,99", pos_taksit=1, banka_id=z, zaman=GECEN)
     assert s.komisyon == D("29.90") and s.banka_ad == "Ziraat"
     # para ve komisyon kesintisi Ziraat'te; POS'a hiç hareket yazılmaz
     assert kasa(repo) == {"BANKA": D("970.10")}
@@ -144,7 +146,7 @@ def test_gider_listesinde_banka_adi(repo, ortam):
     z = ortam["z"]
     gider.gider(repo, K, kategori="Kira", tutar=300, odeme_hesabi="BANKA", banka_id=z)
     tahsilat.tahsilat(repo, K, cari_id=ortam["m"], tutar=1000, odeme_hesabi="POS",
-                      komisyon_orani="2,99", banka_id=z)
+                      komisyon_orani="2,99", banka_id=z, zaman=GECEN)
     nasil = {g.kategori: g.nasil for g in rapor.gider_listesi(repo)}
     assert nasil["Kira"] == "Banka (Ziraat)"
     assert nasil["POS komisyonu"] == "QNBpay → Ziraat"
@@ -195,3 +197,69 @@ def test_bos_secilmemis_banka_gorunmez(repo):
     z = banka.banka_ekle(repo, K, ad="Ziraat")
     assert "" not in banka.banka_bakiyeleri(repo)
     assert set(banka.banka_bakiyeleri(repo)) <= {z}
+
+
+@pytest.mark.parametrize("gun, beklenen", [
+    (date(2026, 12, 28), date(2026, 12, 29)),   # Pazartesi → Salı
+    (date(2027, 1, 8), date(2027, 1, 11)),      # Cuma → Pazartesi
+    (date(2027, 1, 9), date(2027, 1, 11)),      # Cumartesi → Pazartesi
+    (date(2026, 12, 31), date(2027, 1, 4)),     # yılbaşı (Cuma) + hafta sonu
+    (date(2027, 3, 8), date(2027, 3, 12)),      # Ramazan Bayramı
+    (date(2027, 5, 14), date(2027, 5, 20)),     # Kurban Bayramı + 19 Mayıs
+])
+def test_sonraki_is_gunu(gun, beklenen):
+    assert sonraki_is_gunu(gun) == beklenen
+
+
+def _gune_git(monkeypatch, gun):
+    monkeypatch.setattr(rapor, "bugun_", lambda: gun)
+    monkeypatch.setattr(banka, "bugun", lambda: gun)
+
+
+def test_qnbpay_bir_is_gunu_sonra_bankaya_ve_gidere(repo, ortam, monkeypatch):
+    m, z = ortam["m"], ortam["z"]
+    g = bugun()
+    ertesi = sonraki_is_gunu(g)
+    s = tahsilat.tahsilat(repo, K, cari_id=m, tutar=18500, odeme_hesabi="POS",
+                          komisyon_orani="11,71", pos_taksit=5, banka_id=z)
+    assert s.banka_gunu == ertesi
+    # bugün: müşterinin borcu düştü; banka, gider ve hareketlerde henüz yok, "yolda" var
+    assert str(repo.find(schema.ISLEMLER, s.islem_id)["tarih"])[:10] == g.isoformat()
+    assert rapor.kasa_bakiyeleri(repo)["BANKA"] == 0
+    assert banka.banka_bakiyeleri(repo) == {}
+    assert rapor.kasa_dokumu(repo, hesap="BANKA").hareketler == []
+    assert rapor.gider_listesi(repo) == []
+    assert rapor.donem_ozeti(repo, g, ertesi + timedelta(days=30)).gider == 0
+    y = rapor.yoldaki_para(repo)
+    assert [(x.gun, x.net, x.banka_ad) for x in y] == [(ertesi, D("16333.65"), "Ziraat")]
+    # bir gün önce hâlâ yok, iş günü gelince kendiliğinden görünür
+    _gune_git(monkeypatch, ertesi - timedelta(days=1))
+    assert banka.banka_bakiyeleri(repo) == {}
+    _gune_git(monkeypatch, ertesi)
+    assert banka.banka_bakiyeleri(repo) == {z: D("16333.65")}
+    assert rapor.kasa_bakiyeleri(repo)["BANKA"] == D("16333.65")
+    assert rapor.yoldaki_para(repo) == []
+    gl = rapor.gider_listesi(repo)
+    assert [(x.tutar, x.tarih[:10]) for x in gl] == [(D("2166.35"), ertesi.isoformat())]
+    # banka hareketinde tek satır, net tutar; ayrı gösterimle bakiye aynı
+    net = rapor.kasa_dokumu(repo, hesap="BANKA", qnbpay_net=True)
+    assert [(h.tutar, h.bakiye, h.islem_id) for h in net.hareketler] == [
+        (D("16333.65"), D("16333.65"), s.islem_id)]
+    assert net.hareketler[0].aciklama == \
+        "QNBpay 18.500,00 ₺ − komisyon 2.166,35 ₺ (5 taksit %11,71)"
+    ham = rapor.kasa_dokumu(repo, hesap="BANKA")
+    assert (net.giris, net.cikis) == (D("16333.65"), 0) and len(ham.hareketler) == 2
+    assert net.kapanis == ham.kapanis
+
+
+def test_yoldaki_qnbpay_silinince_bakiye_bozulmaz(repo, ortam, monkeypatch):
+    m, z = ortam["m"], ortam["z"]
+    s = tahsilat.tahsilat(repo, K, cari_id=m, tutar=1000, odeme_hesabi="POS",
+                          komisyon_orani=10, banka_id=z)
+    iptal.iptal_et(repo, K, s.islem_id, "")
+    # para henüz bankada değildi: ters kaydı bugün eksiye düşürmez
+    assert rapor.kasa_bakiyeleri(repo)["BANKA"] == 0 and rapor.yoldaki_para(repo) == []
+    _gune_git(monkeypatch, s.banka_gunu)
+    assert banka.banka_bakiyeleri(repo) == {z: 0}
+    assert rapor.gider_listesi(repo) == []
+    assert rapor.kasa_dokumu(repo, hesap="BANKA", iptaller=False).hareketler == []

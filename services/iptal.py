@@ -227,7 +227,9 @@ def _iptal_paketle(repo: Repo, p: YazmaPaketi, i: dict, kullanici: str, sebep: s
         })
     for h in _eksik_tersler(schema.KASA_HAREKETLERI, hareketler[schema.KASA_HAREKETLERI]):
         p.ekle(schema.KASA_HAREKETLERI, {
-            "hareket_id": yeni_id("kasa_hareket"), "tarih": zaman, "hesap": h["hesap"],
+            "hareket_id": yeni_id("kasa_hareket"),
+            # Bankaya henüz geçmemiş QNBpay parası: ters kayıt da o güne (bakiye eksiye düşmesin)
+            "tarih": max(zaman, str(h["tarih"])), "hesap": h["hesap"],
             "tutar": -yuvarla(h["tutar"]), "islem_id": iid,
             "aciklama": f"{not_}: {metin(h['aciklama'])}",
             "banka_id": metin(h.get("banka_id", "")),

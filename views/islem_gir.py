@@ -33,7 +33,7 @@ from services import kart as kart_srv
 from services import odeme as odeme_srv
 from services.ortak import IsKuraliHatasi, islem_durumu, satirlari_coz
 from utils.para import tl
-from utils.tarih import bugun, gosterim
+from utils.tarih import bugun, gosterim, gunlu, sonraki_is_gunu
 from views.ortak import (
     bekleyen_bildirimi_goster,
     genis_dugme,
@@ -501,7 +501,7 @@ def tahsilat_ekrani() -> None:
             format_func=lambda n: ("Komisyonsuz" if n == 0 else
                                    f"{ayarlar.taksit_adi(n)} · {tahsilat.oran_metni(oranlar[n])}"),
             help="Seçilen çekim şeklinin komisyonu 'POS komisyonu' gideri olarak yazılır, "
-                 "kalanı POS hesabına gelir olarak geçer. Müşterinin hesabından tutarın "
+                 "kalanı 1 iş günü sonra seçtiğiniz bankaya geçer. Müşterinin hesabından tutarın "
                  "tamamı düşer. Oranlar Ayarlar > Genel'den değiştirilir.")
         if pos_taksit is None:
             st.warning("Çekim şeklini seçin.")
@@ -518,7 +518,7 @@ def tahsilat_ekrani() -> None:
             st.warning("QNBpay parası bankaya geçer: önce Banka > Bankalar'dan banka ekleyin.")
             t_banka = None
         else:
-            t_banka = banka_sec(f"tah_pos_banka_{v}", etiket="Hangi bankaya geçti? *")
+            t_banka = banka_sec(f"tah_pos_banka_{v}", etiket="Hangi bankaya geçecek? *")
         yer = ""
         if t_banka:
             ad = BANKA_AD.get(t_banka, "")
@@ -527,7 +527,9 @@ def tahsilat_ekrani() -> None:
             st.info((f"Kesinti ({ayarlar.taksit_adi(pos_taksit)} "
                      f"{tahsilat.oran_metni(komisyon_orani)}) **gider**: {tl(komisyon)}  \n"
                      if komisyon > 0 else "")
-                    + f"{yer} geçen **gelir**: {tl(t_tutar - komisyon)}")
+                    + f"{yer} geçecek **gelir**: {tl(t_tutar - komisyon)}  \n"
+                    f"Bankaya{' ve gidere' if komisyon > 0 else ''} yazılacağı gün: "
+                    f"**{gunlu(sonraki_is_gunu(bugun()))}** (1 iş günü sonra)")
     if t_hesap == schema.CARI_AKTARIM:
         # Tedarikçiler önce; müşterinin kendisi hariç.
         hmap = {c.cari_id: c for c in sorted(
@@ -590,6 +592,8 @@ def tahsilat_ekrani() -> None:
                               + f", {s.taksit_sayisi} taksite işlendi."
                               + (f" POS komisyonu {tl(s.komisyon)} gider yazıldı."
                                  if s.komisyon > 0 else "")
+                              + (f" Para {gunlu(s.banka_gunu)} günü bankaya geçer."
+                                 if s.banka_gunu else "")
                               ),
             temizle=lambda: surum_artir("tahsilat"))
 
