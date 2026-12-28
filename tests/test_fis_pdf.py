@@ -36,7 +36,7 @@ def test_fis_pdf_uretilir_turkce_ve_sade(repo):
     assert iid.encode() not in pdf and iid.encode() not in icerik
     assert b"05321112233" not in pdf and b"05321112233" not in icerik
     ad = fis_pdf_adi(d, i)
-    assert ad.isascii() and ad.endswith(".pdf") and ad.startswith("fis-Sukru-Caglar-Ogut-")
+    assert ad.isascii() and ad.endswith(".pdf") and ad.startswith("satis-fis-Sukru-Caglar-Ogut-")
 
 
 def test_ekstre_pdf_uretilir_sade(repo):
@@ -290,6 +290,7 @@ def test_tahsilat_fisinde_nereden_alindigi(repo):
                               komisyon_orani=10 if hesap == "POS" else 0)
         d, i = dokum.islem_ozeti(repo, m, s.islem_id)
         assert i.fis_adi == dokum.tahsilat_adi(hesap) == f"Tahsilat / {ad}"
+        assert fis_pdf_adi(d, i).startswith("tahsilat-fis-Ali-")
         html = dokum.fis_html(d, i)
         assert i.fis_adi in html and "Örnekbank" not in html and "omisyon" not in html
     assert dokum.tahsilat_adi("CARI") == "Tahsilat"
