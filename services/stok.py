@@ -219,6 +219,40 @@ def _urun_etiketi(ad: str, renk: str, ebat: str) -> str:
     return " – ".join(p for p in (ad, renk, ebat) if p)
 
 
+def _renkleri_coz(renkler) -> list[tuple[str, int]]:
+    """[(renk, adet), …] satırlarını doğrular; tamamen boş satır atlanır."""
+    kalemler, gorulen = [], set()
+    for r, adet in renkler:
+        r = metin(r)
+        if not r and not tamsayi(adet or 0, "Adet", en_az=0):
+            continue
+        if not r:
+            raise IsKuraliHatasi("Her renk/döşeme satırına bir ad yazın.")
+        if r.casefold() in gorulen:
+            raise IsKuraliHatasi(f"'{r}' rengi iki kez yazılmış.")
+        gorulen.add(r.casefold())
+        kalemler.append((r, tamsayi(adet or 0, f"{r} adedi", en_az=0)))
+    if not kalemler:
+        raise IsKuraliHatasi("En az bir renk/döşeme yazın.")
+    return kalemler
+
+
+def _kalem_yaz(p: YazmaPaketi, kullanici: str, *, urun_id: str, ad: str, renk: str, ebat: str,
+               alis: Decimal, satis: Decimal, kritik: int, acilis: int) -> str:
+    """Pakete bir renk/ebat kalemi (+ varsa açılış stoğu sayım kaydı) ekler; varyant_id döner."""
+    varyant_id = yeni_id("varyant")
+    p.ekle(schema.VARYANTLAR, {
+        "varyant_id": varyant_id, "urun_id": urun_id, "renk": renk, "ebat": ebat,
+        "alis_fiyat": alis, "satis_fiyat": satis, "kritik_seviye": kritik, "aktif": 1,
+    })
+    p.ekle(schema.LOG, log_satiri(kullanici, "URUN_EKLE", varyant_id,
+                                  _urun_etiketi(ad, renk, ebat)))
+    if acilis:  # açılış stoğu aynı atomik yazımda sayım kaydıyla girilir
+        _sayim_kayitlari(p, kullanici, varyant_id=varyant_id, mevcut=0, sayilan=acilis,
+                         aciklama="Açılış stoğu", islem_id=yeni_id("STOK_DUZELTME"))
+    return varyant_id
+
+
 @kilitli
 def urun_ekle_tam(repo: Repo, kullanici: str, *, ad: str, kategori: str = "",
                   aciklama: str = "", renk: str = "", ebat: str = "", alis_fiyat=0,
@@ -239,19 +273,7 @@ def urun_ekle_tam(repo: Repo, kullanici: str, *, ad: str, kategori: str = "",
     if renkler is None:
         kalemler = [(metin(renk), tamsayi(acilis_stogu, "Açılış stoğu", en_az=0))]
     else:
-        kalemler, gorulen = [], set()
-        for r, adet in renkler:
-            r = metin(r)
-            if not r and not tamsayi(adet or 0, "Adet", en_az=0):
-                continue                      # tamamen boş satır atlanır
-            if not r:
-                raise IsKuraliHatasi("Her renk/döşeme satırına bir ad yazın.")
-            if r.casefold() in gorulen:
-                raise IsKuraliHatasi(f"'{r}' rengi iki kez yazılmış.")
-            gorulen.add(r.casefold())
-            kalemler.append((r, tamsayi(adet or 0, f"{r} adedi", en_az=0)))
-        if not kalemler:
-            raise IsKuraliHatasi("En az bir renk/döşeme yazın.")
+        kalemler = _renkleri_coz(renkler)
     for renk_, _ in kalemler:
         if _ayni_urun_var_mi(repo, ad, renk_, ebat):
             raise IsKuraliHatasi(f"'{_urun_etiketi(ad, renk_, ebat)}' zaten kayıtlı. "
@@ -263,21 +285,35 @@ def urun_ekle_tam(repo: Repo, kullanici: str, *, ad: str, kategori: str = "",
         "urun_id": urun_id, "ad": ad, "kategori": metin(kategori),
         "aciklama": metin(aciklama), "aktif": 1, "olusturma": zaman,
     })
-    ilk = ""
-    for renk_, acilis in kalemler:
-        varyant_id = yeni_id("varyant")
-        ilk = ilk or varyant_id
-        p.ekle(schema.VARYANTLAR, {
-            "varyant_id": varyant_id, "urun_id": urun_id, "renk": renk_, "ebat": ebat,
-            "alis_fiyat": alis, "satis_fiyat": satis, "kritik_seviye": kritik, "aktif": 1,
-        })
-        p.ekle(schema.LOG, log_satiri(kullanici, "URUN_EKLE", varyant_id,
-                                      _urun_etiketi(ad, renk_, ebat)))
-        if acilis:  # açılış stoğu aynı atomik yazımda sayım kaydıyla girilir
-            _sayim_kayitlari(p, kullanici, varyant_id=varyant_id, mevcut=0, sayilan=acilis,
-                             aciklama="Açılış stoğu", islem_id=yeni_id("STOK_DUZELTME"))
+    idler = [_kalem_yaz(p, kullanici, urun_id=urun_id, ad=ad, renk=renk_, ebat=ebat, alis=alis,
+                        satis=satis, kritik=kritik, acilis=acilis) for renk_, acilis in kalemler]
     p.yaz(repo)
-    return ilk
+    return idler[0]
+
+
+@kilitli
+def renkleri_ekle(repo: Repo, kullanici: str, varyant_id: str, *, renkler) -> list[str]:
+    """Mevcut ürüne bir ya da birkaç renk, adetleriyle TEK atomik yazımda eklenir.
+
+    `renkler` = [(renk, adet), …]. Ebat, fiyatlar ve kritik seviye `varyant_id` kaleminden
+    alınır. Silinmiş bir rengin adı yeniden kullanılabilir. Dönüş: yeni kalemlerin kimlikleri."""
+    v = _varyant_bul(repo, varyant_id)
+    urun = _urun_bul(repo, str(v["urun_id"]))
+    if silindi_mi(v["aktif"]) or not aktif_mi(urun["aktif"]):
+        raise IsKuraliHatasi("Pasif ya da silinmiş ürüne renk eklenemez.")
+    ad, ebat = metin(urun["ad"]), metin(v["ebat"])
+    kalemler = _renkleri_coz(renkler)
+    for renk, _ in kalemler:
+        if _ayni_urun_var_mi(repo, ad, renk, ebat):
+            raise IsKuraliHatasi(f"{ad} için '{renk}' rengi zaten var. Adedini artırmak için "
+                                 "'Adet gir'i kullanın.")
+    p = YazmaPaketi()
+    idler = [_kalem_yaz(p, kullanici, urun_id=str(v["urun_id"]), ad=ad, renk=renk, ebat=ebat,
+                        alis=yuvarla(v["alis_fiyat"] or 0), satis=yuvarla(v["satis_fiyat"] or 0),
+                        kritik=tamsayi(v["kritik_seviye"] or 0, "Kritik seviye", en_az=0),
+                        acilis=adet) for renk, adet in kalemler]
+    p.yaz(repo)
+    return idler
 
 
 @kilitli
