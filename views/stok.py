@@ -144,6 +144,40 @@ def stok_giris_kutulari(uid: str) -> None:
                    "kullanın. Yanlış girişi Açıktan sekmesindeki Kayıtlar'dan silebilirsiniz.")
 
 
+def toplu_fiyat_kutusu(uid: str) -> None:
+    """Seçilen ürünün tüm renklerine tek seferde aynı alış/satış fiyatı (kullanıcı isteği)."""
+    renkler = [x for x in kalemler if x.urun_id == uid]
+    ad = renkler[0].urun_ad
+
+    def simdiki(alan: str) -> str:
+        fiyatlar = sorted({getattr(x, alan) for x in renkler})
+        return tl(fiyatlar[0]) if len(fiyatlar) == 1 else (
+            f"{tl(fiyatlar[0])} – {tl(fiyatlar[-1])} (renklere göre farklı)")
+
+    with st.expander("💰 Toplu fiyat"):
+        fv = st.session_state.setdefault("tf_surum", 0)
+        st.markdown(f":gray[Şu anki alış:] **{simdiki('alis_fiyat')}**  \n"
+                    f":gray[Şu anki satış:] **{simdiki('satis_fiyat')}**")
+        c1, c2 = st.columns(2)
+        with c1:
+            alis = tutar_girisi("Yeni alış fiyatı", key=f"tf_alis_{uid}_{fv}")
+        with c2:
+            satis = tutar_girisi("Yeni satış fiyatı", key=f"tf_satis_{uid}_{fv}")
+        st.caption("Boş bıraktığınız fiyat değişmez. Geçmiş satışlar etkilenmez.")
+        if st.button(f"✔ {len(renkler)} rengin fiyatını değiştir" if len(renkler) > 1
+                     else "✔ Fiyatı değiştir", type="primary", width="stretch",
+                     key=f"tf_kaydet_{uid}_{fv}", disabled=not (alis or satis)):
+            def _uygula():
+                n = stok.toplu_fiyat(R, K, uid, alis_fiyat=alis or None, satis_fiyat=satis or None)
+                st.session_state["tf_surum"] = fv + 1
+                for x in renkler:   # Düzenle'deki fiyat kutuları eski fiyatla kalmasın
+                    st.session_state.pop(f"d_alis_{x.varyant_id}", None)
+                    st.session_state.pop(f"d_satis_{x.varyant_id}", None)
+                return n
+            kaydet("toplu_fiyat", _uygula, basari=lambda n: f"{ad}: "
+                   + (f"{n} rengin fiyatı değişti." if len(renkler) > 1 else "fiyat değişti."))
+
+
 # 7 sekme telefonda tek satıra sığsın
 st.html("""<style>@media (max-width:640px){
 .st-key-stok_sekme [role="tablist"]{gap:.6rem!important}
@@ -227,6 +261,7 @@ with tab_liste:
                                                   for v in secilen))
                 if len(ssec) == 1:
                     stok_giris_kutulari(v0.urun_id)
+                    toplu_fiyat_kutusu(v0.urun_id)
                 if len(ssec) == 1 and len(secilen) > 1:
                     # Renkli ürün: düzenle/hareketler için renk seçilir
                     rmap = {v.varyant_id: v for v in secilen}

@@ -1107,6 +1107,33 @@ def test_stok_listesinde_secince_renk_ekle_ve_adet_gir(at):
     assert renkler("Demir Q") == {"": 10}
 
 
+def test_stok_listesinde_toplu_fiyat(at):
+    """Seçilen ürünün tüm renkleri yazılan fiyatı alır; Düzenle de yeni fiyatı gösterir."""
+    from tests.yardimci import K
+    R = at.session_state["repo"]
+    vid = stok.urun_ekle_tam(R, K, ad="Mdf Q", alis_fiyat=3000, satis_fiyat=5000,
+                             renkler=[("Beyaz", 1), ("Hazar", 3)])
+    uid = next(v.urun_id for v in stok.varyant_listesi(R) if v.varyant_id == vid)
+    at.switch_page("views/stok.py").run()
+    at.selectbox(key="urun_duzenle_sec").set_value(vid).run()
+    assert at.text_input(key=f"d_satis_{vid}").value == "5.000,00"
+    t = next(d for d in at.dataframe if "Kritik seviye" in d.value.columns)
+    at.session_state[t.key] = {"selection": {
+        "rows": [list(t.value["Ürün"]).index("Mdf Q")], "columns": []}}
+    at.run()
+    _hatasiz(at)
+    fv = at.session_state["tf_surum"]
+    assert at.button(key=f"tf_kaydet_{uid}_{fv}").disabled
+    at.text_input(key=f"tf_satis_{uid}_{fv}").input("4500").run()
+    dugme = at.button(key=f"tf_kaydet_{uid}_{fv}")
+    assert "2 rengin" in dugme.label
+    dugme.click().run()
+    _hatasiz(at)
+    assert {(v.alis_fiyat, v.satis_fiyat) for v in stok.varyant_listesi(R)
+            if v.urun_id == uid} == {(3000, 4500)}
+    assert at.text_input(key=f"d_satis_{vid}").value == "4.500,00"
+
+
 def test_satista_renkli_urun_tek_satir_renk_dugmeyle_secilir(at):
     R = at.session_state["repo"]
     stok.urun_ekle_tam(R, "test", ad="70x110 klb masa", alis_fiyat=4000, satis_fiyat=6500,
