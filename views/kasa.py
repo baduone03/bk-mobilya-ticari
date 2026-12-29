@@ -3,9 +3,12 @@ from datetime import timedelta
 import pandas as pd
 import streamlit as st
 
-from services import banka, kasa, rapor
+from services import ayarlar, banka, gider, kasa, rapor
 from utils.para import tl
 from utils.tarih import bugun, gosterim
+from views.hesap import (
+    alt_cubuk, banka_degeri, cikis_hesabi_sec, surum, surum_artir, yer_metni,
+)
 from views.ortak import (
     bekleyen_bildirimi_goster, kayit_dugmesi, silinebilir_tablo, kayit_sonucu_goster, kullanici, repo, tutar_girisi,
 )
@@ -61,20 +64,46 @@ with tab_hareket:
                               [h.islem_id for h in sirali])
 
 with tab_gider:
-    st.caption("Kasadan ödenen giderler. Bankadan ödenen giderler ve QNBpay "
-               "kesintileri Banka ekranındadır; tüm giderler Raporlar'da toplanır.")
+    # Gider girişi (İşlem Gir'den buraya taşındı, kullanıcı isteği)
+    kayit_sonucu_goster("gider")
+    gv = surum("gider")
+    kategori = st.selectbox("Kategori *", ayarlar.oku(R).gider_kategorileri, key=f"gid_kat_{gv}",
+                            help="Kategoriler Ayarlar ekranından düzenlenir.")
+    g_tutar = tutar_girisi("Tutar *", key=f"gid_tutar_{gv}")
+    g_hesap, g_engel, _ = cikis_hesabi_sec("Ödeme hesabı *", f"gid_hesap_{gv}", g_tutar, kart=True)
+    g_aciklama = st.text_input("Açıklama", key=f"gid_aciklama_{gv}")
+    with alt_cubuk("gider"):
+        kayit_dugmesi(
+            "gider", f"✔ Gideri kaydet ({tl(g_tutar)})",
+            lambda kimlik: gider.gider(R, K, kategori=kategori, tutar=g_tutar, odeme_hesabi=g_hesap,
+                                       banka_id=banka_degeri(f"gid_hesap_{gv}_banka", g_hesap),
+                                       aciklama=g_aciklama, islem_id=kimlik),
+            tur="GIDER", hazir=g_tutar > 0 and not g_engel,
+            basari=lambda iid: (f"Gider kaydedildi — İşlem no: {iid} — {kategori} {tl(g_tutar)} "
+                                f"{yer_metni(g_hesap, None)}"),
+            temizle=lambda: surum_artir("gider"))
+
+    st.subheader("Girilen giderler")
+    st.caption("Kasa, banka ve kredi kartından ödenen giderler ile QNBpay komisyonları "
+               f"({gosterim(bas)} – {gosterim(bit)}).")
     try:
-        giderler = [x for x in rapor.gider_listesi(R, bas, bit) if x.hesap == "NAKIT"]
+        giderler = rapor.gider_listesi(R, bas, bit)
     except ValueError as e:
         st.error(str(e))
     else:
         kategoriler = sorted({x.kategori for x in giderler})
-        g_kat = st.selectbox("Kategori", ["", *kategoriler], key="gider_kat",
-                             format_func=lambda k: k or "Tümü")
+        g_kat = st.selectbox("Listede göster", ["", *kategoriler], key="gider_kat",
+                             format_func=lambda k: k or "Tüm kategoriler")
         gosterilen = [x for x in giderler if not g_kat or x.kategori == g_kat]
         st.metric("Toplam gider", tl(sum((x.tutar for x in gosterilen), 0)))
+        yerler: dict[str, object] = {}
+        for x in gosterilen:
+            yerler[x.nasil] = yerler.get(x.nasil, 0) + x.tutar
+        if len(yerler) > 1:
+            st.caption(" · ".join(f"{y}: **{tl(t)}**" for y, t in
+                                  sorted(yerler.items(), key=lambda a: -a[1])))
         if not gosterilen:
-            st.info("Bu aralıkta kasadan ödenen gider yok.")
+            st.info("Bu aralıkta gider yok.")
         else:
             if not g_kat and len(kategoriler) > 1:
                 kirilim: dict[str, object] = {}
@@ -96,6 +125,7 @@ with tab_gider:
 
             secili = silinebilir_tablo(pd.DataFrame([{
                 "Tarih": gosterim(x.tarih), "Kategori": x.kategori, "Tutar": tl(x.tutar),
+                "Nereden": x.nasil,
             } for x in gosterilen]), "kasa_gider", [x.islem_id for x in gosterilen],
                 ek=gider_ekstre_dugmesi)
             secili_idler = [gosterilen[n].islem_id for n in secili if n < len(gosterilen)]
