@@ -52,6 +52,19 @@ class ParcaSecenegi:
         """1 ürüne düşen parça maliyeti."""
         return yuvarla(self.varyant.alis_fiyat * self.adet)
 
+    @property
+    def satis(self) -> Decimal:
+        """1 ürünün satış fiyatına eklenen parça fiyatı."""
+        return yuvarla(self.varyant.satis_fiyat * self.adet)
+
+
+def ayakli_fiyat(mevcut: Decimal, eski_ek: Decimal, yeni_ek: Decimal) -> Decimal:
+    """Ayak seçimi değişince ürünün birim satış fiyatı: önceki ayağın fiyatı çıkar, yenisi
+    eklenir (elle verilen indirim korunur). Fiyatı girilmemiş (0) üründe ekleme yapılmaz:
+    yalnızca ayak fiyatına satılmasın; elle yazılan fiyat son fiyattır."""
+    ham = yuvarla(mevcut - eski_ek)
+    return yuvarla(ham + yeni_ek) if mevcut > 0 and ham > 0 else mevcut
+
 
 def takim_mi(ayak_ad: str, urun_ad: str = "") -> bool:
     """Masa ayağı takım sayılır: 1 masanın ayaklarının tamamı = 1 takım. Hangi ürünün ayağı

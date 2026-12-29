@@ -1194,6 +1194,82 @@ def test_satista_bagli_olmayan_ayak_secilir_onizlemede_gorunmez(at):
     assert [b.adet for b in parca.baglar(R, uid)] == [1]     # sonraki satışta hazır gelir
 
 
+def test_ayak_fiyati_urun_fiyatina_eklenir_fiste_tek_fiyat(at):
+    """Masa 6.200 + ayak takımı 500: kartta ve fişte tek kalem 6.700; stoktan ikisi de düşer."""
+    from tests.yardimci import K
+    R = at.session_state["repo"]
+    masa = stok.urun_ekle_tam(R, K, ad="Masa Y", alis_fiyat=4000, satis_fiyat=6200, acilis_stogu=5)
+    ayak = stok.urun_ekle_tam(R, K, ad="Masa ayağı Y", alis_fiyat=300, satis_fiyat=500, acilis_stogu=9)
+    ayak2 = stok.urun_ekle_tam(R, K, ad="Masa ayağı Z", satis_fiyat=800, acilis_stogu=9)
+    at.switch_page("views/islem_gir.py").run()
+    m = next(c for c in R.read(schema.CARILER) if c["tip"] == "MUSTERI")
+    at.selectbox(key="sat_musteri").set_value(m["cari_id"]).run()
+    _urun_sec(at, "sat_", masa)
+    at.selectbox(key="sat_odeme_sekli").set_value("NAKIT").run()
+
+    def fiyat():
+        return at.text_input(key=f"sat_fiyat_{masa}").value
+
+    def sec(a):
+        at.selectbox(key=f"sat_parca_{masa}").set_value(a).run()
+        _hatasiz(at)
+
+    assert fiyat() == "6.200,00"
+    sec(ayak)
+    assert fiyat() == "6.700,00"
+    assert any("6.200,00 ₺ ürün + 500,00 ₺ ayak" in x.value for x in at.markdown)
+    at.run()
+    assert fiyat() == "6.700,00"                    # yeniden çizimde ikinci kez eklenmez
+    sec(ayak2)
+    assert fiyat() == "7.000,00"
+    sec("YOK")
+    assert fiyat() == "6.200,00"
+    sec(ayak)
+    at.text_input(key=f"sat_fiyat_{masa}").input("6500").run()      # elle indirim
+    assert fiyat() == "6.500,00"
+    sec(ayak2)
+    assert fiyat() == "6.800,00"                    # indirim korunur
+    sec(ayak)
+    at.text_input(key=f"sat_fiyat_{masa}").input("6700").run()
+    at.number_input(key=f"sat_adet_{masa}").set_value(2).run()
+    onizleme = [h.proto.body for h in at.get("html") if "Masa Y" in h.proto.body]
+    assert onizleme and "6.700,00" in onizleme[0] and "13.400,00" in onizleme[0]
+    assert "ayağı" not in onizleme[0] and "500,00" not in onizleme[0]
+    _dugme(at, "Satışı kaydet").click().run()
+    _hatasiz(at)
+    assert stok.stok_adedi(R, masa) == 3 and stok.stok_adedi(R, ayak) == 7
+    iid = R.read(schema.ISLEMLER)[-1]["islem_id"]
+    satirlar = [x for x in R.read(schema.ISLEM_SATIRLARI) if x["islem_id"] == iid]
+    assert [(x["varyant_id"], float(x["birim_fiyat"]), float(x["birim_maliyet"]))
+            for x in satirlar] == [(masa, 6700, 4300)]
+
+
+def test_ayak_fiyati_adetle_ve_bos_fiyatta(at):
+    """Bağlı sandalye ayağı (4 adet) hazır gelir ve fiyatı eklenir; fiyatsız üründe eklenmez."""
+    from services import parca
+    from tests.yardimci import K
+    R = at.session_state["repo"]
+    s1 = stok.urun_ekle_tam(R, K, ad="Sandalye Y", satis_fiyat=900, acilis_stogu=10)
+    s2 = stok.urun_ekle_tam(R, K, ad="Sandalye Z", acilis_stogu=10)
+    ayak = stok.urun_ekle_tam(R, K, ad="Sandalye ayağı Y", satis_fiyat=50, acilis_stogu=90)
+    uid = {v.varyant_id: v.urun_id for v in stok.varyant_listesi(R)}
+    for s in (s1, s2):
+        parca.parca_bagla(R, K, urun_id=uid[s], parca_urun_id=uid[ayak], adet=4)
+    at.switch_page("views/islem_gir.py").run()
+    m = next(c for c in R.read(schema.CARILER) if c["tip"] == "MUSTERI")
+    at.selectbox(key="sat_musteri").set_value(m["cari_id"]).run()
+    _urun_sec(at, "sat_", s1)
+    _urun_sec(at, "sat_", s2)
+    _hatasiz(at)
+    assert at.text_input(key=f"sat_fiyat_{s1}").value == "1.100,00"
+    assert at.text_input(key=f"sat_fiyat_{s2}").value == ""
+    at.number_input(key=f"sat_padet_{s1}").set_value(5).run()
+    assert at.text_input(key=f"sat_fiyat_{s1}").value == "1.150,00"
+    at.text_input(key=f"sat_fiyat_{s2}").input("1000").run()
+    at.run()
+    assert at.text_input(key=f"sat_fiyat_{s2}").value == "1.000,00"   # elle yazılan son fiyat
+
+
 def test_stok_acik_giris(at):
     R = at.session_state["repo"]
     v = stok.varyant_listesi(R, sadece_aktif=True)[0]
