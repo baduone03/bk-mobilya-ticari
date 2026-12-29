@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 import threading
 import time
@@ -22,6 +23,9 @@ from typing import Any, Callable, Iterable
 
 from core import schema
 from utils.tarih import iso_tarih, iso_zaman, simdi
+
+
+_log = logging.getLogger(__name__)
 
 
 class RepoHatasi(Exception):
@@ -247,26 +251,13 @@ def kota_ile_dene(islem: Callable[[], Any], bekle: Callable[[float], None] = tim
             bekle(2 ** deneme)  # 2, 4, 8, 16, 32 sn
 
 
-# st.cache_data ile sarılmış okuma fonksiyonu (ilk kullanımda oluşturulur)
-_onbellekli_okuma = None
+# Önbellek süreleri (sn). Uygulamanın kendi yazımları önbelleğe anında işlenir; süreler yalnızca
+# tabloya ELLE yapılan değişikliklerin ekranda ne zaman görüneceğini belirler.
+ONBELLEK_TAZE = 300          # bu süre içinde Google'a gidilmez
+ONBELLEK_EN_COK = 12 * 3600  # aradaki sürede eldeki veri hemen verilir, arka planda yenilenir
 
 
-def _onbellekli_oku_fn():
-    global _onbellekli_okuma
-    if _onbellekli_okuma is None:
-        import streamlit as st
-
-        # Tüm sekmeler TEK istekte okunur (values.batchGet). Önbellek 5 dk tutulur:
-        # uygulamanın kendi yazımları `surum`u artırdığı için önbellek her kayıttan sonra
-        # zaten yenilenir; süre yalnızca tabloya elle yapılan değişiklikleri etkiler.
-        @st.cache_data(ttl=300, show_spinner=False, max_entries=20)
-        def _oku(spreadsheet_id: str, surum: int, _repo: "SheetsRepo") -> dict[str, Any]:
-            # surum her yazımda artar: yazımdan önce başlayıp sonra biten bir okuma
-            # eski veriyi yeni sürümün anahtarına kaydedemez.
-            return _repo._toplu_oku()
-
-        _onbellekli_okuma = _oku
-    return _onbellekli_okuma
+_IDLER = "#idler"   # kilit anlık görüntüsünde: {sekme: 1. kolon, satır sırasıyla}
 
 
 class SheetsRepo(Repo):
@@ -281,8 +272,15 @@ class SheetsRepo(Repo):
         self._onbellek = onbellek
         self._bekle = bekle
         self._sayfalar: dict[str, Any] | None = None
-        self._surum = 0
+        self._surum = 0                  # her yazımda artar
         self._yerel = threading.local()  # kilit içindeki taze okuma anlık görüntüsü
+        # Süreç içi önbellek (tüm oturumlar ortak): {sekme: kayıtlar}. Listeler ve satırlar
+        # yerinde DEĞİŞTİRİLMEZ, yenisiyle değiştirilir; okuyan kopya alır (_sekmeden).
+        self._bellek: dict[str, Any] | None = None
+        self._bellek_zamani = 0.0
+        self._bellek_kilidi = threading.Lock()   # kısa: yalnızca alan ataması
+        self._okuma_kilidi = threading.Lock()    # aynı anda tek ağ okuması
+        self._yenileme: threading.Thread | None = None
 
     # --- bağlantı ---------------------------------------------------------
     @classmethod
@@ -319,13 +317,54 @@ class SheetsRepo(Repo):
             )
         return ws
 
-    def _onbellegi_temizle(self) -> None:
-        self._surum += 1
+    def _onbellegi_temizle(self, yeni: dict[str, Any] | None = None) -> None:
+        """Her yazımdan sonra çağrılır. `yeni`: yazımın işlendiği güncel veri (varsa);
+        böylece kayıttan sonra tüm tablo yeniden indirilmez."""
+        with self._bellek_kilidi:
+            self._surum += 1   # yazımdan önce başlamış okumalar artık önbelleğe giremez
+            self._bellek = yeni if self._onbellek else None
+            self._bellek_zamani = time.monotonic()
         anlik = getattr(self._yerel, "anlik", None)
         if anlik is not None:
             anlik.clear()
-        if self._onbellek and _onbellekli_okuma is not None:
-            _onbellekli_okuma.clear()
+
+    def _bellege_koy(self, veri: dict[str, Any], surum: int) -> None:
+        with self._bellek_kilidi:
+            if self._onbellek and self._surum == surum:
+                self._bellek = {s: v for s, v in veri.items() if s in schema.SEKMELER}
+                self._bellek_zamani = time.monotonic()
+
+    def _yazimi_isle(self, veri: dict[str, Any], eklemeler, guncellemeler) -> dict[str, Any] | None:
+        """Kilit içinde taze okunan `veri`ye az önce yazılan değişiklikleri işler.
+        Sonuç, tablonun yeniden okunmasıyla aynıdır. Emin olunamazsa None (yeniden okunur)."""
+        def deger(v):
+            v = hucre_degeri(v)
+            return int(v) if isinstance(v, float) and v.is_integer() else v
+
+        yeni = {s: v for s, v in veri.items() if s in schema.SEKMELER}
+        for sekme, kayitlar in eklemeler.items():
+            if sekme not in yeni:
+                continue       # ör. log: önbellekte yok, istendiğinde okunur
+            if isinstance(yeni[sekme], RepoHatasi):
+                return None
+            kolonlar = schema.kolonlar(sekme)
+            yeni[sekme] = yeni[sekme] + [{k: deger(kayit.get(k)) for k in kolonlar}
+                                         for kayit in kayitlar]
+        siralar: dict[str, dict[str, int]] = {}
+        for sekme, kayit_id, degisiklikler in guncellemeler:
+            if isinstance(yeni.get(sekme), (RepoHatasi, type(None))):
+                return None
+            if sekme not in siralar:
+                kolon = _id_kolonu(sekme)
+                siralar[sekme] = {}
+                for n, k in enumerate(yeni[sekme]):
+                    siralar[sekme].setdefault(str(k[kolon]), n)
+                yeni[sekme] = list(yeni[sekme])
+            n = siralar[sekme].get(str(kayit_id))
+            if n is None:
+                return None
+            yeni[sekme][n] = {**yeni[sekme][n], **{k: deger(v) for k, v in degisiklikler.items()}}
+        return yeni
 
     @contextmanager
     def kilit(self):
@@ -349,15 +388,19 @@ class SheetsRepo(Repo):
         )
         return self._ayristir(sekme, degerler)
 
-    def _toplu_oku(self) -> dict[str, Any]:
-        """Şemadaki bütün sekmeleri tek API isteğiyle okur: {sekme: kayıtlar}.
+    def _toplu_oku(self, sekmeler: Iterable[str] | None = None,
+                   idler: dict[str, list[str]] | None = None) -> dict[str, Any]:
+        """Sekmeleri tek API isteğiyle okur: {sekme: kayıtlar}. Varsayılan: log dışındaki
+        hepsi (log en hızlı büyüyen sekmedir ve yalnızca Ayarlar'da gerekir).
+        `idler` verilirse her sekmenin 1. kolonu, boş satırlar dahil sırasıyla oraya yazılır.
 
         Tabloda olmayan bir sekme için değer RepoHatasi olur; o sekme okunmak
         istendiğinde fırlatılır (diğer sekmeler etkilenmez)."""
         harita = self._sayfa_haritasi()
         sonuc: dict[str, Any] = {}
-        mevcut = [s for s in schema.SEKMELER if s in harita]
-        for s in schema.SEKMELER:
+        istenen = list(sekmeler or (s for s in schema.SEKMELER if s != schema.LOG))
+        mevcut = [s for s in istenen if s in harita]
+        for s in istenen:
             if s not in harita:
                 sonuc[s] = RepoHatasi(
                     f"'{s}' sekmesi bulunamadı. Önce scripts/init_sheets.py çalıştırın.")
@@ -369,8 +412,11 @@ class SheetsRepo(Repo):
             if len(araliklar) != len(mevcut):
                 raise RepoHatasi("Google Sheets beklenmeyen yanıt verdi; sayfayı yenileyin.")
             for s, ar in zip(mevcut, araliklar):
+                degerler = ar.get("values", [])
+                if idler is not None:
+                    idler[s] = [str(r[0]) if r else "" for r in degerler]
                 try:
-                    sonuc[s] = self._ayristir(s, ar.get("values", []))
+                    sonuc[s] = self._ayristir(s, degerler)
                 except RepoHatasi as e:
                     sonuc[s] = e
         return sonuc
@@ -408,11 +454,57 @@ class SheetsRepo(Repo):
         anlik = getattr(self._yerel, "anlik", None)
         if anlik is not None:  # kilit içinde: taze okuma (tüm sekmeler tek istekte)
             if not anlik:
-                anlik.update(self._toplu_oku())
+                surum, idler = self._surum, {}
+                veri = self._toplu_oku(idler=idler)
+                anlik.update(veri)
+                anlik[_IDLER] = idler
+                self._bellege_koy(veri, surum)
+            if sekme in schema.SEKMELER and sekme not in anlik:
+                anlik.update(self._toplu_oku([sekme]))
             return self._sekmeden(anlik, sekme)
         if self._onbellek:
-            return self._sekmeden(_onbellekli_oku_fn()(self._ss.id, self._surum, self), sekme)
+            return self._sekmeden(self._bellekten(sekme), sekme)
         return self._oku_ham(sekme)
+
+    def _bellekten(self, sekme: str) -> dict[str, Any]:
+        """Önbellekteki veri; gerekirse Google'dan okur. Eskimişse eldekini hemen verir ve
+        arka planda yeniler (kayıtlar bundan etkilenmez: kilit içinde hep taze okunur)."""
+        schema.kolonlar(sekme)
+        bellek, yas = self._bellek, time.monotonic() - self._bellek_zamani
+        if bellek is not None and sekme in bellek:
+            if yas < ONBELLEK_TAZE:
+                return bellek
+            if yas < ONBELLEK_EN_COK:
+                self._arka_planda_yenile()
+                return bellek
+        with self._okuma_kilidi:
+            surum, bellek = self._surum, self._bellek   # beklerken başkası okumuş olabilir
+            yas = time.monotonic() - self._bellek_zamani
+            if bellek is None or yas >= ONBELLEK_EN_COK:
+                bellek = self._toplu_oku()
+                self._bellege_koy(bellek, surum)
+            if sekme not in bellek:      # log: istendiğinde okunur
+                ek = self._toplu_oku([sekme])
+                with self._bellek_kilidi:
+                    if self._bellek is not None and self._surum == surum:
+                        self._bellek = {**self._bellek, **ek}
+                bellek = {**bellek, **ek}
+            return bellek
+
+    def _arka_planda_yenile(self) -> None:
+        with self._bellek_kilidi:
+            if self._yenileme is not None and self._yenileme.is_alive():
+                return
+            surum = self._surum
+
+            def yenile():
+                try:
+                    self._bellege_koy(self._toplu_oku(), surum)
+                except Exception:
+                    _log.warning("Arka plan yenilemesi yapılamadı; sonraki açılışta denenecek.")
+
+            self._yenileme = threading.Thread(target=yenile, daemon=True)
+            self._yenileme.start()
 
     def taze_oku(self, sekme: str) -> list[dict]:
         return self._oku_ham(sekme)
@@ -481,7 +573,9 @@ class SheetsRepo(Repo):
                 "sheetId": ws.id, "fields": "userEnteredValue",
                 "rows": [{"values": [self._hucre(v) for v in satir]} for satir in satirlar],
             }})
-        satir_nolari: dict[str, list[str]] = {}
+        # Kilit içinde az önce taze okunan satır sıraları (varsa ayrıca istek atılmaz)
+        satir_nolari: dict[str, list[str]] = dict(
+            (getattr(self._yerel, "anlik", None) or {}).get(_IDLER, {}))
         for sekme, kayit_id, degisiklikler in guncellemeler:
             kolon = _id_kolonu(sekme)
             if kolon in degisiklikler:
@@ -524,11 +618,15 @@ class SheetsRepo(Repo):
         if not istekler:
             return
         govde = {"requests": istekler}
+        anlik = dict(getattr(self._yerel, "anlik", None) or {})   # kilitteki taze okuma
+        yeni = None
         try:
             for deneme in range(2):
                 try:
                     # batchUpdate atomiktir: isteklerden biri bile uygulanamazsa hiçbiri uygulanmaz.
                     self._dene(lambda: self._ss.batch_update(govde))
+                    if anlik and deneme == 0:   # kesinti olduysa tablo yeniden okunur
+                        yeni = self._yazimi_isle(anlik, eklemeler, guncellemeler)
                     return
                 except RepoHatasi:
                     raise  # kota: yazılmadı
@@ -549,7 +647,7 @@ class SheetsRepo(Repo):
                             "tekrar kaydetmek çift kayıt oluşturmaz.", kimlik) from hata
                     # yazılmadığı doğrulandı: aynı istek bir kez daha gönderilir
         finally:
-            self._onbellegi_temizle()
+            self._onbellegi_temizle(yeni)
 
     def sekmeleri_hazirla(self, sekmeler: list[str]) -> dict[str, str]:
         """Hızlı yol: sekme listesi + tüm başlık satırları 2 istekte kontrol edilir.

@@ -6,6 +6,10 @@ DejaVu yazı tipi `assets/fonts/` altından gömülür. Streamlit'ten bağımsı
 """
 from __future__ import annotations
 
+import functools
+import hashlib
+import threading
+from collections import OrderedDict
 from datetime import date, timedelta
 from decimal import Decimal
 from html import escape
@@ -31,6 +35,31 @@ from utils.para import tl
 from utils.tarih import bugun, gosterim, tarih_coz
 
 FONT_DIZINI = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+
+
+_HAZIR: OrderedDict[str, bytes] = OrderedDict()
+_HAZIR_KILIDI = threading.Lock()
+
+
+def _hazirsa_ver(uret):
+    """Aynı içerik için PDF yeniden üretilmez (üretimi yavaştır, ekran her dokunuşta yeniden
+    çizilir). Anahtar içeriğin tamamı ve gündür: bir rakam değişse yeni PDF üretilir.
+    Yalnızca bellekte, en son 32 PDF tutulur."""
+    @functools.wraps(uret)
+    def sarmal(*args, **kw) -> bytes:
+        icerik = repr((uret.__name__, bugun(), args, sorted(kw.items())))
+        anahtar = hashlib.sha256(icerik.encode("utf-8")).hexdigest()
+        with _HAZIR_KILIDI:
+            if anahtar in _HAZIR:
+                _HAZIR.move_to_end(anahtar)
+                return _HAZIR[anahtar]
+        pdf = uret(*args, **kw)
+        with _HAZIR_KILIDI:
+            _HAZIR[anahtar] = pdf
+            while len(_HAZIR) > 32:
+                _HAZIR.popitem(last=False)
+        return pdf
+    return sarmal
 
 
 def _yeni_pdf(boyut: tuple[float, float]):
@@ -111,6 +140,7 @@ def odeme_kutusu(tarih, vade_gun: int, odeme_sekli: str) -> tuple[str, str, str,
     return " / ".join(basliklar), " / ".join(degerler), son, ODEME_METNI
 
 
+@_hazirsa_ver
 def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
     """A5 fiş PDF'i: başlık (firma / fiş türü), cari ve tarih, kahve başlıklı ürün tablosu,
     toplam ve "Önceki borcu → Bu satış → Satıştan sonra borcu" hesap durumu kutusu.
@@ -343,6 +373,7 @@ _ZEBRA = (250, 247, 243)
 _KOYU = (92, 58, 28)          # koyu kahve: işlemden sonraki bakiye şeridi
 
 
+@_hazirsa_ver
 def ekstre_pdf(e: HesapHareketleri, baslangic: date | None = None, bitis: date | None = None) -> bytes:
     """Cari hesap ekstresinin PDF'i (A4): başlık, cari/dönem bilgisi, hareket tablosu
     (Tarih, İşlem, Açıklama, Satış / borç, Tahsilat, Kalan, Durum), toplam satırı ve sağ

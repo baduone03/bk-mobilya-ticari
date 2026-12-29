@@ -614,6 +614,10 @@ def test_ekstre_ve_fiste_pdf_whatsapp_gonderme(at):
     at.session_state["ekstre_cari"] = m.cari_id
     at.switch_page("views/cariler.py").run()
     _hatasiz(at)
+    assert not at.get("download_button")      # ekstre kapalıyken PDF üretilmez (hız)
+    at.session_state["cari_sekme"] = "📄 Ekstre"
+    at.run()
+    _hatasiz(at)
     govdeler = [h.proto.body for h in at.get("html")]
     assert any("Ekstreyi PDF olarak WhatsApp" in g for g in govdeler)     # ekstre
     assert any("PDF&#x27;i WhatsApp&#x27;tan gönder" in g or "PDF'i WhatsApp'tan gönder" in g
