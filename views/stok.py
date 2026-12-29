@@ -208,7 +208,8 @@ with tab_yeni:
         satis = tutar_girisi("Satış fiyatı", key=f"yu_satis_{yv}")
     if parca.ayak_mi(ad) and parca.takim_mi(ad):
         st.info("Masa ayağını **takım** olarak girin: 1 masanın ayakları = 1 takım. "
-                "Alış fiyatı da 1 takımın fiyatıdır.")
+                "Alış ve satış fiyatı da 1 takımın fiyatıdır; satış fiyatı, ayak seçilince "
+                "masanın fiyatına eklenir.")
     renkli = st.toggle("🎨 Renk / adet", key=f"yu_renkli_{yv}",
                        help="Aynı ürünün renkleri tek ürün altında, her biri kendi adediyle "
                             "tutulur (ör. MDF Masa: Mavi 10, Yeşil 10).")
@@ -352,26 +353,31 @@ with tab_duzenle:
                         kaydet("parca_kaldir", lambda b=b: parca.parca_kaldir(R, K, b.parca_id),
                                basari=f"{b.parca_ad} kaldırıldı.")
             secili = parca.secenekler(R).get(v.urun_id, [])
-            if secili:   # kâr hesabında kullanılacak maliyet: ürün + parça
+            if secili:   # ürün + parça: kâr hesabındaki maliyet ve satış fiyatı
                 with st.container(border=True):
-                    st.markdown("**1 adet satılınca maliyet**")
+                    st.markdown("**1 adet satılınca maliyet ve satış fiyatı**")
                     gorulen = set()
                     for o in secili:
-                        anahtar = (o.varyant.urun_id, o.varyant.alis_fiyat)
+                        anahtar = (o.varyant.urun_id, o.varyant.alis_fiyat, o.varyant.satis_fiyat)
                         if anahtar in gorulen:
                             continue   # aynı fiyatlı renkler tek satır
                         gorulen.add(anahtar)
                         renkler = [x.varyant.renk for x in secili if x.varyant.renk and
-                                   (x.varyant.urun_id, x.varyant.alis_fiyat) == anahtar]
+                                   (x.varyant.urun_id, x.varyant.alis_fiyat,
+                                    x.varyant.satis_fiyat) == anahtar]
                         ad = o.varyant.urun_ad + (f" ({', '.join(renkler)})" if renkler else "")
                         if o.varyant.alis_fiyat:
                             st.markdown(
-                                f"{ad}  \n{tl(v.alis_fiyat)} + {o.adet} × "
+                                f"{ad}  \nMaliyet: {tl(v.alis_fiyat)} + {o.adet} × "
                                 f"{tl(o.varyant.alis_fiyat)} = **{tl(v.alis_fiyat + o.maliyet)}**")
                         else:
                             st.markdown(f"{ad}  \n:orange[Alış fiyatı girilmemiş; maliyet "
                                         f"{tl(v.alis_fiyat)} sayılır.]")
-                    st.caption(f"{v.urun_ad} alış fiyatı parçasız hali olmalı; yoksa parça "
+                        if o.varyant.satis_fiyat:
+                            st.markdown(
+                                f"Satış: {tl(v.satis_fiyat)} + {o.adet} × "
+                                f"{tl(o.varyant.satis_fiyat)} = **{tl(v.satis_fiyat + o.satis)}**")
+                    st.caption(f"{v.urun_ad} alış ve satış fiyatı parçasız hali olmalı; yoksa parça "
                                "iki kez sayılır.")
             pmap = {uid: str(x["ad"]) for uid, x in urun_kayitlari.items() if uid != v.urun_id}
             pv = st.session_state.setdefault("parca_surum", 0)
