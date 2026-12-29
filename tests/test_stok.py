@@ -200,3 +200,25 @@ def test_renkleri_ekle_silinen_renk_yeniden_eklenir_pasif_urune_eklenmez(repo):
     stok.urun_aktiflik(repo, K, repo.find(schema.VARYANTLAR, v0)["urun_id"], False)
     with pytest.raises(IsKuraliHatasi, match="Pasif"):
         stok.renkleri_ekle(repo, K, v0, renkler=[("Gri", 1)])
+
+
+def test_toplu_fiyat_tum_renklere_tek_seferde(repo):
+    v0 = stok.urun_ekle_tam(repo, K, ad="70x80 klb mdf", alis_fiyat=3000, satis_fiyat=5000,
+                            renkler=[("Beyaz", 1), ("Hazar", 3), ("Eski", 0)])
+    diger = stok.urun_ekle_tam(repo, K, ad="Başka masa", alis_fiyat=1, satis_fiyat=2)
+    eski = next(x.varyant_id for x in stok.varyant_listesi(repo) if x.renk == "Eski")
+    stok.kalem_sil(repo, K, eski)
+    uid = repo.find(schema.VARYANTLAR, v0)["urun_id"]
+    assert stok.toplu_fiyat(repo, K, uid, satis_fiyat=4500) == 2      # alış aynı kalır
+    f = {x.varyant_id: (x.alis_fiyat, x.satis_fiyat) for x in stok.varyant_listesi(repo)}
+    assert f[v0] == (3000, 4500) and f[eski] == (3000, 5000) and f[diger] == (1, 2)
+    assert stok.toplu_fiyat(repo, K, uid, alis_fiyat="2.700,50", satis_fiyat=4500) == 2
+    assert {x.alis_fiyat for x in stok.varyant_listesi(repo)
+            if x.urun_id == uid and not x.silindi} == {Decimal("2700.50")}
+    assert [x["eylem"] for x in repo.read(schema.LOG)].count("FIYAT_GUNCELLE") == 4
+    with pytest.raises(IsKuraliHatasi, match="zaten"):
+        stok.toplu_fiyat(repo, K, uid, satis_fiyat=4500)
+    with pytest.raises(IsKuraliHatasi, match="en az birini"):
+        stok.toplu_fiyat(repo, K, uid)
+    with pytest.raises(IsKuraliHatasi, match="negatif"):
+        stok.toplu_fiyat(repo, K, uid, satis_fiyat=-1)

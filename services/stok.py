@@ -441,6 +441,42 @@ def varyant_fiyat_guncelle(repo: Repo, kullanici: str, varyant_id: str, *,
     p.yaz(repo)
 
 
+@kilitli
+def toplu_fiyat(repo: Repo, kullanici: str, urun_id: str, *, alis_fiyat=None,
+                satis_fiyat=None) -> int:
+    """Ürünün silinmemiş tüm renklerine aynı fiyatı TEK atomik yazımda girer.
+
+    None verilen fiyat değişmez. Geçmiş satış/alışlar etkilenmez. Dönüş: değişen renk sayısı."""
+    urun = _urun_bul(repo, urun_id)
+    if silindi_mi(urun["aktif"]):
+        raise IsKuraliHatasi("Bu ürün silinmiş; fiyatı değiştirilemez.")
+    yeni = {}
+    if alis_fiyat is not None:
+        yeni["alis_fiyat"] = _fiyat(alis_fiyat, "Alış fiyatı")
+    if satis_fiyat is not None:
+        yeni["satis_fiyat"] = _fiyat(satis_fiyat, "Satış fiyatı")
+    if not yeni:
+        raise IsKuraliHatasi("Alış ya da satış fiyatından en az birini yazın.")
+    ad = {"alis_fiyat": "alış", "satis_fiyat": "satış"}
+    p, sayi = YazmaPaketi(), 0
+    for v in repo.read(schema.VARYANTLAR):
+        if str(v["urun_id"]) != urun_id or silindi_mi(v["aktif"]):
+            continue
+        fark = {k: d for k, d in yeni.items() if yuvarla(v[k] or 0) != d}
+        if not fark:
+            continue
+        sayi += 1
+        p.guncelle(schema.VARYANTLAR, str(v["varyant_id"]), fark)
+        p.ekle(schema.LOG, log_satiri(
+            kullanici, "FIYAT_GUNCELLE", str(v["varyant_id"]),
+            _urun_etiketi(metin(urun["ad"]), metin(v["renk"]), metin(v["ebat"])) + ": "
+            + ", ".join(f"{ad[k]} {tl(v[k] or 0)} → {tl(d)}" for k, d in fark.items())))
+    if not sayi:
+        raise IsKuraliHatasi("Tüm renklerin fiyatı zaten bu; değişen bir şey yok.")
+    p.yaz(repo)
+    return sayi
+
+
 def varyant_aktiflik(repo: Repo, kullanici: str, varyant_id: str, aktif: bool) -> None:
     _varyant_bul(repo, varyant_id)
     p = YazmaPaketi()
