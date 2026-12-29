@@ -6,6 +6,7 @@ olarak yazılır; ekranda gg.aa.yyyy gösterilir.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Europe/Istanbul")
@@ -65,7 +66,11 @@ def tarih_coz(deger) -> date | None:
         return deger.date()
     if isinstance(deger, date):
         return deger
-    s = str(deger).strip()
+    return _metinden_tarih(str(deger).strip())
+
+
+@lru_cache(maxsize=20000)   # raporlar aynı tarihleri defalarca çözer
+def _metinden_tarih(s: str) -> date:
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d.%m.%Y"):
         try:
             return datetime.strptime(s, fmt).date()

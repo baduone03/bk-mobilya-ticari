@@ -163,6 +163,7 @@ def test_satis_fisinde_odeme_vadesi(repo, monkeypatch):
     from fpdf import FPDF
 
     from services import ayarlar, cari, dokum, satis, stok, tahsilat
+    from services import fis_pdf as modul
     from services.fis_pdf import fis_pdf, onizleme_html
 
     yazilar = []
@@ -181,6 +182,7 @@ def test_satis_fisinde_odeme_vadesi(repo, monkeypatch):
 
     def fis(iid):
         yazilar.clear()
+        modul._HAZIR.clear()      # hazır PDF verilmesin, yeniden üretilsin
         fis_pdf(*dokum.islem_ozeti(repo, c, iid))
         return " ".join(yazilar)
 

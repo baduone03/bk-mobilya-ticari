@@ -233,23 +233,26 @@ def test_kilit_icinde_tum_sekmeler_tek_istekte_okunur():
     r = SheetsRepo(ss, bekle=lambda s: None)
     with r.kilit():
         for s in schema.SEKMELER:
-            r.read(s)
+            if s != schema.LOG:
+                r.read(s)
         r.read(schema.CARILER)
-    assert ss.cagri["values_batch_get"] == 1
+        assert ss.cagri["values_batch_get"] == 1
+        r.read(schema.LOG)                       # log yalnızca istenince, ayrıca okunur
+        r.read(schema.LOG)
+    assert ss.cagri["values_batch_get"] == 2
     assert sum(ws.cagri["get_values"] for ws in ss.sayfalar.values()) == 0
 
 
 def test_onbellekli_okuma_tek_istek_ve_yazimdan_sonra_yenilenir():
-    from core import repo as repo_mod
     ss = _hazir_tablo()
     r = SheetsRepo(ss, onbellek=True, bekle=lambda s: None)
-    repo_mod._onbellekli_oku_fn().clear()
-    for s in schema.SEKMELER:
-        r.read(s)
-    assert ss.cagri["values_batch_get"] == 1
+    for _ in range(3):
+        for s in schema.SEKMELER:
+            r.read(s)
+    assert ss.cagri["values_batch_get"] == 2     # log ayrı: yalnızca istenince okunur
     r.append_rows(schema.LOG, [{"zaman": "2026-12-11 10:00:00", "eylem": "TEST"}])
     assert len(r.read(schema.LOG)) == 1          # yazımdan sonra taze veri
-    assert ss.cagri["values_batch_get"] == 2
+    assert ss.cagri["values_batch_get"] == 4
 
 
 def test_toplu_okumada_eksik_sekme_yalniz_o_sekmede_hata():

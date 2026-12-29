@@ -59,6 +59,82 @@ def cari_sil_penceresi(sc) -> None:
         st.rerun()
 
 
+def ekstre_govdesi(eid: str, bas, bit) -> None:
+    """Ekstre sekmesinin seçilen cariye ait kısmı: bakiye, PDF, hareketler, son alışveriş."""
+    emap = {c.cari_id: c for c in cariler}
+    tum_gecmis = bas is None
+    try:
+        e = dokum.hesap_hareketleri(R, eid, bas, bit, iptaller=False)
+    except (ValueError, IsKuraliHatasi) as hata:
+        st.error(str(hata))
+    else:
+        musteri = e.cari_tip == "MUSTERI"
+        with st.container(border=True):
+            m1, m2 = st.columns(2)
+            m1.metric(e.sol_baslik, tl(e.toplam_sol))
+            m2.metric(e.sag_baslik, tl(e.toplam_sag))
+            st.markdown(f"**{'Dönem sonu bakiyesi' if e.donem_var else 'Güncel bakiye'}: "
+                        f"{dokum.guncel_bakiye_metni(e.kalan)}**"
+                        + (f"  \n:gray[Dönem başında: {dokum.kalan_metni(e.devir)}]"
+                           if e.donem_var else ""))
+            if e.satirlar:
+                pdf_paylas(fis_pdf.ekstre_pdf(e, bas, bit), fis_pdf.ekstre_pdf_adi(e),
+                           f"ekstre_pdf_{eid}", telefon=emap[eid].telefon,
+                           etiket="📲 Ekstreyi PDF olarak WhatsApp'tan gönder")
+        if not e.satirlar:
+            st.info("Bu cariyle henüz alışveriş ya da ödeme yok." if tum_gecmis
+                    else "Bu tarih aralığında hareket yok.")
+        else:
+            st.caption("☑️ Satırın başındaki kutucuğu işaretleyin: tablonun altında işlem "
+                       "kutusu (sil) ve o işlemin fişi (ne, ne zaman, ne kadar) açılır.")
+            esec = silinebilir_tablo(
+                pd.DataFrame([{
+                    "Tarih": gosterim(s.tarih), "İşlem": s.islem,
+                    "Açıklama": dokum.satir_aciklamasi(s),
+                    e.sol_baslik: tl(s.sol) if s.sol else "",
+                    e.sag_baslik: tl(s.sag) if s.sag else "",
+                    "Kalan": "" if s.iptal else tl(abs(s.kalan)),
+                    "Durum": "" if s.iptal else dokum.durum_metni(s.kalan),
+                    "İşlem no": s.islem_id,
+                } for s in e.satirlar]),
+                f"ekstre_tablo_{eid}",
+                [("" if s.iptal else s.islem_id) for s in e.satirlar],
+                column_config={
+                    "Açıklama": st.column_config.TextColumn(
+                        "Açıklama", width="medium",
+                        help="Ürünler ve adetleri ya da paranın nereden geldiği"),
+                },
+            )
+            if len(esec) == 1:
+                secilen = e.satirlar[esec[0]]
+                try:
+                    od, oi = dokum.islem_ozeti(R, eid, secilen.islem_id)
+                except IsKuraliHatasi as hata:
+                    st.warning(str(hata))
+                else:
+                    st.markdown(f"#### 🧾 {dokum.fis_basligi(oi)} · {gosterim(oi.tarih)}")
+                    fis_goster(od, oi, f"islem_ozet_{oi.islem_id}")
+        st.caption(("Satış / borç: sattığımız mal (peşin satışta aynı satırda parası da "
+                    "görünür). Tahsilat: müşteriden aldığımız para ve peşinatlar.") if musteri
+                   else ("Alış / borç: aldığımız mal (peşin alışta aynı satırda ödemesi de "
+                         "görünür). Ödeme: tedarikçiye yaptığımız ödemeler."))
+
+    # ---- Son alışveriş: yalnızca ne alınıp satıldı, ne zaman, bedeli ----
+    st.divider()
+    st.subheader("🧾 Son alışveriş")
+    try:
+        sd, son = dokum.son_alisveris(R, eid)
+    except IsKuraliHatasi as hata:
+        st.error(str(hata))
+    else:
+        if son is None:
+            st.info("Bu cariyle henüz alışveriş yok.")
+        else:
+            st.caption("Bu cariyle yapılan en son alışveriş. Tüm geçmiş: Liste sekmesinde "
+                       "cariye dokunun.")
+            fis_goster(sd, son, f"son_fis_{son.islem_id}")
+
+
 SEKMELER = ["📋 Liste", "➕ Yeni", "✏️ Düzenle", "📄 Ekstre", "🔁 Virman"]
 st.title("👥 Cariler")
 cariler = cari.cari_listesi(R)
@@ -190,77 +266,9 @@ with tab_ekstre:
     eid = st.selectbox("Cari", list(emap), key="ekstre_cari",
                        format_func=lambda i: f"{emap[i].etiket} — {TIP_AD.get(emap[i].tip, '')}")
     bas, bit = takvim("ekstre", gun=90, tum_gecmis=True)
-    tum_gecmis = bas is None
-    try:
-        e = dokum.hesap_hareketleri(R, eid, bas, bit, iptaller=False)
-    except (ValueError, IsKuraliHatasi) as hata:
-        st.error(str(hata))
-    else:
-        musteri = e.cari_tip == "MUSTERI"
-        with st.container(border=True):
-            m1, m2 = st.columns(2)
-            m1.metric(e.sol_baslik, tl(e.toplam_sol))
-            m2.metric(e.sag_baslik, tl(e.toplam_sag))
-            st.markdown(f"**{'Dönem sonu bakiyesi' if e.donem_var else 'Güncel bakiye'}: "
-                        f"{dokum.guncel_bakiye_metni(e.kalan)}**"
-                        + (f"  \n:gray[Dönem başında: {dokum.kalan_metni(e.devir)}]"
-                           if e.donem_var else ""))
-            if e.satirlar:
-                pdf_paylas(fis_pdf.ekstre_pdf(e, bas, bit), fis_pdf.ekstre_pdf_adi(e),
-                           f"ekstre_pdf_{eid}", telefon=emap[eid].telefon,
-                           etiket="📲 Ekstreyi PDF olarak WhatsApp'tan gönder")
-        if not e.satirlar:
-            st.info("Bu cariyle henüz alışveriş ya da ödeme yok." if tum_gecmis
-                    else "Bu tarih aralığında hareket yok.")
-        else:
-            st.caption("☑️ Satırın başındaki kutucuğu işaretleyin: tablonun altında işlem "
-                       "kutusu (sil) ve o işlemin fişi (ne, ne zaman, ne kadar) açılır.")
-            esec = silinebilir_tablo(
-                pd.DataFrame([{
-                    "Tarih": gosterim(s.tarih), "İşlem": s.islem,
-                    "Açıklama": dokum.satir_aciklamasi(s),
-                    e.sol_baslik: tl(s.sol) if s.sol else "",
-                    e.sag_baslik: tl(s.sag) if s.sag else "",
-                    "Kalan": "" if s.iptal else tl(abs(s.kalan)),
-                    "Durum": "" if s.iptal else dokum.durum_metni(s.kalan),
-                    "İşlem no": s.islem_id,
-                } for s in e.satirlar]),
-                f"ekstre_tablo_{eid}",
-                [("" if s.iptal else s.islem_id) for s in e.satirlar],
-                column_config={
-                    "Açıklama": st.column_config.TextColumn(
-                        "Açıklama", width="medium",
-                        help="Ürünler ve adetleri ya da paranın nereden geldiği"),
-                },
-            )
-            if len(esec) == 1:
-                secilen = e.satirlar[esec[0]]
-                try:
-                    od, oi = dokum.islem_ozeti(R, eid, secilen.islem_id)
-                except IsKuraliHatasi as hata:
-                    st.warning(str(hata))
-                else:
-                    st.markdown(f"#### 🧾 {dokum.fis_basligi(oi)} · {gosterim(oi.tarih)}")
-                    fis_goster(od, oi, f"islem_ozet_{oi.islem_id}")
-        st.caption(("Satış / borç: sattığımız mal (peşin satışta aynı satırda parası da "
-                    "görünür). Tahsilat: müşteriden aldığımız para ve peşinatlar.") if musteri
-                   else ("Alış / borç: aldığımız mal (peşin alışta aynı satırda ödemesi de "
-                         "görünür). Ödeme: tedarikçiye yaptığımız ödemeler."))
-
-    # ---- Son alışveriş: yalnızca ne alınıp satıldı, ne zaman, bedeli ----
-    st.divider()
-    st.subheader("🧾 Son alışveriş")
-    try:
-        sd, son = dokum.son_alisveris(R, eid)
-    except IsKuraliHatasi as hata:
-        st.error(str(hata))
-    else:
-        if son is None:
-            st.info("Bu cariyle henüz alışveriş yok.")
-        else:
-            st.caption("Bu cariyle yapılan en son alışveriş. Tüm geçmiş: Liste sekmesinde "
-                       "cariye dokunun.")
-            fis_goster(sd, son, f"son_fis_{son.islem_id}")
+    # Ekstre ve PDF'ler yalnızca bu sekme açıkken hazırlanır (sayfa hızlı açılsın)
+    if getattr(tab_ekstre, "open", None) is not False:
+        ekstre_govdesi(eid, bas, bit)
 
 # ---------------------------------------------------------------------------
 # Cari virman: iki cari arasında bakiye aktarımı (kasaya dokunmaz)
