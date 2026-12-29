@@ -1053,6 +1053,60 @@ def test_stok_renkli_urun_ekle_listede_tek_satir_ve_renk_ekle(at):
     assert len({v.urun_id for v in mdf}) == 1
 
 
+def test_stok_listesinde_secince_renk_ekle_ve_adet_gir(at):
+    """Listede kutucuk işaretlenince alttaki kutudan renk eklenir ve gelen adet girilir."""
+    from tests.yardimci import K
+    R = at.session_state["repo"]
+    beyaz = stok.urun_ekle_tam(R, K, ad="Gloss Q", alis_fiyat=4000, satis_fiyat=6200,
+                               renkler=[("Beyaz", 1), ("Hazar", 3)])
+    ayak = stok.urun_ekle_tam(R, K, ad="Demir Q", acilis_stogu=4)
+
+    def renkler(ad):
+        return {v.renk: v.stok for v in stok.varyant_listesi(R) if v.urun_ad == ad}
+
+    def sec(ad):
+        t = next(d for d in at.dataframe if "Kritik seviye" in d.value.columns)
+        at.session_state[t.key] = {"selection": {
+            "rows": [list(t.value["Ürün"]).index(ad)], "columns": []}}
+        at.run()
+        _hatasiz(at)
+
+    at.switch_page("views/stok.py").run()
+    uid = next(v.urun_id for v in stok.varyant_listesi(R) if v.varyant_id == beyaz)
+    sec("Gloss Q")
+    ek = f"{uid}_{at.session_state['lr_surum']}"
+    assert at.button(key=f"lr_kaydet_{ek}").disabled            # renk yazılmadan kaydedilmez
+    at.text_input(key=f"lr_renk_{ek}_0").input("Siyah")
+    at.number_input(key=f"lr_renk_adet_{ek}_0").set_value(5).run()
+    at.button(key=f"lr_renk_ekle_{ek}").click().run()
+    at.text_input(key=f"lr_renk_{ek}_1").input("Krem")
+    at.number_input(key=f"lr_renk_adet_{ek}_1").set_value(2).run()
+    at.button(key=f"lr_kaydet_{ek}").click().run()
+    _hatasiz(at)
+    assert renkler("Gloss Q") == {"Beyaz": 1, "Hazar": 3, "Siyah": 5, "Krem": 2}
+
+    # Adet gir: mevcut renklere gelen adet, tek kayıtta
+    sec("Gloss Q")
+    av = at.session_state["la_surum"]
+    hazar = next(v.varyant_id for v in stok.varyant_listesi(R) if v.renk == "Hazar"
+                 and v.urun_ad == "Gloss Q")
+    once = len(R.read(schema.ISLEMLER))
+    at.number_input(key=f"la_adet_{beyaz}_{av}").set_value(4)
+    at.number_input(key=f"la_adet_{hazar}_{av}").set_value(10).run()
+    _dugme(at, "Stoğa ekle (14 adet)").click().run()
+    _hatasiz(at)
+    assert renkler("Gloss Q") == {"Beyaz": 5, "Hazar": 13, "Siyah": 5, "Krem": 2}
+    assert len(R.read(schema.ISLEMLER)) == once + 1
+    assert at.number_input(key=f"la_adet_{beyaz}_{av + 1}").value == 0   # kutular boşalır
+
+    # Renksiz üründe de çalışır
+    sec("Demir Q")
+    at.number_input(key=f"la_adet_{ayak}_{av + 1}").set_value(6).run()
+    _dugme(at, "Stoğa ekle (6 adet)").click().run()
+    _hatasiz(at)
+    assert renkler("Demir Q") == {"": 10}
+
+
 def test_satista_renkli_urun_tek_satir_renk_dugmeyle_secilir(at):
     R = at.session_state["repo"]
     stok.urun_ekle_tam(R, "test", ad="70x110 klb masa", alis_fiyat=4000, satis_fiyat=6500,

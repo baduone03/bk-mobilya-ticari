@@ -63,6 +63,87 @@ def urun_sil_penceresi(vidler: list[str]) -> None:
         st.rerun()
 
 
+def renk_satirlari(onek: str, ek: str, bos_satir: int) -> list[tuple[str, int]]:
+    """Alt alta renk + adet kutuları (✕ satırı çıkarır, ➕ satır ekler) ve altta toplam."""
+    sira = st.session_state.setdefault(f"{onek}_renk_sira_{ek}", list(range(bos_satir)))
+    st.caption("Renk ve adet")
+    renkler = []
+    for rid in list(sira):
+        with st.container(key=f"yurenk_{onek}_{ek}_{rid}"):
+            r1, r2, r3 = st.columns([5, 3, 1], vertical_alignment="center")
+            renk_ad = r1.text_input("Renk", key=f"{onek}_renk_{ek}_{rid}", placeholder="ör. Mavi",
+                                    label_visibility="collapsed")
+            with r2:
+                renk_adet = int(st.number_input("Adet", min_value=0, step=1, format="%d",
+                                                key=f"{onek}_renk_adet_{ek}_{rid}",
+                                                label_visibility="collapsed"))
+            if r3.button("✕", key=f"{onek}_renk_sil_{ek}_{rid}", help="Satırı çıkar",
+                         disabled=len(sira) == 1):
+                sira.remove(rid)
+                st.rerun()
+            renkler.append((renk_ad, renk_adet))
+    if st.button("➕ Renk ekle" if onek == "yu" else "➕ Bir renk daha",
+                 key=f"{onek}_renk_ekle_{ek}"):
+        sira.append(max(sira) + 1)
+        st.rerun()
+    dolu = [r for r in renkler if r[0].strip()]
+    st.markdown(f":gray[Toplam:] **{sum(a for _, a in dolu)} adet** :gray[({len(dolu)} renk)]")
+    return renkler
+
+
+def stok_giris_kutulari(uid: str) -> None:
+    """Listede seçilen ürüne yerinde yeni renk ve gelen adet girişi (kullanıcı isteği)."""
+    renkler = [x for x in kalemler if x.urun_id == uid and x.aktif]
+    if not renkler:
+        return
+    v0 = renkler[0]
+    kayit_sonucu_goster("liste_adet")
+    with st.expander("🎨 Renk ekle"):
+        rv = st.session_state.setdefault("lr_surum", 0)
+        yeni = renk_satirlari("lr", f"{uid}_{rv}", 1)
+        st.caption(f"Fiyatlar {ad_yaz(v0)} ile aynı olur: alış {tl(v0.alis_fiyat)}, "
+                   f"satış {tl(v0.satis_fiyat)}.")
+        if len(renkler) == 1 and not v0.renk and v0.stok:
+            st.caption(f"Şu anki {v0.stok} adet renksiz kalır; renk adı vermek için ✏️ Düzenle.")
+        if st.button("✔ Rengi kaydet", type="primary", width="stretch", key=f"lr_kaydet_{uid}_{rv}",
+                     disabled=not any(r.strip() for r, _ in yeni)):
+            def _ekle():
+                stok.renkleri_ekle(R, K, v0.varyant_id, renkler=yeni)
+                st.session_state["lr_surum"] = rv + 1
+            kaydet("liste_renk", _ekle, basari=f"{v0.urun_ad}: " + ", ".join(
+                f"{r.strip()} {a}" for r, a in yeni if r.strip()) + " eklendi.")
+    with st.expander("📦 Adet gir"):
+        av = st.session_state.setdefault("la_surum", 0)
+        st.caption("Depoya yeni gelen adedi yazın; stoğun üstüne eklenir.")
+        girilen = {}
+        for x in renkler:
+            with st.container(key=f"yurenk_la_{x.varyant_id}"):
+                a1, a2 = st.columns(2, vertical_alignment="center")
+                with a2:
+                    n = int(st.number_input(f"{x.renk or x.urun_ad} gelen adet", min_value=0, step=1,
+                                            format="%d", key=f"la_adet_{x.varyant_id}_{av}",
+                                            label_visibility="collapsed"))
+                a1.markdown(f"**{x.renk or ('Renksiz' if len(renkler) > 1 else 'Adet')}**  \n"
+                            + (f":gray[{x.stok} →] **{x.stok + n}**" if n
+                               else f":gray[Depoda {x.stok}]"))
+                if n:
+                    girilen[x.varyant_id] = n
+        toplam = sum(girilen.values())
+
+        def _temizle():
+            st.session_state["la_surum"] = av + 1
+
+        kayit_dugmesi(
+            "liste_adet", f"✔ Stoğa ekle ({toplam} adet)" if toplam else "✔ Stoğa ekle",
+            lambda kimlik: stok.depoya_giris(
+                R, K, sebep=stok.ACIK_GIRIS, islem_id=kimlik,
+                satirlar=[{"varyant_id": i, "adet": n} for i, n in girilen.items()]),
+            tur="DEPO_GIRIS", hazir=bool(girilen), temizle=_temizle,
+            basari=lambda iid: f"{v0.urun_ad}: {toplam} adet stoğa eklendi — İşlem no: {iid}")
+        st.caption("Yalnızca stok artar. Tedarikçiye borç da yazılacaksa İşlem Gir > Alış "
+                   "kullanın. Yanlış girişi Açıktan sekmesindeki Kayıtlar'dan silebilirsiniz.")
+
+
 # 7 sekme telefonda tek satıra sığsın
 st.html("""<style>@media (max-width:640px){
 .st-key-stok_sekme [role="tablist"]{gap:.6rem!important}
@@ -142,10 +223,13 @@ with tab_liste:
             with islem_kutusu("stok_liste", f"**{len(ssec)} ürün seçildi**" if len(ssec) > 1
                               else f"**{v0.urun_ad}** seçildi"):
                 if len(ssec) == 1 and len(secilen) > 1:
-                    # Renkli ürün: düzenle/hareketler için renk seçilir
-                    rmap = {v.varyant_id: v for v in secilen}
                     st.markdown("🎨 " + " · ".join(f"{v.renk or '—'}: **{v.stok}**"
                                                   for v in secilen))
+                if len(ssec) == 1:
+                    stok_giris_kutulari(v0.urun_id)
+                if len(ssec) == 1 and len(secilen) > 1:
+                    # Renkli ürün: düzenle/hareketler için renk seçilir
+                    rmap = {v.varyant_id: v for v in secilen}
                     v0 = rmap[st.selectbox("Renk", list(rmap), key="stok_kutu_renk",
                                            format_func=lambda i: f"{rmap[i].renk or '—'} "
                                                                  f"(Stok: {rmap[i].stok})")]
@@ -215,31 +299,7 @@ with tab_yeni:
                             "tutulur (ör. MDF Masa: Mavi 10, Yeşil 10).")
     renkler = None
     if renkli:
-        satirlar_key = f"yu_renk_sira_{yv}"
-        sira = st.session_state.setdefault(satirlar_key, [0, 1])
-        st.caption("Renk ve adet")
-        renkler = []
-        for rid in list(sira):
-            with st.container(key=f"yurenk_{yv}_{rid}"):
-                r1, r2, r3 = st.columns([5, 3, 1], vertical_alignment="center")
-                renk_ad = r1.text_input("Renk", key=f"yu_renk_{yv}_{rid}",
-                                        placeholder="ör. Mavi",
-                                        label_visibility="collapsed")
-                with r2:
-                    renk_adet = int(st.number_input("Adet", min_value=0, step=1, format="%d",
-                                                    key=f"yu_renk_adet_{yv}_{rid}",
-                                                    label_visibility="collapsed"))
-                if r3.button("✕", key=f"yu_renk_sil_{yv}_{rid}", help="Satırı çıkar",
-                             disabled=len(sira) == 1):
-                    sira.remove(rid)
-                    st.rerun()
-                renkler.append((renk_ad, renk_adet))
-        if st.button("➕ Renk ekle", key=f"yu_renk_ekle_{yv}"):
-            sira.append(max(sira) + 1)
-            st.rerun()
-        dolu = [r for r in renkler if r[0].strip()]
-        st.markdown(f":gray[Toplam:] **{sum(a for _, a in dolu)} adet** "
-                    f":gray[({len(dolu)} renk)]")
+        renkler = renk_satirlari("yu", str(yv), 2)
         acilis = 0
         kritik = adet_girisi("Kritik seviye (her renk için)", key=f"yu_kritik_{yv}",
                              yardim="Bir rengin stoğu bu sayıya veya altına düşünce uyarı verilir. "
@@ -330,9 +390,7 @@ with tab_duzenle:
                 def _renk_ekle():
                     if not yr_ad.strip():
                         raise IsKuraliHatasi("Renk adını yazın.")
-                    yeni = stok.varyant_ekle(R, K, urun_id=v.urun_id, renk=yr_ad, ebat=v.ebat,
-                                             alis_fiyat=v.alis_fiyat, satis_fiyat=v.satis_fiyat,
-                                             kritik_seviye=v.kritik_seviye, acilis_stogu=yr_adet)
+                    yeni = stok.renkleri_ekle(R, K, vid, renkler=[(yr_ad, yr_adet)])
                     st.session_state["yr_surum"] = rv + 1
                     return yeni
                 kaydet("renk_ekle", _renk_ekle,

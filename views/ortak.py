@@ -213,6 +213,8 @@ _STIL = """
 [class*="st-key-renksec_"] [data-testid="stColumn"],
 [class*="st-key-carikart_"] [data-testid="stColumn"],
 [class*="st-key-alt_cubuk"] [data-testid="stColumn"] { min-width: 0 !important; }
+[class*="st-key-yurenk_"] .stButton button { padding-left: 0 !important; padding-right: 0 !important;
+  width: 100%; }
 [class*="st-key-skart_"] button[kind="secondary"],
 [class*="st-key-cari_kaldir_"] button { color: #c0392b; }
 /* Satış/alış özet kutusu */

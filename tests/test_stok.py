@@ -167,3 +167,36 @@ def test_urun_ekstresi_donem_ve_iptal():
     d = stok.urun_ekstresi(repo, vid, date(2026, 2, 1), None)
     assert d.devir == 3 and d.donem_var and [s.islem for s in d.satirlar] == ["Açılış stoğu", "Satış"]
     assert d.kalan == 6
+
+
+def test_renkleri_ekle_tek_yazimda_fiyatlar_ayni(repo):
+    v0 = stok.urun_ekle_tam(repo, K, ad="80x130 gloss", ebat="", alis_fiyat=4000, satis_fiyat=6200,
+                            kritik_seviye=2, renkler=[("Beyaz", 1), ("Hazar", 3)])
+    idler = stok.renkleri_ekle(repo, K, v0, renkler=[("Siyah", 5), ("", 0), ("Krem", 0)])
+    v = {x.renk: x for x in stok.varyant_listesi(repo)}
+    assert [v["Siyah"].varyant_id, v["Krem"].varyant_id] == idler
+    assert (v["Siyah"].stok, v["Krem"].stok, v["Beyaz"].stok) == (5, 0, 1)
+    assert (v["Siyah"].alis_fiyat, v["Siyah"].satis_fiyat, v["Siyah"].kritik_seviye) == (4000, 6200, 2)
+    assert len({x.urun_id for x in v.values()}) == 1
+
+
+@pytest.mark.parametrize("renkler, mesaj", [
+    ([("Siyah", 2), ("beyaz ", 5)], "zaten var"), ([("Siyah", 1), ("siyah", 1)], "iki kez"),
+    ([("", 4)], "bir ad yazın"), ([("", 0)], "En az bir"), ([("Siyah", -1)], "Siyah adedi"),
+])
+def test_renkleri_ekle_hatada_hicbir_sey_yazmaz(repo, renkler, mesaj):
+    v0 = stok.urun_ekle_tam(repo, K, ad="Masa", renkler=[("Beyaz", 1)])
+    with pytest.raises(IsKuraliHatasi, match=mesaj):
+        stok.renkleri_ekle(repo, K, v0, renkler=renkler)
+    assert len(repo.read(schema.VARYANTLAR)) == 1
+
+
+def test_renkleri_ekle_silinen_renk_yeniden_eklenir_pasif_urune_eklenmez(repo):
+    v0 = stok.urun_ekle_tam(repo, K, ad="Masa", renkler=[("Beyaz", 1), ("Siyah", 1)])
+    siyah = next(x.varyant_id for x in stok.varyant_listesi(repo) if x.renk == "Siyah")
+    stok.kalem_sil(repo, K, siyah)
+    [yeni] = stok.renkleri_ekle(repo, K, v0, renkler=[("Siyah", 4)])
+    assert yeni != siyah and stok.stok_adedi(repo, yeni) == 4
+    stok.urun_aktiflik(repo, K, repo.find(schema.VARYANTLAR, v0)["urun_id"], False)
+    with pytest.raises(IsKuraliHatasi, match="Pasif"):
+        stok.renkleri_ekle(repo, K, v0, renkler=[("Gri", 1)])
