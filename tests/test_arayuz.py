@@ -1425,3 +1425,60 @@ def test_ayarlardan_satis_fis_no_sifirlama(at):
     at.button(key="fis_no_sifirla_SATIS").click().run()
     _hatasiz(at)
     assert any("Sıradaki satış fişi: **0001**" in m.value for m in at.markdown)
+
+
+def test_satis_faturasi_duzenleme(at):
+    """Cariler > Faturayı düzenle: fatura sepetiyle açılır, kaydedince fiş no aynı kalır,
+    yarım kalan satış sepeti geri gelir."""
+    from datetime import date
+    from services import dokum, satis
+    from tests.yardimci import K
+    R = at.session_state["repo"]
+    m = _musteri(R)
+    masa = stok.urun_ekle_tam(R, K, ad="Masa Q", alis_fiyat=4000, satis_fiyat=6700, acilis_stogu=3)
+    ayak = stok.urun_ekle_tam(R, K, ad="Masa ayağı Q", satis_fiyat=500, acilis_stogu=9)
+    puf = stok.urun_ekle_tam(R, K, ad="Puf Q", satis_fiyat=100, acilis_stogu=9)
+    x = satis.acik_hesap_satis(
+        R, K, cari_id=m, vade=date(2027, 1, 9), vade_gun=7, fis_odeme_sekli="NAKIT",
+        aciklama="eski not",
+        satirlar=[{"varyant_id": masa, "adet": 3, "birim_fiyat": 7100, "parca_id": ayak,
+                   "parca_adet": 1}])
+    no = dokum.fis_numaralari(R)[x]
+    once = cari.bakiye(R, m)
+    # Bitmemiş başka bir satış sepette duruyor
+    at.switch_page("views/islem_gir.py").run()
+    at.selectbox(key="sat_musteri").set_value(m).run()
+    _urun_sec(at, "sat_", puf)
+
+    at.session_state["_git_duzenle"] = x
+    at.run()
+    _hatasiz(at)
+    assert any(f"{no} nolu satış düzenleniyor" in y.value for y in at.markdown)
+    assert at.text_input(key=f"sat_fiyat_{masa}").value == "7.100,00"
+    assert at.selectbox(key=f"sat_parca_{masa}").value == ayak
+    assert at.selectbox(key="sat_odeme_sekli").value == "NAKIT"
+    assert at.text_input(key="sat_aciklama").value == "eski not"
+    assert not [w.value for w in at.warning if "DEMO" not in w.value]   # faturadaki 3 stoğa sayılır
+    at.number_input(key=f"sat_adet_{masa}").set_value(2).run()
+    _urun_sec(at, "sat_", puf)
+    _dugme(at, "Değişikliği kaydet").click().run()
+    _hatasiz(at)
+    assert any(f"{no} nolu satış güncellendi" in y.value for y in at.success)
+    assert cari.bakiye(R, m) == once - 3 * 7100 + 2 * 7100 + 100
+    adet = stok.stok_adetleri(R)
+    assert (adet[masa], adet[ayak], adet[puf]) == (1, 7, 8)
+    _dugme(at, "Yeni satış").click().run()      # yarım sepet geri geldi
+    _hatasiz(at)
+    assert [s["varyant_id"] for s in at.session_state["sepet_satis"]] == [puf]
+    assert at.session_state["sat_musteri_secili"] == m
+
+    # Artık geçersiz sürüm açılırsa yalnızca hata görünür; Vazgeç hiçbir şey yazmaz
+    yeni = next(i for i, n in dokum.fis_numaralari(R).items() if n == no and i != x)
+    at.session_state["_git_duzenle"] = yeni
+    at.run()
+    _dugme(at, "Vazgeç").click().run()
+    _hatasiz(at)
+    assert [s["varyant_id"] for s in at.session_state["sepet_satis"]] == [puf]
+    at.session_state["_git_duzenle"] = x
+    at.run()
+    assert at.error and not at.exception

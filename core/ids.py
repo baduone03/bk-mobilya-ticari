@@ -1,6 +1,7 @@
 """Kimlik üretimi: önek + tarih + kısa rastgele, ör. SAT-20261209-4F2A9C1B."""
 from __future__ import annotations
 
+import re
 import secrets
 from datetime import datetime
 
@@ -60,3 +61,21 @@ def yeni_id(tur_veya_onek: str, zaman: datetime | None = None) -> str:
         if kimlik not in _verilenler:
             _verilenler.add(kimlik)
             return kimlik
+
+
+# ---------------------------------------------------------------------------
+# Düzenlenen fatura: kimliği eskisinden türetilir (SAT-20261228-4F2A9C1B-D7C3E); ikisi
+# aynı faturanın sürümleridir, fiş numaraları aynı kalır (services/dokum._fis_nolari).
+# ---------------------------------------------------------------------------
+_DUZENLEME_EKI = re.compile(r"-D[0-9A-F]{4}$")
+
+
+def asil_id(islem_id: str) -> str:
+    """Düzenlenmiş faturanın ilk sürümünün kimliği (düzenlenmemişse kendisi)."""
+    return _DUZENLEME_EKI.sub("", str(islem_id))
+
+
+def duzenleme_id(islem_id: str) -> str:
+    """Faturanın bir sonraki sürümünün kimliği. Rastgele ek: iki kişi aynı anda düzenlerse
+    ikincisi "zaten kayıtlı" sanılmaz, hata alır."""
+    return f"{asil_id(islem_id)}-D{secrets.token_hex(2).upper()}"
