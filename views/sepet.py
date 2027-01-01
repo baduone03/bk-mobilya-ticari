@@ -151,8 +151,8 @@ def parca_eksik(satirlar: list[dict]) -> bool:
     return any(s.get("parca_id", "") is None for s in satirlar)
 
 
-def parca_uyarisi(satirlar: list[dict]) -> None:
-    """Parça stoğu yetmiyorsa uyarır (kaydı engellemez)."""
+def parca_uyarisi(satirlar: list[dict], geri: dict[str, int] | None = None) -> None:
+    """Parça stoğu yetmiyorsa uyarır (kaydı engellemez). geri: bkz. kart_sepeti."""
     vmap = {v.varyant_id: v for v in _aktifler()}
     gereken: dict[str, int] = {}
     for s in satirlar:
@@ -162,18 +162,21 @@ def parca_uyarisi(satirlar: list[dict]) -> None:
     for vid, n in gereken.items():
         v = vmap[vid]
         n += sum(int(s["adet"]) for s in satirlar if s["varyant_id"] == vid)
-        if n > v.stok:
-            st.warning(f"{kisa_ad(v)} yetmiyor: depoda {v.stok}, gereken {n}. "
+        var = v.stok + (geri or {}).get(vid, 0)
+        if n > var:
+            st.warning(f"{kisa_ad(v)} yetmiyor: depoda {var}, gereken {n}. "
                        "Yine de kaydedebilirsiniz; stok eksiye düşer.")
 
 
 def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool,
-                parcali: str = "", fiyatsiz: bool = False) -> list[dict]:
+                parcali: str = "", fiyatsiz: bool = False,
+                geri: dict[str, int] | None = None) -> list[dict]:
     """Satış/alış faturası sepeti: her ürün bir kart (ad, depodaki adet, −/+ adet,
     birim fiyat, tutar, ✕). "Sepete ekle" düğmesi yoktur.
 
     parcali: "satis" / "iade" ise ürünle verilen ayak kartta seçilir.
-    fiyatsiz: yalnızca adet sorulur (açıktan giriş/çıkış)."""
+    fiyatsiz: yalnızca adet sorulur (açıktan giriş/çıkış).
+    geri: düzenlenen faturada zaten düşülmüş adetler (depodakine eklenerek bakılır)."""
     satirlar: list[dict] = st.session_state.setdefault(skey, [])
     aktifler = _aktifler()
     vmap = {v.varyant_id: v for v in aktifler}
@@ -250,11 +253,14 @@ def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool,
             with d2:
                 fiyat = (Decimal(s["birim_fiyat"]) if fiyatsiz else
                          tutar_girisi(f"{ad} fiyatı", key=fiyat_key, gizli_etiket=True))
-            ust.markdown(f"**{ad}**  \n:gray[Depoda {v.stok if v else 0} adet]"
+            faturada = (geri or {}).get(vid, 0)
+            ust.markdown(f"**{ad}**  \n:gray[Depoda {v.stok if v else 0}"
+                         + (f" + faturada {faturada}" if faturada else " adet") + "]"
                          + ("" if fiyatsiz else f" · **{tl(fiyat * adet)}**"))
             s["adet"], s["birim_fiyat"] = adet, str(fiyat)
-            if stok_uyarisi and v and adet > v.stok and not eksi_izni:
-                st.warning(f"Yetersiz stok: depoda {v.stok} adet var.")
+            if stok_uyarisi and v and adet > v.stok + faturada and not eksi_izni:
+                st.warning(f"Yetersiz stok: en çok {v.stok + faturada} adet yazabilirsiniz."
+                           if faturada else f"Yetersiz stok: depoda {v.stok} adet var.")
             s.pop("parca_id", None)
             s.pop("parca_adet", None)
             if ayak_sorulur:

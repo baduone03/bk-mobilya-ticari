@@ -67,7 +67,7 @@ def _iptal_ref_bul(hareketler: list[dict]) -> str | None:
     return None
 
 
-def _eksik_tersler(sekme: str, hareketler: list[dict]) -> list[dict]:
+def eksik_tersler(sekme: str, hareketler: list[dict]) -> list[dict]:
     """Ters kaydı henüz yazılmamış asıl hareketler.
 
     Ters kayıtlar asıl hareketlerle çok-küme olarak eşlenir (stok: varyant + miktar,
@@ -167,7 +167,8 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
         o.uyarilar.append("Hesabın açılış bakiyesi kaldırılır; doğrusunu Kasa > Açılış bakiyesi "
                           "sekmesinden yeniden girebilirsiniz.")
     if tip == "TAHSILAT":
-        n = len({str(d["taksit_id"]) for d in _bagli(repo, schema.TAHSILAT_DAGITIMLARI, iid)})
+        n = len({str(d["taksit_id"]) for d in eksik_tersler(
+            schema.TAHSILAT_DAGITIMLARI, _bagli(repo, schema.TAHSILAT_DAGITIMLARI, iid))})
         if n:
             o.uyarilar.append(f"{n} taksitin ödenen tutarı geri alınacak.")
         for k in _bagli_islemler(repo, i):
@@ -177,7 +178,7 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
 
     # Stoktan düşen iptaller (alış, artı sayım) eksi stoğa yol açabilir
     # (birlikte düşen parça hariç: onun stoğu eksiye düşebilir)
-    etki = _stok_etkisi([h for h in _eksik_tersler(schema.STOK_HAREKETLERI, stok_h)
+    etki = _stok_etkisi([h for h in eksik_tersler(schema.STOK_HAREKETLERI, stok_h)
                          if metin(h["tip"]) != schema.STOK_PARCA_TIPI])
     if any(v < 0 for v in etki.values()) and not ayarlar.oku(repo).eksi_stok_izni:
         mevcut = stok.stok_adetleri(repo)
@@ -205,7 +206,7 @@ def _bagli_islemler(repo: Repo, i: dict) -> list[dict]:
     return bagli
 
 
-def _iptal_paketle(repo: Repo, p: YazmaPaketi, i: dict, kullanici: str, sebep: str,
+def iptal_paketle(repo: Repo, p: YazmaPaketi, i: dict, kullanici: str, sebep: str,
                    zaman: str, iptal_ref: str | None = None) -> str:
     """Bir işlemin tüm ters kayıtlarını, durum güncellemelerini ve log satırını pakete ekler."""
     iid, tip = str(i["islem_id"]), metin(i["tip"])
@@ -219,13 +220,13 @@ def _iptal_paketle(repo: Repo, p: YazmaPaketi, i: dict, kullanici: str, sebep: s
                                 + hareketler[schema.KART_HAREKETLERI]) or yeni_id("iptal"))
     not_ = f"{IPTAL_ONEKI} ({iptal_ref})"
 
-    for h in _eksik_tersler(schema.STOK_HAREKETLERI, hareketler[schema.STOK_HAREKETLERI]):
+    for h in eksik_tersler(schema.STOK_HAREKETLERI, hareketler[schema.STOK_HAREKETLERI]):
         p.ekle(schema.STOK_HAREKETLERI, {
             "hareket_id": yeni_id("stok_hareket"), "tarih": zaman,
             "varyant_id": h["varyant_id"], "miktar": -tamsayi(h["miktar"], "miktar"),
             "islem_id": iid, "tip": STOK_IPTAL_TIPI,
         })
-    for h in _eksik_tersler(schema.KASA_HAREKETLERI, hareketler[schema.KASA_HAREKETLERI]):
+    for h in eksik_tersler(schema.KASA_HAREKETLERI, hareketler[schema.KASA_HAREKETLERI]):
         p.ekle(schema.KASA_HAREKETLERI, {
             "hareket_id": yeni_id("kasa_hareket"),
             # Bankaya henüz geçmemiş QNBpay parası: ters kayıt da o güne (bakiye eksiye düşmesin)
@@ -234,20 +235,20 @@ def _iptal_paketle(repo: Repo, p: YazmaPaketi, i: dict, kullanici: str, sebep: s
             "aciklama": f"{not_}: {metin(h['aciklama'])}",
             "banka_id": metin(h.get("banka_id", "")),
         })
-    for h in _eksik_tersler(schema.KART_HAREKETLERI, hareketler[schema.KART_HAREKETLERI]):
+    for h in eksik_tersler(schema.KART_HAREKETLERI, hareketler[schema.KART_HAREKETLERI]):
         p.ekle(schema.KART_HAREKETLERI, {
             "hareket_id": yeni_id("kart_hareket"), "tarih": zaman, "kart_id": h["kart_id"],
             "tutar": -yuvarla(h["tutar"]), "islem_id": iid,
             "aciklama": f"{not_}: {metin(h['aciklama'])}",
         })
-    for h in _eksik_tersler(schema.CARI_HAREKETLERI, hareketler[schema.CARI_HAREKETLERI]):
+    for h in eksik_tersler(schema.CARI_HAREKETLERI, hareketler[schema.CARI_HAREKETLERI]):
         p.ekle(schema.CARI_HAREKETLERI, {
             "hareket_id": yeni_id("cari_hareket"), "tarih": zaman, "cari_id": h["cari_id"],
             "borc": yuvarla(h["alacak"]), "alacak": yuvarla(h["borc"]), "islem_id": iid,
             "aciklama": f"{not_}: {metin(h['aciklama'])}",
         })
     yeni_dagitim = []
-    for d in _eksik_tersler(schema.TAHSILAT_DAGITIMLARI, dagitimlar):
+    for d in eksik_tersler(schema.TAHSILAT_DAGITIMLARI, dagitimlar):
         k = {"dagitim_id": yeni_id("dagitim"), "islem_id": iid,
              "taksit_id": d["taksit_id"], "tutar": -yuvarla(d["tutar"])}
         yeni_dagitim.append(k)
@@ -303,9 +304,9 @@ def iptal_et(repo: Repo, kullanici: str, islem_id: str, sebep: str) -> str:
     iid = str(i["islem_id"])
     zaman = iso_zaman()
     p = YazmaPaketi()
-    iptal_ref = _iptal_paketle(repo, p, i, kullanici, sebep, zaman)
+    iptal_ref = iptal_paketle(repo, p, i, kullanici, sebep, zaman)
     for bagli in _bagli_islemler(repo, i):  # komisyon gideri ve cariye aktarılan ödeme
-        _iptal_paketle(repo, p, bagli, kullanici, f"{sebep} (tahsilat {iid} iptali)",
+        iptal_paketle(repo, p, bagli, kullanici, f"{sebep} (tahsilat {iid} iptali)",
                        zaman, iptal_ref)
     # Yanıt kaybolursa: işlem bu iptal kimliğiyle işaretlenmiş mi?
     p.kontrol = lambda r: metin((r.find(schema.ISLEMLER, iid) or {}).get("iptal_ref")) == iptal_ref

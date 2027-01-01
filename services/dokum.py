@@ -19,6 +19,7 @@ from datetime import date
 from decimal import Decimal
 
 from core import schema
+from core.ids import asil_id
 from core.repo import Repo
 from services import ayarlar, stok
 from services.aktarim import GIRIS_TIPLERI
@@ -157,19 +158,24 @@ def _fis_nolari(repo: Repo) -> tuple[dict[str, str], dict[str, int]]:
     nolar: dict[str, str] = {}
     donem: dict[str, list[str]] = defaultdict(list)   # son sıfırlamadan sonraki işlemler
     kacinci: dict[str, int] = defaultdict(int)
+    duzenlenen: dict[str, str] = {}
     for i in repo.read(schema.ISLEMLER):
         tip = metin(i["tip"])
         if tip not in ALISVERIS_TIPLERI:
             continue
-        sira[tip] += 1
         iid = str(i["islem_id"])
-        nolar[iid] = f"{sira[tip]:04d}"
-        donem[tip].append(iid)
+        if asil_id(iid) in nolar:   # düzenlenmiş fatura: ilk halinin numarasını taşır
+            duzenlenen[iid] = asil_id(iid)
+        else:
+            sira[tip] += 1
+            nolar[iid] = f"{sira[tip]:04d}"
+            donem[tip].append(iid)
         if iid in sinirlar.get(tip, ()):   # buraya kadarkiler eski dizide kalır
             kacinci[tip] += 1
             onek = "Eski-" if kacinci[tip] == 1 else f"Eski{kacinci[tip]}-"
             nolar.update({x: onek + nolar[x] for x in donem[tip]})
             donem[tip], sira[tip] = [], 0
+    nolar.update({iid: nolar[asil] for iid, asil in duzenlenen.items()})
     return nolar, sira
 
 

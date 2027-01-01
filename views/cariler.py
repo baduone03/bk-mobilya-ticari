@@ -1,7 +1,8 @@
 import pandas as pd
 import streamlit as st
 
-from services import cari, cari_virman, dokum, fis_pdf, taksit
+from core import schema
+from services import cari, cari_virman, dokum, fis_pdf, fatura_duzenle, taksit
 from services.ortak import IsKuraliHatasi
 from utils import telefon
 from utils.para import tl
@@ -59,6 +60,25 @@ def cari_sil_penceresi(sc) -> None:
         st.rerun()
 
 
+def fatura_duzenle_dugmesi(idler: list[str]) -> None:
+    """İşlem kutusunda Sil'in altında: seçilen satış / alış faturasını İşlem Gir'de sepetiyle açar."""
+    i = R.find(schema.ISLEMLER, idler[0]) if len(idler) == 1 else None
+    if i is None or i["tip"] not in ("SATIS", "ALIS"):
+        return
+    try:
+        fatura_duzenle.oku(R, idler[0])
+        engel = None
+    except IsKuraliHatasi as hata:
+        engel = str(hata)
+    if st.button("✏️ Faturayı düzenle", key="fatura_duzenle", width="stretch",
+                 disabled=engel is not None):
+        st.session_state["_git_duzenle"] = idler[0]
+        secimi_temizle()
+        st.switch_page("views/islem_gir.py")
+    if engel:
+        st.caption(engel)
+
+
 def ekstre_govdesi(eid: str, bas, bit) -> None:
     """Ekstre sekmesinin seçilen cariye ait kısmı: bakiye, PDF, hareketler, son alışveriş."""
     emap = {c.cari_id: c for c in cariler}
@@ -99,6 +119,7 @@ def ekstre_govdesi(eid: str, bas, bit) -> None:
                 } for s in e.satirlar]),
                 f"ekstre_tablo_{eid}",
                 [("" if s.iptal else s.islem_id) for s in e.satirlar],
+                ek=fatura_duzenle_dugmesi,
                 column_config={
                     "Açıklama": st.column_config.TextColumn(
                         "Açıklama", width="medium",
@@ -203,7 +224,7 @@ with tab_liste:
                         "Tarih": gosterim(i.tarih), "İşlem": i.tip_ad,
                         "Ürünler": dokum.urun_ozeti(i), "Tutar": tl(i.toplam),
                     } for i in gecmis]), f"cari_gecmis_{sc.cari_id}",
-                        [i.islem_id for i in gecmis],
+                        [i.islem_id for i in gecmis], ek=fatura_duzenle_dugmesi,
                         column_config={"Ürünler": st.column_config.TextColumn(
                             "Ürünler", width="large")})
                     if len(gsec) == 1:
