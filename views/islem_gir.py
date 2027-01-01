@@ -13,7 +13,7 @@ import pandas as pd
 import streamlit as st
 
 from core import schema
-from core.ids import asil_id, duzenleme_id
+from core.ids import ONEKLER, asil_id, duzenleme_id
 from services import (
     alis,
     ayarlar,
@@ -25,7 +25,7 @@ from services import (
     kasa,
     rapor,
     satis,
-    satis_duzenle,
+    fatura_duzenle,
     stok,
     tahsilat,
     taksit,
@@ -68,7 +68,8 @@ FATURA_SIMGE = {"Satış": "🛒", "Alış": "📥", "Satış iade": "↩️", "
 st.title("➕ İşlem Gir")
 if "_git_duzenle" in st.session_state:   # Cariler > ✏️ Faturayı düzenle
     st.session_state["islem_secim"] = ISLEMLER[0]
-    st.session_state["fatura_tur"] = FATURA_TURLERI[0]
+    st.session_state["fatura_tur"] = ("Alış" if st.session_state["_git_duzenle"].startswith(
+        ONEKLER["ALIS"]) else "Satış")
 if st.session_state.get("islem_secim") not in (*ISLEMLER, None):
     st.session_state["islem_secim"] = ISLEMLER[0]
 st.session_state.setdefault("islem_secim", ISLEMLER[0])
@@ -207,7 +208,7 @@ def duzenlemeyi_baslat(islem_id: str) -> None:
     Sepette bitmemiş bir satış varsa kenara alınır, düzenleme bitince geri gelir."""
     g = st.session_state
     try:
-        f = satis_duzenle.oku(R, islem_id)
+        f = fatura_duzenle.oku(R, islem_id)
     except IsKuraliHatasi as e:
         st.error(str(e))
         return
@@ -238,6 +239,102 @@ def duzenlemeyi_baslat(islem_id: str) -> None:
     g["_kayit_kimlik_duzenle"] = duzenleme_id(islem_id)
 
 
+ALIS_DUZENLE = "alis_duzenleme"            # {"islem": eski kimlik, "not": açıklama}
+ALIS_DUZENLE_SEPET = "sepet_alis_duzenle"  # ayrı sepet: bitmemiş alış sepetine dokunmaz
+
+
+def alis_duzenlemeyi_temizle() -> None:
+    st.session_state.pop(ALIS_DUZENLE, None)
+    st.session_state.pop(ALIS_DUZENLE_SEPET, None)
+    kalici_temizle("alis_d_")
+
+
+def alis_duzenlemeyi_baslat(islem_id: str) -> None:
+    g = st.session_state
+    try:
+        f = fatura_duzenle.oku(R, islem_id)
+    except IsKuraliHatasi as e:
+        st.error(str(e))
+        return
+    alis_duzenlemeyi_temizle()
+    yeni_alis()
+    g[ALIS_DUZENLE] = {"islem": islem_id, "not": f.aciklama}
+    g[ALIS_DUZENLE_SEPET] = [{"varyant_id": s["varyant_id"], "adet": s["adet"],
+                              "birim_fiyat": str(s["birim_fiyat"])} for s in f.satirlar]
+    for ad in ("belirsiz", "hata", "sonuc", "gonder"):
+        g.pop(f"_kayit_{ad}_duzenle_alis", None)
+    g["_kayit_kimlik_duzenle_alis"] = duzenleme_id(islem_id)
+
+
+def duzenleme_karti(f: fatura_duzenle.Fatura, vazgec) -> None:
+    with st.container(border=True, key="carikart_duzenle"):
+        c1, c2 = st.columns([8, 4], vertical_alignment="center")
+        c1.markdown(f"✏️ **{f.fis_no} nolu {'alış' if f.tip == 'ALIS' else 'satış'} "
+                    f"düzenleniyor**  \n{cari_etiket.get(f.cari_id, '')} · "
+                    f":gray[{gosterim(f.tarih)}]")
+        with c2:
+            genis_dugme("Vazgeç", key="duzenle_vazgec", on_click=vazgec)
+
+
+def alis_duzenleme_ekrani() -> None:
+    """Alış ekranının düzenleme hali: tedarikçi ve ödeme şekli sabit."""
+    d = st.session_state[ALIS_DUZENLE]
+    try:
+        f = fatura_duzenle.oku(R, d["islem"])
+    except IsKuraliHatasi as e:
+        st.error(str(e))
+        genis_dugme("Kapat", key="duzenle_kapat", on_click=alis_duzenlemeyi_temizle)
+        return
+    duzenleme_karti(f, alis_duzenlemeyi_temizle)
+    satirlar = kart_sepeti(ALIS_DUZENLE_SEPET, "alis_d_", "alis_fiyat", stok_uyarisi=False)
+    toplam = ara_toplam(satirlar) if satirlar else None
+    engel = fatura_duzenle.alis_stok_engeli(R, f, satirlar) if satirlar else None
+    if engel:
+        st.error(engel)
+    if toplam is not None:
+        adet = sum(int(s["adet"]) for s in satirlar)
+        simdi = cari.bakiye(R, f.cari_id)
+        ne, tutar = tedarikci_borc_metni(simdi)
+        ne2, tutar2 = tedarikci_borc_metni(simdi if f.pesin else simdi + f.toplam - toplam)
+        ozet_kutusu([("Faturanın eski tutarı", tl(f.toplam)),
+                     (f"Yeni tutarı ({adet} adet)", tl(toplam)), (f"Şu anki {ne}", tutar)],
+                    (f"Düzenleyince {ne2}", tutar2), "ozet_duzenle_alis")
+        st.caption(f"Ödeme aynı kalır: **peşin, {f.odeme_yeri}**. Tutar değişirse fark oradan "
+                   "düşülür ya da oraya geri döner." if f.pesin
+                   else "Ödeme aynı kalır: **veresiye** (tedarikçiye borç).")
+    if satirlar:
+        with st.expander("📝 Not ekle (isteğe bağlı)", expanded=bool(d["not"])):
+            st.session_state.setdefault("alis_d_not", d["not"])
+            d["not"] = st.text_input("Not", key="alis_d_not", placeholder="ör. fatura no")
+        if toplam is not None:
+            fatura_onizleme(satirlar, cari_etiket.get(f.cari_id, ""), f.onceki_bakiye,
+                            tip="ALIS", pesin=f.pesin, fatura=f)
+
+    def basari(iid):
+        st.session_state[ALIS_OZET] = {"cari": f.cari_id, "islem": iid}
+        return f"{f.fis_no} nolu alış güncellendi — {tl(toplam)}"
+
+    def sorgu(kimlik):
+        i = islem_durumu(R, kimlik)
+        if not i:
+            return None
+        st.session_state[ALIS_OZET] = {"cari": i["cari_id"], "islem": kimlik}
+        return f"Fatura güncellenmiş — {tl(i['toplam'])}"
+
+    with alt_cubuk("duzenle_alis"):
+        c1, c2 = st.columns([1, 1], vertical_alignment="center")
+        c1.markdown((f":gray[{sayim_metni(satirlar)}]  \n" if satirlar else "")
+                    + f"**{tl(toplam) if toplam is not None else '—'}**")
+        with c2:
+            kayit_dugmesi(
+                "duzenle_alis", "✔ Değişikliği kaydet",
+                lambda kimlik: fatura_duzenle.alis_duzenle(
+                    R, K, f.islem_id, satirlar=list(satirlar), aciklama=d["not"],
+                    islem_id=kimlik),
+                tur="ALIS", basari=basari, temizle=alis_duzenlemeyi_temizle, durum_sorgu=sorgu,
+                hazir=bool(satirlar) and bool(toplam) and not engel)
+
+
 def yarim_satisi_getir() -> None:
     """Düzenleme bitince kenara alınmış bitmemiş satışı sepete geri koyar (kutular çizilmeden)."""
     for k, v in (st.session_state.pop(YARIM_SATIS, None) or {}).items():
@@ -248,18 +345,13 @@ def duzenleme_ekrani() -> None:
     """Satış ekranının düzenleme hali: müşteri sabit, sepet faturanın ürünleriyle dolu."""
     eski = st.session_state[DUZENLE]
     try:
-        f = satis_duzenle.oku(R, eski)
+        f = fatura_duzenle.oku(R, eski)
     except IsKuraliHatasi as e:
         st.error(str(e))
         genis_dugme("Kapat", key="duzenle_kapat", on_click=satis_temizle)
         return
     ad = cari_etiket.get(f.cari_id, "")
-    with st.container(border=True, key="carikart_duzenle"):
-        c1, c2 = st.columns([8, 4], vertical_alignment="center")
-        c1.markdown(f"✏️ **{f.fis_no} nolu satış düzenleniyor**  \n"
-                    f"{ad} · :gray[{gosterim(f.tarih)}]")
-        with c2:
-            genis_dugme("Vazgeç", key="duzenle_vazgec", on_click=satis_temizle)
+    duzenleme_karti(f, satis_temizle)
     if not f.ayak_kesin:
         st.warning("Bu faturada hangi üründe hangi ayağın verildiği kesin bulunamadı; "
                    "ayak seçimlerini kontrol edin.")
@@ -302,7 +394,7 @@ def duzenleme_ekrani() -> None:
         with c2:
             kayit_dugmesi(
                 "duzenle", "✔ Değişikliği kaydet",
-                lambda kimlik: satis_duzenle.satis_duzenle(
+                lambda kimlik: fatura_duzenle.satis_duzenle(
                     R, K, eski, satirlar=list(satirlar), fis_odeme_sekli=sekil or "",
                     aciklama=st.session_state.get("sat_aciklama", ""),
                     eksi_stok_izni=EKSI_STOK_IZNI, islem_id=kimlik),
@@ -411,7 +503,7 @@ def satis_ekrani() -> None:
 
 def fatura_onizleme(satirlar: list[dict], cari_ad: str, onceki: Decimal, *, tip: str,
                     pesin: bool = False, odeme_sekli: str = "",
-                    fatura: satis_duzenle.Fatura | None = None) -> None:
+                    fatura: fatura_duzenle.Fatura | None = None) -> None:
     """Kaydetmeden önce fişin görünümü: PDF ile aynı bilgiler (kayıt yazmaz).
     fatura: düzenlenen satış; tarihi, fiş numarası ve vadesi aynı kalır."""
     adlar = {v.varyant_id: kisa_ad(v) for v in stok.varyant_listesi(R)}
@@ -437,7 +529,7 @@ def fatura_ozeti_sayfasi(cari_id: str, islem_id: str, *, alis_mi: bool = False) 
         genis_dugme(**yeni)
         return
     veresiye = bool(i.borc or i.alacak)   # peşin alışta tedarikçinin hesabı değişmez
-    st.success(f"{i.fis_no} nolu satış güncellendi" if asil_id(islem_id) != islem_id
+    st.success(f"{i.fis_no} nolu {ad.lower()} güncellendi" if asil_id(islem_id) != islem_id
                else f"{ad} kaydedildi — İşlem no: {islem_id}", icon="✅")
     st.subheader(f"🧾 {ad} özeti")
     st.markdown(f"**{d.cari_ad}** · {gosterim(i.tarih)} · Fiş No: **{i.fis_no}** · "
@@ -604,9 +696,14 @@ def tahsilat_ekrani() -> None:
 # ALIŞ
 # ---------------------------------------------------------------------------
 def alis_ekrani() -> None:
+    if (git := st.session_state.pop("_git_duzenle", None)):
+        alis_duzenlemeyi_baslat(git)
     ozet = st.session_state.get(ALIS_OZET)
     if ozet:
         fatura_ozeti_sayfasi(ozet["cari"], ozet["islem"], alis_mi=True)
+        return
+    if st.session_state.get(ALIS_DUZENLE):
+        alis_duzenleme_ekrani()
         return
     kayit_sonucu_goster("alis")
     if not tedarikciler:

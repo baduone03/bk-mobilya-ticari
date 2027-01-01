@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from core import schema
-from services import cari, cari_virman, dokum, fis_pdf, satis_duzenle, taksit
+from services import cari, cari_virman, dokum, fis_pdf, fatura_duzenle, taksit
 from services.ortak import IsKuraliHatasi
 from utils import telefon
 from utils.para import tl
@@ -61,12 +61,12 @@ def cari_sil_penceresi(sc) -> None:
 
 
 def fatura_duzenle_dugmesi(idler: list[str]) -> None:
-    """İşlem kutusunda Sil'in altında: seçilen satış faturasını İşlem Gir'de sepetiyle açar."""
+    """İşlem kutusunda Sil'in altında: seçilen satış / alış faturasını İşlem Gir'de sepetiyle açar."""
     i = R.find(schema.ISLEMLER, idler[0]) if len(idler) == 1 else None
-    if i is None or i["tip"] != "SATIS":
+    if i is None or i["tip"] not in ("SATIS", "ALIS"):
         return
     try:
-        satis_duzenle.oku(R, idler[0])
+        fatura_duzenle.oku(R, idler[0])
         engel = None
     except IsKuraliHatasi as hata:
         engel = str(hata)

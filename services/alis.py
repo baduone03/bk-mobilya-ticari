@@ -53,33 +53,39 @@ def alis(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
 def alis_paketi(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bool,
                 odeme_hesabi: str | None = None, aciklama: str = "",
                 aktarim_cari_id: str | None = None, banka_id: str = "",
-                zaman: datetime | None = None,
+                zaman: datetime | None = None, duzenlenen=None,
                 islem_id: str) -> tuple[YazmaPaketi, object]:
     """Alışın tüm satırlarını bellekte hazırlar (yazmaz). (paket, toplam) döner.
 
     Sipariş teslim alımı gibi alışı başka kayıtlarla aynı atomik yazımda göndermek
-    isteyen servisler kullanır; çağıran repo.kilit() altında olmalıdır."""
+    isteyen servisler kullanır; çağıran repo.kilit() altında olmalıdır.
+
+    duzenlenen (fatura_duzenle.Fatura): eski faturanın tarihi, ödeme hesabı ve bankası aynen
+    kalır; faturadaki ürün sonradan pasifleşmiş ya da silinmiş olabilir."""
     tedarikci = _tedarikci(repo, cari_id)
     karsi = None
     if pesin and aktarim.aktarim_mi(odeme_hesabi):
         hesap = aktarim.CARI   # peşin bedeli başka bir cari bizim yerimize ödedi
         karsi = aktarim.karsi_cari(repo, aktarim_cari_id, haric=tedarikci["cari_id"])
+    elif duzenlenen is not None:
+        hesap = duzenlenen.odeme_hesabi
     else:
         hesap = kart.odeme_hesabi_coz(repo, odeme_hesabi) if pesin else "YOK"
-    bid = banka.hesap_bankasi(repo, hesap, banka_id) if pesin and karsi is None else ""
+    bid = duzenlenen.banka_id if duzenlenen is not None else banka.hesap_bankasi(repo, hesap, banka_id) if pesin and karsi is None else ""
     girdiler = satirlari_coz(satirlar, fiyat_sifir_olabilir=False)
     varyantlar = {v.varyant_id: v for v in stok.varyant_listesi(repo)}
     for s in girdiler:
         v = varyantlar.get(s.varyant_id)
         if v is None:
             raise IsKuraliHatasi("Seçilen ürün bulunamadı.")
-        if not v.aktif:
+        if not v.aktif and not (duzenlenen and s.varyant_id in duzenlenen.geri):
             raise IsKuraliHatasi(f"{v.etiket} pasif; önce Stok ekranından aktifleştirin.")
 
     toplam = yuvarla(sum((s.tutar for s in girdiler), SIFIR))
-    if pesin and karsi is None and kart.kart_mi(hesap):
+    if pesin and karsi is None and kart.kart_mi(hesap) and duzenlenen is None:
         kart.odeme_hesabi_coz(repo, hesap, toplam)   # kart limiti kontrolü
-    tarih = iso_zaman(zaman) if zaman else iso_zaman()
+    tarih = (duzenlenen.tarih if duzenlenen is not None
+             else iso_zaman(zaman) if zaman else iso_zaman())
 
     p = YazmaPaketi()
     p.ekle(schema.ISLEMLER, {
@@ -124,6 +130,8 @@ def alis_paketi(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bo
         f"{'Peşin' if pesin else 'Veresiye'} {tl(toplam)}{yer}, {len(girdiler)} kalem"))
     # Son alış fiyatı varyanta işlenir (fiyat değişmediyse yazılmaz); aynı atomik yazımda.
     for vid, fiyat in son_fiyat.items():
+        if duzenlenen is not None and not duzenlenen.alis_fiyati_islenir(repo, vid, fiyat):
+            continue
         if varyantlar[vid].alis_fiyat != fiyat:
             p.guncelle(schema.VARYANTLAR, vid, {"alis_fiyat": fiyat})
     return p, toplam

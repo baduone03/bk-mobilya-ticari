@@ -9,11 +9,11 @@ from core import schema
 from core.ids import asil_id, duzenleme_id
 from core.repo import MemoryRepo, SheetsRepo, semayi_hazirla
 from services import (
-    ayarlar, cari, dokum, iptal, parca, rapor, satis, satis_duzenle, stok, tahsilat, taksit,
+    alis, ayarlar, banka, cari, dokum, iptal, kart, parca, rapor, satis, fatura_duzenle, stok, tahsilat, taksit,
 )
 from services.ortak import IsKuraliHatasi
 from tests.fakes import FakeSpreadsheet
-from tests.yardimci import K, musteri
+from tests.yardimci import K, musteri, tedarikci
 
 GUN = datetime(2026, 12, 20, 10, 0)
 
@@ -42,7 +42,7 @@ def sat(r, m, satirlar, **kw):
 def duzenle(r, eski, satirlar, **kw):
     kw.setdefault("fis_odeme_sekli", "NAKIT")
     kw.setdefault("islem_id", duzenleme_id(eski))
-    return satis_duzenle.satis_duzenle(r, K, eski, satirlar=satirlar, **kw)
+    return fatura_duzenle.satis_duzenle(r, K, eski, satirlar=satirlar, **kw)
 
 
 def adet(r, vid):
@@ -146,7 +146,7 @@ def test_ayaklar_bulunur_degisir_stok_ve_maliyet(repo):
     m = musteri(repo)
     sa, ma, b1, b2 = _ayakli(repo)
     x = sat(repo, m, [s(sa, 6, 300, b1, 4), s(ma, 1, 900, b2, 1)])
-    f = satis_duzenle.oku(repo, x)
+    f = fatura_duzenle.oku(repo, x)
     assert f.ayak_kesin and [(r["parca_id"], r["parca_adet"]) for r in f.satirlar] == \
         [(b1, 4), (b2, 1)]
     assert f.geri == {sa: 6, ma: 1, b1: 24, b2: 1}
@@ -168,11 +168,11 @@ def test_ayak_dagilimi_belirsizse_soylenir(repo):
     sb = urun(repo, "Sandalye B", 50)
     b1, b2 = urun(repo, "Ayak siyah", 200), urun(repo, "Ayak krom", 200)
     x = sat(repo, m, [s(sa, 6, 300, b1, 4), s(sb, 6, 300, b2, 4)])
-    assert satis_duzenle.oku(repo, x).ayak_kesin
+    assert fatura_duzenle.oku(repo, x).ayak_kesin
     sat(repo, m, [s(sa, 1, 300, b2, 4), s(sb, 1, 300, b1, 4)])   # artık ikisi de olabilir
-    assert not satis_duzenle.oku(repo, x).ayak_kesin
+    assert not fatura_duzenle.oku(repo, x).ayak_kesin
     parca.parca_kaldir(repo, K, parca.baglar(repo, _uid(repo, sa))[0].parca_id)
-    satis_duzenle.oku(repo, x)
+    fatura_duzenle.oku(repo, x)
 
 
 def test_ayni_kimlikle_yeniden_deneme_cift_yazmaz(repo):
@@ -196,11 +196,11 @@ def test_engeller(repo):
     with pytest.raises(IsKuraliHatasi, match="sıfır"):
         duzenle(repo, x, [s(a, 2, 0)])
     t = tahsilat.tahsilat(repo, K, cari_id=m, tutar=10, odeme_hesabi="NAKIT").islem_id
-    with pytest.raises(IsKuraliHatasi, match="Yalnızca satış"):
-        satis_duzenle.oku(repo, t)
+    with pytest.raises(IsKuraliHatasi, match="Yalnızca satış ve alış"):
+        fatura_duzenle.oku(repo, t)
     p = satis.pesin_satis(repo, K, satirlar=[s(a, 1, 200)], odeme_hesabi="NAKIT", cari_id=m)
     with pytest.raises(IsKuraliHatasi, match="eski usul"):
-        satis_duzenle.oku(repo, p)
+        fatura_duzenle.oku(repo, p)
 
 
 def test_fis_no_sifirlamasi_duzenlenen_faturayi_bozmaz(repo):
@@ -224,6 +224,101 @@ def test_onbellek_tabloyla_ayni_ve_tek_yazim():
     x = sat(r, m, [s(a, 2, 200)])
     tahsilat.tahsilat(r, K, cari_id=m, tutar=150, odeme_hesabi="NAKIT")
     duzenle(r, x, [s(a, 1, 200)])
+    taze = SheetsRepo(ss)
+    for sekme in schema.SEKMELER:
+        assert r.read(sekme) == taze.read(sekme), sekme
+
+
+# ---------------------------------------------------------------------------
+# ALIŞ
+# ---------------------------------------------------------------------------
+def al(r, t, satirlar, pesin=False, zaman=GUN, **kw):
+    return alis.alis(r, K, cari_id=t, satirlar=satirlar, pesin=pesin, zaman=zaman, **kw)
+
+
+def aduzenle(r, eski, satirlar, **kw):
+    kw.setdefault("islem_id", duzenleme_id(eski))
+    return fatura_duzenle.alis_duzenle(r, K, eski, satirlar=satirlar, **kw)
+
+
+def _alis_fiyat(r, vid):
+    return next(v.alis_fiyat for v in stok.varyant_listesi(r) if v.varyant_id == vid)
+
+
+def test_veresiye_alis_stok_borc_fis_no_fiyat(repo):
+    t, a, b = tedarikci(repo), urun(repo, "Masa", 0), urun(repo, "Puf", 0)
+    ilk = al(repo, t, [s(b, 1, 50)])
+    x = al(repo, t, [s(a, 5, 100), s(b, 2, 50)])
+    y = aduzenle(repo, x, [s(a, 4, 120)], aciklama="irsaliye 7")
+    assert (adet(repo, a), adet(repo, b)) == (4, 1)
+    assert cari.bakiye(repo, t) == -(50 + 480)
+    n = dokum.fis_numaralari(repo)
+    assert (n[ilk], n[x], n[y]) == ("0001", "0002", "0002")
+    assert dokum.siradaki_fis_no(repo, "ALIS") == "0003"
+    assert _alis_fiyat(repo, a) == 120
+    i = repo.find(schema.ISLEMLER, y)
+    assert str(i["tarih"]).startswith("2026-12-20") and i["aciklama"] == "irsaliye 7"
+    assert [k["eylem"] for k in repo.read(schema.LOG)][-2:] == ["IPTAL", "FATURA_DUZENLE"]
+    iptal.iptal_et(repo, K, y, "")
+    assert adet(repo, a) == 0 and cari.bakiye(repo, t) == -50
+
+
+def test_pesin_alis_ayni_bankadan_fark_kadar_degisir(repo):
+    t, a = tedarikci(repo), urun(repo, "Masa", 0)
+    bnk = banka.banka_ekle(repo, K, ad="Qnb")
+    x = al(repo, t, [s(a, 5, 100)], pesin=True, odeme_hesabi="BANKA", banka_id=bnk)
+    f = fatura_duzenle.oku(repo, x)
+    assert f.pesin and f.odeme_yeri == "Banka (Qnb)"
+    aduzenle(repo, x, [s(a, 7, 100)])
+    assert next(b.bakiye for b in banka.bankalar(repo) if b.banka_id == bnk) == -700
+    assert cari.bakiye(repo, t) == 0 and adet(repo, a) == 7
+
+
+def test_pesin_alis_kart_ve_cari_aktarim(repo):
+    t, m, a = tedarikci(repo), musteri(repo), urun(repo, "Masa", 0)
+    kk = kart.kart_ekle(repo, K, ad="Ticari", limit=5000)
+    x = al(repo, t, [s(a, 5, 100)], pesin=True, odeme_hesabi=kk)
+    aduzenle(repo, x, [s(a, 2, 100)])
+    assert next(k.borc for k in kart.kartlar(repo)) == 200
+    y = al(repo, t, [s(a, 1, 100)], pesin=True, odeme_hesabi="CARI", aktarim_cari_id=m)
+    aduzenle(repo, y, [s(a, 3, 100)])
+    assert cari.bakiye(repo, m) == -300 and cari.bakiye(repo, t) == 0
+
+
+def test_satilmis_urunun_alisi_azaltilamaz(repo):
+    t, m, a, b = tedarikci(repo), musteri(repo), urun(repo, "Masa", 0), urun(repo, "Puf", 0)
+    x = al(repo, t, [s(a, 5, 100)])
+    sat(repo, m, [s(a, 3, 200)])
+    with pytest.raises(IsKuraliHatasi, match="Masa en az 3 olmalı"):
+        aduzenle(repo, x, [s(a, 2, 100)])
+    with pytest.raises(IsKuraliHatasi, match="azaltılamaz"):
+        aduzenle(repo, x, [s(b, 2, 100)])
+    assert adet(repo, a) == 2
+    aduzenle(repo, x, [s(a, 3, 100)])
+    assert adet(repo, a) == 0
+
+
+def test_eski_alis_duzenlenince_guncel_alis_fiyati_ezilmez(repo):
+    t, a = tedarikci(repo), urun(repo, "Masa", 0)
+    x = al(repo, t, [s(a, 1, 100)])
+    al(repo, t, [s(a, 1, 150)], zaman=datetime(2026, 12, 25))
+    y = aduzenle(repo, x, [s(a, 1, 110)])
+    assert _alis_fiyat(repo, a) == 150
+    z = al(repo, t, [s(a, 1, 160)], zaman=datetime(2026, 12, 26))
+    stok.toplu_fiyat(repo, K, _uid(repo, a), alis_fiyat=170)      # elle girilmiş
+    aduzenle(repo, z, [s(a, 2, 160)])
+    assert _alis_fiyat(repo, a) == 170
+    with pytest.raises(IsKuraliHatasi, match="değişiklik yapmadınız"):
+        aduzenle(repo, y, [s(a, 1, 110)])
+
+
+def test_alis_onbellek_tabloyla_ayni():
+    ss = FakeSpreadsheet()
+    r = SheetsRepo(ss, onbellek=True, bekle=lambda s: None)
+    semayi_hazirla(r)
+    t, a = tedarikci(r), urun(r, "Masa")
+    x = al(r, t, [s(a, 2, 200)], pesin=True, odeme_hesabi="NAKIT")
+    aduzenle(r, x, [s(a, 1, 210)])
     taze = SheetsRepo(ss)
     for sekme in schema.SEKMELER:
         assert r.read(sekme) == taze.read(sekme), sekme

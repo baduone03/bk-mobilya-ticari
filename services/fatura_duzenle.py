@@ -1,9 +1,10 @@
-"""FATURA DÜZENLEME: kesilmiş satış faturasını iade girmeden değiştirmek (CLAUDE.md §5).
+"""FATURA DÜZENLEME: kaydedilmiş satış / alış faturasını iade girmeden değiştirmek (CLAUDE.md §5).
 
-Kayıt silinmez ve eski satırlar değiştirilmez: eski satış iptal edilir (ters kayıt), düzeltilmiş
-hali yeni satış olarak yazılır; ikisi TEK atomik yazımdır. Yeni satış eskisinin tarihini,
-vadesini ve fiş numarasını taşır (kimliği eskisinden türetilir, bkz. core/ids.py). Eski
-faturaya sayılmış tahsilatlar yenisine aktarılır.
+Kayıt silinmez ve eski satırlar değiştirilmez: eski fatura iptal edilir (ters kayıt), düzeltilmiş
+hali yeni işlem olarak yazılır; ikisi TEK atomik yazımdır. Yeni kayıt eskisinin tarihini ve fiş
+numarasını taşır (kimliği eskisinden türetilir, bkz. core/ids.py). Satışta vade aynı kalır, eski
+faturaya sayılmış tahsilatlar yenisine aktarılır; alışta ödeme şekli (veresiye / nereden
+ödendiği) aynı kalır.
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from decimal import Decimal
 from core import schema
 from core.ids import asil_id, yeni_id
 from core.repo import Repo
-from services import dokum, iptal, parca, satis, stok, taksit
+from services import alis, ayarlar, dokum, iptal, parca, satis, stok, taksit
 from services.ortak import (
     SIFIR, IsKuraliHatasi, YazmaPaketi, aktif_mi, islem_servisi, log_satiri, metin,
     satirlari_coz, silinmis_cari_engeli, tamsayi,
@@ -23,6 +24,7 @@ from services.ortak import (
 from utils.para import tl, yuvarla
 from utils.tarih import iso_zaman, tarih_coz
 
+SIPARISLI = "Bu alış sipariş teslimiyle girilmiş; düzenlenemez. Silip yeniden girebilirsiniz."
 ESKI_USUL = ("Bu satış eski usulle (peşin, taksitli, indirimli ya da teslimatlı) girilmiş; "
              "düzenlenemez. Silip yeniden girebilirsiniz.")
 DEGISMIS = ("Bu fatura bu arada değiştirilmiş ya da silinmiş; Cariler'den güncel halini açıp "
@@ -31,47 +33,78 @@ DEGISMIS = ("Bu fatura bu arada değiştirilmiş ya da silinmiş; Cariler'den g�
 
 @dataclass
 class Fatura:
-    """Düzenlenecek satışın sepete konacak hali."""
+    """Düzenlenecek faturanın sepete konacak hali."""
     islem_id: str
+    tip: str                   # SATIS / ALIS
     cari_id: str
     tarih: str
     fis_no: str
     toplam: Decimal
-    onceki_bakiye: Decimal     # bu satıştan hemen önceki cari bakiyesi (fişte "Önceki borcu")
-    vade: date
-    vade_gun: int
-    fis_odeme_sekli: str
+    onceki_bakiye: Decimal     # bu faturadan hemen önceki cari bakiyesi (fişte "Önceki borcu")
     aciklama: str
     satirlar: list[dict]       # varyant_id, adet, birim_fiyat, birim_maliyet, parca_id, parca_adet
-    taksit: dict
-    geri: dict[str, int] = field(default_factory=dict)   # varyant/parça → stoğa dönecek adet
+    # varyant/parça → faturadaki adet (satışta stoğa dönecek, alışta stoktan çıkacak)
+    geri: dict[str, int] = field(default_factory=dict)
+    # Satış
+    vade: date | None = None
+    vade_gun: int = 0
+    fis_odeme_sekli: str = ""
+    taksit: dict = field(default_factory=dict)
     ayak_kesin: bool = True    # hangi üründe hangi ayağın verildiği kesin bulundu mu
+    # Alış: ödeme nereden yapıldı (veresiyede "YOK")
+    odeme_hesabi: str = "YOK"
+    banka_id: str = ""
+    karsi_cari_id: str = ""    # cariye aktarımlı peşin alışta ödemeyi yapan cari
+    odeme_yeri: str = ""       # ekranda: "Banka (Qnb)"
+
+    @property
+    def pesin(self) -> bool:
+        return self.odeme_hesabi != "YOK"
+
+    def alis_fiyati_islenir(self, repo: Repo, varyant_id: str, fiyat) -> bool:
+        """Ürünün alış fiyatı bu alıştaki fiyatla güncellensin mi? Faturadaki fiyatı
+        değişmediyse ya da ürün sonradan yeniden alındıysa hayır: güncel fiyat ezilmesin."""
+        if any(s["varyant_id"] == varyant_id and s["birim_fiyat"] == fiyat
+               for s in self.satirlar):
+            return False
+        sonraki = {str(i["islem_id"]) for i in repo.read(schema.ISLEMLER)
+                   if metin(i["tip"]) == "ALIS" and not aktif_mi(i["iptal"])
+                   and str(i["tarih"]) > self.tarih}
+        return not any(str(s["islem_id"]) in sonraki and str(s["varyant_id"]) == varyant_id
+                       for s in repo.read(schema.ISLEM_SATIRLARI))
 
 
 def oku(repo: Repo, islem_id: str) -> Fatura:
-    """Düzenlenecek satış; düzenlenemiyorsa nedeniyle birlikte IsKuraliHatasi."""
+    """Düzenlenecek fatura; düzenlenemiyorsa nedeniyle birlikte IsKuraliHatasi."""
     i = repo.find(schema.ISLEMLER, metin(islem_id))
     if i is None or aktif_mi(i["iptal"]):
         raise IsKuraliHatasi(DEGISMIS)
-    if metin(i["tip"]) != "SATIS":
-        raise IsKuraliHatasi("Yalnızca satış faturaları düzenlenebilir.")
-    iid = str(i["islem_id"])
+    tip = metin(i["tip"])
+    if tip not in ("SATIS", "ALIS"):
+        raise IsKuraliHatasi("Yalnızca satış ve alış faturaları düzenlenebilir.")
+    iid, cid = str(i["islem_id"]), str(i["cari_id"])
 
     def bagli(sekme: str) -> list[dict]:
         return [k for k in repo.read(sekme) if str(k["islem_id"]) == iid]
 
-    taksitler = [t for t in bagli(schema.TAKSITLER) if metin(t["durum"]) != "IPTAL"]
     kayitlar = bagli(schema.ISLEM_SATIRLARI)
-    if (len(taksitler) != 1 or yuvarla(i["indirim"]) or yuvarla(i["pesinat"])
-            or bagli(schema.KASA_HAREKETLERI) or bagli(schema.TESLIMATLAR)
-            or len({str(s["varyant_id"]) for s in kayitlar}) != len(kayitlar)):
-        raise IsKuraliHatasi(ESKI_USUL)
-    silinmis_cari_engeli(repo.find(schema.CARILER, str(i["cari_id"])))
+    ayni_urun = len({str(s["varyant_id"]) for s in kayitlar}) != len(kayitlar)
+    taksitler = [t for t in bagli(schema.TAKSITLER) if metin(t["durum"]) != "IPTAL"]
+    if ayni_urun or tip == "SATIS" and (
+            len(taksitler) != 1 or yuvarla(i["indirim"]) or yuvarla(i["pesinat"])
+            or bagli(schema.KASA_HAREKETLERI) or bagli(schema.TESLIMATLAR)):
+        raise IsKuraliHatasi(ESKI_USUL if tip == "SATIS" else
+                             "Bu alışta aynı ürün birden çok satırda; düzenlenemez. "
+                             "Silip yeniden girebilirsiniz.")
+    if tip == "ALIS" and bagli(schema.SIPARIS_TESLIMLERI):
+        raise IsKuraliHatasi(SIPARISLI)
+    silinmis_cari_engeli(repo.find(schema.CARILER, cid))
 
+    yon = -1 if tip == "SATIS" else 1
     geri: dict[str, int] = defaultdict(int)
     ayaklar: dict[str, int] = defaultdict(int)
     for h in bagli(schema.STOK_HAREKETLERI):
-        n = -tamsayi(h["miktar"], "miktar")
+        n = yon * tamsayi(h["miktar"], "miktar")
         geri[str(h["varyant_id"])] += n
         if metin(h["tip"]) == schema.STOK_PARCA_TIPI:
             ayaklar[str(h["varyant_id"])] += n
@@ -79,13 +112,23 @@ def oku(repo: Repo, islem_id: str) -> Fatura:
                  "birim_fiyat": yuvarla(s["birim_fiyat"]),
                  "birim_maliyet": yuvarla(s["birim_maliyet"])} for s in kayitlar]
     kesin = _ayaklari_bul(repo, satirlar, dict(ayaklar))
-    _, d = dokum.islem_ozeti(repo, str(i["cari_id"]), iid)
-    return Fatura(
-        islem_id=iid, cari_id=str(i["cari_id"]), tarih=str(i["tarih"]), fis_no=d.fis_no,
+    _, d = dokum.islem_ozeti(repo, cid, iid)
+    f = Fatura(
+        islem_id=iid, tip=tip, cari_id=cid, tarih=str(i["tarih"]), fis_no=d.fis_no,
         toplam=yuvarla(i["toplam"]), onceki_bakiye=yuvarla(d.bakiye - d.borc + d.alacak),
-        vade=tarih_coz(taksitler[0]["vade"]), vade_gun=tamsayi(i.get("vade_gun"), "vade"),
-        fis_odeme_sekli=metin(i.get("fis_odeme_sekli")), aciklama=metin(i.get("aciklama")),
-        satirlar=satirlar, taksit=taksitler[0], geri=dict(geri), ayak_kesin=kesin)
+        aciklama=metin(i.get("aciklama")), satirlar=satirlar, geri=dict(geri), ayak_kesin=kesin)
+    if tip == "SATIS":
+        f.vade, f.taksit = tarih_coz(taksitler[0]["vade"]), taksitler[0]
+        f.vade_gun = tamsayi(i.get("vade_gun"), "vade")
+        f.fis_odeme_sekli = metin(i.get("fis_odeme_sekli"))
+    else:
+        f.odeme_hesabi = metin(i["odeme_hesabi"]) or "YOK"
+        f.odeme_yeri = d.odeme_sekli.removeprefix("Peşin — ")
+        f.banka_id = next((metin(h.get("banka_id", "")) for h in bagli(schema.KASA_HAREKETLERI)),
+                          "")
+        f.karsi_cari_id = next((str(h["cari_id"]) for h in bagli(schema.CARI_HAREKETLERI)
+                                if str(h["cari_id"]) != cid), "")
+    return f
 
 
 _EN_COK_DENEME = 20_000
@@ -201,9 +244,7 @@ def satis_duzenle(repo: Repo, kullanici: str, eski_id: str, *, satirlar,
     """Satış faturasını düzeltilmiş haliyle yeniden yazar; yeni işlem kimliğini döner.
 
     `islem_id` core.ids.duzenleme_id(eski_id) ile üretilmelidir (fiş no oradan bulunur)."""
-    if asil_id(islem_id) != asil_id(eski_id) or islem_id == asil_id(islem_id):
-        raise IsKuraliHatasi("Düzenleme kimliği bu faturaya ait değil.")
-    f = oku(repo, eski_id)
+    f = _duzenlenecek(repo, eski_id, islem_id, "SATIS")
     sekil = metin(fis_odeme_sekli)
     if sekil not in schema.FIS_ODEME_SEKILLERI:
         raise IsKuraliHatasi("Ödeme şeklini seçin.")
@@ -235,11 +276,63 @@ def satis_duzenle(repo: Repo, kullanici: str, eski_id: str, *, satirlar,
         "son_odeme_tarihi": ""}
     _odemeleri_aktar(repo, p, f, yeni_taksit)
     p.ekle(schema.TAKSITLER, yeni_taksit)
+    return _eskisiyle_yaz(repo, kullanici, p, f, ozet.toplam, len(girdiler), islem_id)
+
+
+def alis_stok_engeli(repo: Repo, f: Fatura, satirlar) -> str | None:
+    """Alışta azaltılan ya da çıkarılan ürün bu arada satılmışsa stok eksiye düşer."""
+    if ayarlar.oku(repo).eksi_stok_izni:
+        return None
+    yeni = {s.varyant_id: s.adet for s in satirlari_coz(satirlar, fiyat_sifir_olabilir=True)}
+    vmap = {v.varyant_id: v for v in stok.varyant_listesi(repo)}
+    eksik = [f"{vmap[vid].urun_ad} {vmap[vid].renk}".strip() + f" en az {n - vmap[vid].stok} olmalı"
+             for vid, n in f.geri.items()
+             if (y := yeni.get(vid, 0)) < n and vmap[vid].stok - n + y < 0]
+    return ("Bu alıştan gelen ürünlerin bir kısmı satılmış, adet bu kadar azaltılamaz: "
+            + "; ".join(eksik) + ".") if eksik else None
+
+
+@islem_servisi("ALIS")
+def alis_duzenle(repo: Repo, kullanici: str, eski_id: str, *, satirlar, aciklama: str = "",
+                 islem_id: str) -> str:
+    """Alış faturasını düzeltilmiş haliyle yeniden yazar; yeni işlem kimliğini döner.
+
+    Ödeme aynı kalır: veresiyede tedarikçiye borcumuz, peşinde ödenen hesap (kasa / banka /
+    kart / cari) fark kadar değişir."""
+    f = _duzenlenecek(repo, eski_id, islem_id, "ALIS")
+    girdiler = satirlari_coz(satirlar, fiyat_sifir_olabilir=False)
+    if len({s.varyant_id for s in girdiler}) != len(girdiler):
+        raise IsKuraliHatasi("Aynı ürün birden çok satırda.")
+    if _ayni_mi(f, girdiler, f.fis_odeme_sekli, aciklama):
+        raise IsKuraliHatasi("Faturada bir değişiklik yapmadınız.")
+    if engel := alis_stok_engeli(repo, f, girdiler):
+        raise IsKuraliHatasi(engel)
+    p, toplam = alis.alis_paketi(
+        repo, kullanici, cari_id=f.cari_id, satirlar=girdiler, pesin=f.pesin,
+        odeme_hesabi=f.odeme_hesabi, aciklama=aciklama,
+        aktarim_cari_id=f.karsi_cari_id or None, duzenlenen=f, islem_id=islem_id)
+    p.satirlar.pop(schema.LOG, None)   # yerine aşağıdaki FATURA_DUZENLE satırı
+    return _eskisiyle_yaz(repo, kullanici, p, f, toplam, len(girdiler), islem_id)
+
+
+def _duzenlenecek(repo: Repo, eski_id: str, islem_id: str, tip: str) -> Fatura:
+    if asil_id(islem_id) != asil_id(eski_id) or islem_id == asil_id(islem_id):
+        raise IsKuraliHatasi("Düzenleme kimliği bu faturaya ait değil.")
+    f = oku(repo, eski_id)
+    if f.tip != tip:
+        raise IsKuraliHatasi("Fatura türü uyuşmuyor.")
+    return f
+
+
+def _eskisiyle_yaz(repo: Repo, kullanici: str, p: YazmaPaketi, f: Fatura, toplam: Decimal,
+                   kalem: int, islem_id: str) -> str:
+    """Eski faturanın iptalini ve log satırını pakete ekler, hepsini tek seferde yazar."""
     iptal.iptal_paketle(repo, p, repo.find(schema.ISLEMLER, f.islem_id), kullanici,
                         f"fatura düzenlendi → {islem_id}", iso_zaman())
     p.ekle(schema.LOG, log_satiri(
         kullanici, "FATURA_DUZENLE", islem_id,
-        f"{f.fis_no} nolu satış: {tl(f.toplam)} → {tl(ozet.toplam)}, {len(girdiler)} kalem"))
+        f"{f.fis_no} nolu {schema.ISLEM_TIP_ADLARI[f.tip].lower()}: "
+        f"{tl(f.toplam)} → {tl(toplam)}, {kalem} kalem"))
     p.kontrol = lambda r: r.find(schema.ISLEMLER, islem_id) is not None
     p.yaz(repo)
     return islem_id

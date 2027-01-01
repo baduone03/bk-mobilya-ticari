@@ -121,7 +121,7 @@ def satis_paketi(repo: Repo, kullanici: str, *, girdiler: list[SatirGirdisi],
                   maliyet: dict[str, Decimal] | None = None) -> tuple[str, YazmaPaketi]:
     """Her satış türünde ortak olan kayıtlar: işlem, satırlar, stok, teslimat.
 
-    Fatura düzenlemede (services/satis_duzenle.py) `geri`: eski halinden stoğa dönecek
+    Fatura düzenlemede (services/fatura_duzenle.py) `geri`: eski halinden stoğa dönecek
     adetler, `maliyet`: satış günündeki birim maliyeti korunacak ürünler."""
     varyantlar = stok_kontrolu(repo, girdiler, eksi_stok_izni=eksi_stok_izni, geri=geri)
     maliyet = maliyet or {}
